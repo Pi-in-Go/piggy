@@ -1,0 +1,919 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/MichaelKinsy/PiG/chord/delta"
+	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/MichaelKinsy/PiG/chord/next/data"
+	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
+	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	"github.com/MichaelKinsy/PiG/durable"
+	durablesession "github.com/MichaelKinsy/PiG/durable/session"
+	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
+	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+)
+
+const (
+	// DefaultInstanceName is the default piggy instance name under ~/.pig/piggy/<name>/.
+	DefaultInstanceName = "default"
+	// DefaultPluginDir is the seeded built-in plugin directory name.
+	DefaultPluginDir = "piggy-core"
+	// DefaultPluginName is the package name of the seeded built-in plugin.
+	DefaultPluginName = "@piggy/core"
+)
+
+const piggyAPIv1MJS = `// Piggy Chord App API v1.
+export * from "@earendil-works/chord";
+import { local, str, unknown } from "@earendil-works/chord";
+
+export const AppInfo = local("chord.app.info", {
+	version: 2,
+	params: {},
+	members: { dataDir: str(), name: str(), version: str(), owner: unknown() },
+});
+`
+
+const defaultPiggyCorePackageJSON = `{
+  "name": "@piggy/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Default Piggy self-hosting Chord plugin"
+}
+`
+
+const defaultPiggyCoreServerTS = `import { constant, defineFacet, local, str } from "@piggy/app/v1";
+
+export const PiggyStatus = local("piggy.core.status", {
+	version: 1,
+	params: {},
+	members: {
+		greeting: str(),
+		version: str(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(PiggyStatus, () => ({
+		greeting: constant("Piggy Chord runtime active"),
+		version: constant("0.1.0"),
+	}));
+});
+`
+
+// Options configures a Piggy self-hosting runtime instance.
+type Options struct {
+	Name    string // Instance name; defaults to "default".
+	DataDir string // Explicit data directory override; otherwise <PIGGY_HOME|~/.pig/piggy>/<name>.
+	HomeDir string // Override user home directory (for tests).
+	CWD     string // Workspace working directory recorded in instance.json.
+	URL     string // Public HTTP URL of the Piggy server (can be set later via SetURL).
+	// DisableChord skips starting chord/nextnode/app (useful for unit tests that only need durable/instance state).
+	DisableChord bool
+}
+
+// InstanceMetadata is persisted atomically to <dataDir>/instance.json while running.
+type InstanceMetadata struct {
+	Name           string     `json:"name"`
+	PID            int        `json:"pid"`
+	URL            string     `json:"url"`
+	ChordURL       string     `json:"chordUrl,omitempty"`
+	OwnerLink      string     `json:"ownerLink,omitempty"`
+	DataDir        string     `json:"dataDir"`
+	PluginsDir     string     `json:"pluginsDir"`
+	CWD            string     `json:"cwd"`
+	StartedAt      time.Time  `json:"startedAt"`
+	ApplyCount     int        `json:"applyCount"`
+	LastApplyAt    *time.Time `json:"lastApplyAt,omitempty"`
+	LastApplyError string     `json:"lastApplyError,omitempty"`
+}
+
+// PluginInfo describes one discovered built-in or user plugin.
+type PluginInfo struct {
+	Name   string `json:"name"`
+	Dir    string `json:"dir"`
+	Path   string `json:"path"`
+	Source string `json:"source"` // "builtin" | "user"
+	Dirty  bool   `json:"dirty"`
+	Status string `json:"status"` // "clean" | "dirty" | "error"
+}
+
+// RuntimeStatus is the JSON response for GET /api/runtime.
+type RuntimeStatus struct {
+	Name              string       `json:"name"`
+	PID               int          `json:"pid"`
+	URL               string       `json:"url"`
+	DataDir           string       `json:"dataDir"`
+	PluginsDir        string       `json:"pluginsDir"`
+	BuiltinPluginsDir string       `json:"builtinPluginsDir"`
+	ChordActive       bool         `json:"chordActive"`
+	ChordURL          string       `json:"chordUrl"`
+	OwnerLink         string       `json:"ownerLink"`
+	ChordError        string       `json:"chordError"`
+	DurableActive     bool         `json:"durableActive"`
+	DurablePath       string       `json:"durablePath"`
+	DurableSessions   int          `json:"durableSessions"`
+	DurableError      string       `json:"durableError"`
+	Plugins           []PluginInfo `json:"plugins"`
+	DirtyPlugins      []string     `json:"dirtyPlugins"`
+	ApplyCount        int          `json:"applyCount"`
+	LastApplyAt       *time.Time   `json:"lastApplyAt"`
+	LastApplyError    string       `json:"lastApplyError"`
+	StartedAt         time.Time    `json:"startedAt"`
+}
+
+// PluginsStatus is the JSON response for GET /api/plugins.
+type PluginsStatus struct {
+	PluginsDir        string       `json:"pluginsDir"`
+	BuiltinPluginsDir string       `json:"builtinPluginsDir"`
+	ChordActive       bool         `json:"chordActive"`
+	Plugins           []PluginInfo `json:"plugins"`
+	DirtyPlugins      []string     `json:"dirtyPlugins"`
+	ApplyCount        int          `json:"applyCount"`
+	LastApplyAt       *time.Time   `json:"lastApplyAt"`
+	LastApplyError    string       `json:"lastApplyError"`
+}
+
+// ApplyResult is the JSON response for POST /api/plugins/apply.
+type ApplyResult struct {
+	OK              bool      `json:"ok"`
+	ApplyCount      int       `json:"applyCount"`
+	AppliedAt       time.Time `json:"appliedAt"`
+	DurationMs      int64     `json:"durationMs"`
+	ChordActive     bool      `json:"chordActive"`
+	ReloadedPlugins []string  `json:"reloadedPlugins"`
+	DirtyPlugins    []string  `json:"dirtyPlugins"`
+	Steps           []string  `json:"steps"`
+	RolledBack      bool      `json:"rolledBack"`
+	Error           string    `json:"error"`
+	Errors          []string  `json:"errors"`
+}
+
+// Runtime manages a live Piggy self-hosting instance: Chord plugin runtime,
+// Durable SQLite session storage, hot plugin apply/rollback, and instance.json lifecycle.
+type Runtime struct {
+	mu sync.Mutex
+
+	name              string
+	pid               int
+	url               string
+	cwd               string
+	dataDir           string
+	chordDir          string
+	builtinPluginsDir string
+	userPluginsDir    string
+	durablePath       string
+	instanceFile      string
+	startedAt         time.Time
+
+	chordApp    *chordapp.App
+	chordActive bool
+	chordURL    string
+	ownerLink   string
+	chordError  string
+	chordErrors []string
+
+	durableStorage *durablesqlite.SqliteStorage
+	durableSession *durablesession.SessionImpl
+	durableActive  bool
+	durableError   string
+
+	applyCount     int
+	lastApplyAt    *time.Time
+	lastApplyError string
+	failedPlugins  map[string]string
+
+	closed bool
+}
+
+// BaseDir resolves the base piggy instances directory: $PIGGY_HOME or ~/.pig/piggy.
+func BaseDir(homeOverride string) (string, error) {
+	if env := strings.TrimSpace(os.Getenv("PIGGY_HOME")); env != "" && homeOverride == "" {
+		return filepath.Abs(env)
+	}
+	home := strings.TrimSpace(homeOverride)
+	if home == "" {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory: %w", err)
+		}
+	}
+	return filepath.Join(home, ".pig", "piggy"), nil
+}
+
+// InstanceDir resolves <dataDir> for instance name.
+func InstanceDir(name, dataDirOverride, homeOverride string) (string, error) {
+	if d := strings.TrimSpace(dataDirOverride); d != "" {
+		return filepath.Abs(d)
+	}
+	name = NormalizeName(name)
+	base, err := BaseDir(homeOverride)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, name), nil
+}
+
+// NormalizeName returns a safe instance name, defaulting to DefaultInstanceName.
+func NormalizeName(name string) string {
+	n := strings.TrimSpace(name)
+	if n == "" {
+		return DefaultInstanceName
+	}
+	return n
+}
+
+// Start initializes directories, seeds default built-in plugin if empty, opens Durable SQLite
+// storage + session, boots chord/nextnode/app (with clean fallback if unavailable), and writes instance.json.
+func Start(ctx context.Context, opts Options) (*Runtime, error) {
+	name := NormalizeName(opts.Name)
+	dataDir, err := InstanceDir(name, opts.DataDir, opts.HomeDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	if realDir, err := filepath.EvalSymlinks(dataDir); err == nil {
+		dataDir = realDir
+	}
+
+	cwd := strings.TrimSpace(opts.CWD)
+	if cwd == "" {
+		if wd, err := os.Getwd(); err == nil {
+			cwd = wd
+		}
+	} else if abs, err := filepath.Abs(cwd); err == nil {
+		cwd = abs
+	}
+
+	chordDir := filepath.Join(dataDir, "chord")
+	builtinDir := filepath.Join(dataDir, "builtin-plugins")
+	userPluginsDir := filepath.Join(dataDir, "plugins")
+	apiDir := filepath.Join(dataDir, "api")
+	durablePath := filepath.Join(dataDir, "durable.sqlite")
+	instanceFile := filepath.Join(dataDir, "instance.json")
+
+	for _, dir := range []string{chordDir, builtinDir, userPluginsDir, apiDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create runtime directory %s: %w", dir, err)
+		}
+	}
+
+	// Ensure Chord's own user plugins path points cleanly to <dataDir>/plugins so
+	// users edit ~/.pig/piggy/<name>/plugins/ and chord/nextnode/app watches it live.
+	chordPluginsLink := filepath.Join(chordDir, "plugins")
+	if err := ensureUserPluginsBinding(chordPluginsLink, userPluginsDir); err != nil {
+		return nil, fmt.Errorf("bind user plugins dir: %w", err)
+	}
+
+	// Seed default built-in plugin if builtin-plugins/ is empty.
+	if err := seedBuiltinPluginIfEmpty(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed builtin plugin: %w", err)
+	}
+
+	apiModulePath := filepath.Join(apiDir, "v1.mjs")
+	if err := os.WriteFile(apiModulePath, []byte(piggyAPIv1MJS), 0o644); err != nil {
+		return nil, fmt.Errorf("write piggy api module: %w", err)
+	}
+
+	rt := &Runtime{
+		name:              name,
+		pid:               os.Getpid(),
+		url:               opts.URL,
+		cwd:               cwd,
+		dataDir:           dataDir,
+		chordDir:          chordDir,
+		builtinPluginsDir: builtinDir,
+		userPluginsDir:    userPluginsDir,
+		durablePath:       durablePath,
+		instanceFile:      instanceFile,
+		startedAt:         time.Now().UTC(),
+		failedPlugins:     map[string]string{},
+	}
+
+	// 1. Open real Durable SQLite storage + Session kernel (pure-Go modernc.org/sqlite).
+	storage, err := durablenode.OpenNodeSqliteStorage(durablePath, durablenode.NodeSqliteStorageOptions{})
+	if err != nil {
+		rt.durableError = err.Error()
+	} else {
+		rt.durableStorage = storage
+		rt.durableSession = durablesession.CreateSession(storage)
+		rt.durableActive = true
+	}
+
+	// 2. Boot real chord/nextnode/app server on 127.0.0.1:0.
+	if !opts.DisableChord {
+		rt.startChord(ctx, apiModulePath)
+	} else {
+		rt.chordError = "chord disabled by configuration"
+	}
+
+	// 3. Persist instance.json atomically.
+	if err := rt.writeInstanceFileLocked(); err != nil {
+		_ = rt.Close(context.Background())
+		return nil, fmt.Errorf("write instance.json: %w", err)
+	}
+
+	return rt, nil
+}
+
+func ensureUserPluginsBinding(chordPluginsPath, userPluginsDir string) error {
+	info, err := os.Lstat(chordPluginsPath)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, rerr := os.Readlink(chordPluginsPath)
+			if rerr == nil && target == userPluginsDir {
+				return nil
+			}
+			_ = os.Remove(chordPluginsPath)
+		} else {
+			// Existing directory (e.g. from older run): keep it if non-empty, or replace if empty.
+			entries, rerr := os.ReadDir(chordPluginsPath)
+			if rerr == nil && len(entries) == 0 {
+				_ = os.Remove(chordPluginsPath)
+			} else {
+				return nil
+			}
+		}
+	}
+	// Symlink chord/plugins -> ../plugins so chord/nextnode/app watches <dataDir>/plugins directly.
+	if err := os.Symlink(userPluginsDir, chordPluginsPath); err != nil {
+		// Fall back to regular directory if symlink isn't permitted.
+		return os.MkdirAll(chordPluginsPath, 0o700)
+	}
+	return nil
+}
+
+func seedBuiltinPluginIfEmpty(builtinDir string) error {
+	entries, err := os.ReadDir(builtinDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			return nil
+		}
+	}
+	pluginDir := filepath.Join(builtinDir, DefaultPluginDir)
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(defaultPiggyCorePackageJSON), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(defaultPiggyCoreServerTS), 0o644); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *Runtime) startChord(ctx context.Context, apiModulePath string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	appOpts := chordapp.AppOptions{
+		Name:    "piggy-" + r.name,
+		DataDir: r.chordDir,
+		Root:    r.builtinPluginsDir,
+		Listen:  &chordhttp.ListenAddress{Host: "127.0.0.1", Port: 0},
+		API: chordapp.AppAPI{
+			Name:     "@piggy/app",
+			Versions: []string{"v1"},
+			Modules:  plugins.HostPackages{"@piggy/app/v1": apiModulePath},
+		},
+		Kinds: []chordapp.AppKindEntry{
+			{Name: "server", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
+		},
+		Principal: chordapp.AppPrincipals{
+			Server: delta.JsonObjectOf("kind", "server"),
+			Owner:  delta.JsonObjectOf("kind", "owner"),
+			Worker: func(address contracts.Address) data.Principal {
+				return delta.JsonObjectOf("kind", "worker", "key", address.Key)
+			},
+		},
+		OnError: func(appErr chordapp.AppError) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			msg := fmt.Sprintf("%s: %v", appErr.Kind, appErr.Error)
+			r.chordErrors = append(r.chordErrors, msg)
+			if len(r.chordErrors) > 32 {
+				r.chordErrors = r.chordErrors[len(r.chordErrors)-32:]
+			}
+		},
+	}
+
+	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	app, err := chordapp.StartServer(appOpts, startCtx)
+	if err != nil {
+		r.chordActive = false
+		r.chordError = err.Error()
+		return
+	}
+
+	// Wait for bases to finish building (or bounded timeout / cancellation).
+	select {
+	case <-app.BasesBuilt():
+	case <-startCtx.Done():
+	}
+
+	r.chordApp = app
+	r.chordActive = true
+	r.ownerLink = app.OwnerLink()
+	r.chordURL = originFromLink(r.ownerLink)
+	r.chordError = ""
+}
+
+func originFromLink(link string) string {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// SetURL updates the HTTP server URL recorded in instance.json and runtime status.
+func (r *Runtime) SetURL(serverURL string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.url = serverURL
+	if r.closed {
+		return nil
+	}
+	return r.writeInstanceFileLocked()
+}
+
+// Name returns the instance name.
+func (r *Runtime) Name() string { return r.name }
+
+// DataDir returns the instance data directory.
+func (r *Runtime) DataDir() string { return r.dataDir }
+
+// PluginsDir returns the user plugins directory (<dataDir>/plugins).
+func (r *Runtime) PluginsDir() string { return r.userPluginsDir }
+
+// BuiltinPluginsDir returns the built-in plugins directory (<dataDir>/builtin-plugins).
+func (r *Runtime) BuiltinPluginsDir() string { return r.builtinPluginsDir }
+
+// DurableSession returns the underlying Durable session kernel (nil if Durable failed to open).
+func (r *Runtime) DurableSession() *durablesession.SessionImpl {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.durableSession
+}
+
+// ChordApp returns the underlying Chord App (nil if Chord is inactive).
+func (r *Runtime) ChordApp() *chordapp.App {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.chordApp
+}
+
+// Status returns a snapshot of the runtime's current Chord, Durable, and plugin status.
+func (r *Runtime) Status() RuntimeStatus {
+	r.mu.Lock()
+	chordApp := r.chordApp
+	chordActive := r.chordActive
+	durableStorage := r.durableStorage
+	durableActive := r.durableActive
+	failedCopy := make(map[string]string, len(r.failedPlugins))
+	for k, v := range r.failedPlugins {
+		failedCopy[k] = v
+	}
+	st := RuntimeStatus{
+		Name:              r.name,
+		PID:               r.pid,
+		URL:               r.url,
+		DataDir:           r.dataDir,
+		PluginsDir:        r.userPluginsDir,
+		BuiltinPluginsDir: r.builtinPluginsDir,
+		ChordActive:       chordActive,
+		ChordURL:          r.chordURL,
+		OwnerLink:         r.ownerLink,
+		ChordError:        r.chordError,
+		DurableActive:     durableActive,
+		DurablePath:       r.durablePath,
+		DurableError:      r.durableError,
+		ApplyCount:        r.applyCount,
+		LastApplyAt:       cloneTimePtr(r.lastApplyAt),
+		LastApplyError:    r.lastApplyError,
+		StartedAt:         r.startedAt,
+	}
+	r.mu.Unlock()
+
+	dirtySet := map[string]bool{}
+	dirtyList := []string{}
+	if chordActive && chordApp != nil && chordApp.Plugins.Component != nil {
+		marks := chordApp.Plugins.Component.Marks()
+		for _, name := range marks.Dirty {
+			dirtySet[name] = true
+			dirtyList = append(dirtyList, name)
+		}
+		sort.Strings(dirtyList)
+	}
+	st.DirtyPlugins = dirtyList
+	st.Plugins = discoverPluginsOnDisk(r.builtinPluginsDir, r.userPluginsDir, dirtySet, failedCopy)
+
+	if durableActive && durableStorage != nil {
+		st.DurableSessions = countDurableConversations(durableStorage)
+	}
+	return st
+}
+
+// Plugins returns the plugin-focused status payload for GET /api/plugins.
+func (r *Runtime) Plugins() PluginsStatus {
+	st := r.Status()
+	return PluginsStatus{
+		PluginsDir:        st.PluginsDir,
+		BuiltinPluginsDir: st.BuiltinPluginsDir,
+		ChordActive:       st.ChordActive,
+		Plugins:           st.Plugins,
+		DirtyPlugins:      st.DirtyPlugins,
+		ApplyCount:        st.ApplyCount,
+		LastApplyAt:       st.LastApplyAt,
+		LastApplyError:    st.LastApplyError,
+	}
+}
+
+// Apply runs a live Chord hot plugin build + rollout (with automatic per-plugin rollback on failure),
+// updates apply metrics, and refreshes instance.json without dropping the HTTP server or active sessions.
+func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	start := time.Now()
+
+	r.mu.Lock()
+	chordApp := r.chordApp
+	chordActive := r.chordActive
+	r.mu.Unlock()
+
+	res := ApplyResult{
+		AppliedAt:       time.Now().UTC(),
+		ChordActive:     chordActive,
+		ReloadedPlugins: []string{},
+		DirtyPlugins:    []string{},
+		Steps:           []string{},
+		Errors:          []string{},
+	}
+
+	if !chordActive || chordApp == nil {
+		res.DurationMs = time.Since(start).Milliseconds()
+		res.Error = "chord plugin runtime is not active"
+		res.Errors = []string{res.Error}
+		r.recordApplyOutcome(res, errors.New(res.Error))
+		return res, errors.New(res.Error)
+	}
+
+	rollout, err := chordApp.ApplyChanges(ctx)
+	res.DurationMs = time.Since(start).Milliseconds()
+
+	failedMap := map[string]string{}
+	reloadedSet := map[string]bool{}
+	var errMsgs []string
+
+	for _, step := range rollout.Steps {
+		res.Steps = append(res.Steps, step.Name)
+		for _, h := range step.Hosts {
+			switch h.Kind {
+			case plugins.RolloutReloaded:
+				for _, p := range h.Report.Plugins.Added {
+					reloadedSet[p] = true
+				}
+				for _, p := range h.Report.Plugins.Changed {
+					reloadedSet[p] = true
+				}
+				for _, p := range h.Report.Plugins.Removed {
+					reloadedSet[p] = true
+				}
+				for _, f := range h.Report.Failed {
+					msg := fmt.Sprintf("%s: %v", f.Plugin, f.Error)
+					failedMap[f.Plugin] = msg
+					errMsgs = append(errMsgs, msg)
+				}
+			case plugins.RolloutFailed:
+				if h.Error != nil {
+					errMsgs = append(errMsgs, fmt.Sprintf("%s (%s): %v", step.Name, h.Host, h.Error))
+				}
+			}
+		}
+	}
+
+	if rollout.Stopped != nil {
+		res.RolledBack = true
+		msg := fmt.Sprintf("rollout stopped at %s: %v", rollout.Stopped.Step, rollout.Stopped.Error)
+		errMsgs = append(errMsgs, msg)
+	}
+	if err != nil {
+		res.RolledBack = true
+		errMsgs = append(errMsgs, err.Error())
+	}
+	if len(failedMap) > 0 {
+		res.RolledBack = true
+	}
+
+	for p := range reloadedSet {
+		res.ReloadedPlugins = append(res.ReloadedPlugins, p)
+	}
+	sort.Strings(res.ReloadedPlugins)
+
+	marks := chordApp.Plugins.Component.Marks()
+	if len(marks.Dirty) > 0 {
+		res.DirtyPlugins = append(res.DirtyPlugins, marks.Dirty...)
+		sort.Strings(res.DirtyPlugins)
+	}
+
+	res.Errors = errMsgs
+	if len(errMsgs) > 0 {
+		res.OK = false
+		res.Error = strings.Join(errMsgs, "; ")
+	} else {
+		res.OK = true
+	}
+
+	var returnErr error
+	if !res.OK {
+		returnErr = errors.New(res.Error)
+	}
+	r.recordApplyOutcomeWithFailures(res, failedMap, returnErr)
+
+	r.mu.Lock()
+	res.ApplyCount = r.applyCount
+	r.mu.Unlock()
+
+	return res, returnErr
+}
+
+func (r *Runtime) recordApplyOutcome(res ApplyResult, err error) {
+	r.recordApplyOutcomeWithFailures(res, nil, err)
+}
+
+func (r *Runtime) recordApplyOutcomeWithFailures(res ApplyResult, failed map[string]string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.applyCount++
+	now := res.AppliedAt
+	r.lastApplyAt = &now
+	if err != nil {
+		r.lastApplyError = err.Error()
+	} else {
+		r.lastApplyError = ""
+	}
+	if failed != nil {
+		r.failedPlugins = failed
+	} else if err == nil {
+		r.failedPlugins = map[string]string{}
+	}
+	if !r.closed {
+		_ = r.writeInstanceFileLocked()
+	}
+}
+
+// Close shuts down Chord, Durable session/storage, and removes instance.json cleanly.
+func (r *Runtime) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil
+	}
+	r.closed = true
+	chordApp := r.chordApp
+	durSess := r.durableSession
+	durStore := r.durableStorage
+	instanceFile := r.instanceFile
+	r.mu.Unlock()
+
+	var errs []error
+
+	if chordApp != nil {
+		if err := chordApp.Close(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("close chord app: %w", err))
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		if err := chordApp.Wait(waitCtx); err != nil {
+			errs = append(errs, fmt.Errorf("wait chord app: %w", err))
+		}
+		cancel()
+	}
+
+	if durSess != nil {
+		if err := durSess.Close(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("close durable session: %w", err))
+		}
+	}
+	if durStore != nil {
+		if err := durStore.Close(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("close durable storage: %w", err))
+		}
+	}
+
+	if instanceFile != "" {
+		if err := os.Remove(instanceFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove instance.json: %w", err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func (r *Runtime) writeInstanceFileLocked() error {
+	meta := InstanceMetadata{
+		Name:           r.name,
+		PID:            r.pid,
+		URL:            r.url,
+		ChordURL:       r.chordURL,
+		OwnerLink:      r.ownerLink,
+		DataDir:        r.dataDir,
+		PluginsDir:     r.userPluginsDir,
+		CWD:            r.cwd,
+		StartedAt:      r.startedAt,
+		ApplyCount:     r.applyCount,
+		LastApplyAt:    cloneTimePtr(r.lastApplyAt),
+		LastApplyError: r.lastApplyError,
+	}
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp := r.instanceFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, r.instanceFile)
+}
+
+// ReadInstance reads instance.json for a named instance.
+func ReadInstance(name, dataDirOverride, homeOverride string) (InstanceMetadata, error) {
+	dir, err := InstanceDir(name, dataDirOverride, homeOverride)
+	if err != nil {
+		return InstanceMetadata{}, err
+	}
+	return readInstanceFile(filepath.Join(dir, "instance.json"))
+}
+
+func readInstanceFile(path string) (InstanceMetadata, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return InstanceMetadata{}, err
+	}
+	var meta InstanceMetadata
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return InstanceMetadata{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return meta, nil
+}
+
+// InstanceSummary combines persisted InstanceMetadata with live process liveness.
+type InstanceSummary struct {
+	InstanceMetadata
+	Alive bool `json:"alive"`
+}
+
+// ListInstances lists all instances found under ~/.pig/piggy/*/instance.json.
+func ListInstances(homeOverride string) ([]InstanceSummary, error) {
+	base, err := BaseDir(homeOverride)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return []InstanceSummary{}, nil
+		}
+		return nil, err
+	}
+	out := make([]InstanceSummary, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		meta, err := readInstanceFile(filepath.Join(base, entry.Name(), "instance.json"))
+		if err != nil {
+			continue
+		}
+		out = append(out, InstanceSummary{
+			InstanceMetadata: meta,
+			Alive:            IsProcessAlive(meta.PID),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
+// IsProcessAlive checks whether pid currently exists on this machine.
+func IsProcessAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	err = proc.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+func discoverPluginsOnDisk(builtinDir, userDir string, dirtySet map[string]bool, failed map[string]string) []PluginInfo {
+	out := []PluginInfo{}
+	scan := func(root, source string) {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			pluginPath := filepath.Join(root, entry.Name())
+			name := readPluginPackageName(pluginPath, entry.Name())
+			isDirty := dirtySet[name]
+			status := "clean"
+			if _, hasErr := failed[name]; hasErr {
+				status = "error"
+			} else if isDirty {
+				status = "dirty"
+			}
+			out = append(out, PluginInfo{
+				Name:   name,
+				Dir:    entry.Name(),
+				Path:   pluginPath,
+				Source: source,
+				Dirty:  isDirty,
+				Status: status,
+			})
+		}
+	}
+	scan(builtinDir, "builtin")
+	scan(userDir, "user")
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func readPluginPackageName(pluginDir, fallback string) string {
+	raw, err := os.ReadFile(filepath.Join(pluginDir, "package.json"))
+	if err != nil {
+		return fallback
+	}
+	var pkg struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &pkg); err != nil || strings.TrimSpace(pkg.Name) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(pkg.Name)
+}
+
+func countDurableConversations(storage *durablesqlite.SqliteStorage) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	total := 0
+	var cursor durable.Cursor
+	for {
+		page, err := storage.ScanConversations(ctx, durable.ConversationQuery{}, 200, cursor)
+		if err != nil {
+			return total
+		}
+		total += len(page.Items)
+		if page.Next == nil || len(page.Items) == 0 {
+			break
+		}
+		cursor = *page.Next
+	}
+	return total
+}
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	return &c
+}

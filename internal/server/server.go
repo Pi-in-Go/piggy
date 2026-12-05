@@ -15,6 +15,7 @@ import (
 
 	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness"
+	"github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
 // Version is the Piggy server version.
@@ -31,6 +32,8 @@ type Config struct {
 	CWD         string
 	HomeDir     string
 	BinDirs     []string
+	Runtime     *runtime.Runtime
+	OnStop      func()
 }
 
 // Server serves the Piggy multi-harness web UI and REST/SSE API.
@@ -135,6 +138,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/", s.handleIndex)
 	s.mux.HandleFunc("/logo.png", s.handleLogo)
 	s.mux.HandleFunc("/api/health", s.handleHealth)
+	s.mux.HandleFunc("/api/runtime", s.handleRuntime)
+	s.mux.HandleFunc("/api/runtime/stop", s.handleRuntimeStop)
+	s.mux.HandleFunc("/api/plugins", s.handlePlugins)
+	s.mux.HandleFunc("/api/plugins/apply", s.handlePluginsApply)
 	s.mux.HandleFunc("/api/fleet", s.handleFleet)
 	s.mux.HandleFunc("/api/sessions", s.handleSessions)
 	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
@@ -184,14 +191,105 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	harnesses := fleet.DiscoverHarnesses(s.cfg.BinDirs...)
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":           true,
 		"service":      "piggy",
 		"version":      Version,
 		"cwd":          s.cfg.CWD,
 		"harnessCount": len(harnesses),
 		"activeRuns":   s.runner.ActiveCount(),
+	}
+	if s.cfg.Runtime != nil {
+		st := s.cfg.Runtime.Status()
+		resp["instance"] = st.Name
+		resp["chordActive"] = st.ChordActive
+		resp["durableActive"] = st.DurableActive
+		resp["applyCount"] = st.ApplyCount
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSON(w, http.StatusOK, runtime.RuntimeStatus{
+			Name:         runtime.DefaultInstanceName,
+			PID:          os.Getpid(),
+			ChordError:   "runtime not attached",
+			DurableError: "runtime not attached",
+			Plugins:      []runtime.PluginInfo{},
+			DirtyPlugins: []string{},
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.Runtime.Status())
+}
+
+func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSON(w, http.StatusOK, runtime.PluginsStatus{
+			Plugins:      []runtime.PluginInfo{},
+			DirtyPlugins: []string{},
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.Runtime.Plugins())
+}
+
+func (s *Server) handlePluginsApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSON(w, http.StatusServiceUnavailable, runtime.ApplyResult{
+			OK:              false,
+			AppliedAt:       time.Now().UTC(),
+			ReloadedPlugins: []string{},
+			DirtyPlugins:    []string{},
+			Steps:           []string{},
+			Error:           "runtime not attached",
+			Errors:          []string{"runtime not attached"},
+		})
+		return
+	}
+	res, err := s.cfg.Runtime.Apply(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, res)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRuntimeStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"stopping": true,
 	})
+	if s.cfg.OnStop != nil {
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			s.cfg.OnStop()
+		}()
+	} else {
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.Shutdown(ctx)
+		}()
+	}
 }
 
 func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {

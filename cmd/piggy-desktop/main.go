@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/server"
 	"github.com/egoist/mygo"
 )
@@ -20,30 +21,48 @@ var appIconPNG []byte
 const windowTitle = "Piggy"
 
 func main() {
+	name := flag.String("name", piggyrt.DefaultInstanceName, "piggy instance name")
+	dataDir := flag.String("data-dir", "", "explicit data directory override")
 	cwd := flag.String("cwd", ".", "workspace directory")
 	devTools := flag.Bool("devtools", false, "enable browser DevTools in desktop WebView")
 	flag.Parse()
 
-	srv, err := server.New(server.Config{
-		Host: "127.0.0.1",
-		Port: 0, // OS-assigned ephemeral loopback port
-		CWD:  *cwd,
+	rt, err := piggyrt.Start(context.Background(), piggyrt.Options{
+		Name:    *name,
+		DataDir: *dataDir,
+		CWD:     *cwd,
 	})
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "piggy-desktop: runtime start failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	srv, err := server.New(server.Config{
+		Host:    "127.0.0.1",
+		Port:    0, // OS-assigned ephemeral loopback port
+		CWD:     *cwd,
+		Runtime: rt,
+		OnStop: func() {
+			mygo.App.Quit()
+		},
+	})
+	if err != nil {
+		_ = rt.Close(context.Background())
 		fmt.Fprintf(os.Stderr, "piggy-desktop: %v\n", err)
 		os.Exit(1)
 	}
 
 	ln, baseURL, err := srv.Listen()
 	if err != nil {
+		_ = rt.Close(context.Background())
 		fmt.Fprintf(os.Stderr, "piggy-desktop: listen failed: %v\n", err)
 		os.Exit(1)
 	}
+	_ = rt.SetURL(baseURL)
 
 	go func() {
 		_ = srv.Serve(ln)
 	}()
-
 	allowedOrigin := originOf(baseURL)
 	dt := mygo.DevToolsDisabled
 	if *devTools || mygo.IsDev() {
@@ -56,9 +75,10 @@ func main() {
 		mygo.App.OnWindowAllClosed(func() {})
 	}
 	mygo.App.OnQuit(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
+		_ = rt.Close(ctx)
 	})
 
 	openMainWindow := func() {

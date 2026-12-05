@@ -304,14 +304,24 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("bind user plugins dir: %w", err)
 	}
 
-	// Seed default built-in @piggy/core + all 8 core apps/p4 plugins (chrome, layout, home,
-	// sessions, coding, harness, runner, transcript) without overwriting existing edits.
+	// Seed default built-in @piggy/core + all 19 upstream apps/p4 plugins (8 core +
+	// 4 platform + 4 workspace + 3 ops) without overwriting existing user edits.
 	if err := seedBuiltinPluginIfEmpty(builtinDir); err != nil {
 		return nil, fmt.Errorf("seed builtin plugin: %w", err)
 	}
 	if err := SeedCoreP4Plugins(builtinDir); err != nil {
 		return nil, fmt.Errorf("seed core p4 plugins: %w", err)
 	}
+	if err := SeedPlatformP4Plugins(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed platform p4 plugins: %w", err)
+	}
+	if err := SeedWorkspaceP4Plugins(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed workspace p4 plugins: %w", err)
+	}
+	if err := SeedOpsP4Plugins(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed ops p4 plugins: %w", err)
+	}
+
 	apiModulePath := filepath.Join(apiDir, "v1.mjs")
 	if err := os.WriteFile(apiModulePath, []byte(piggyAPIv1MJS), 0o644); err != nil {
 		return nil, fmt.Errorf("write piggy api module: %w", err)

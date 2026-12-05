@@ -247,7 +247,8 @@ export default defineFacet(({ registerView }) => {
 		t.Fatalf("expected Steps to include \"web\", got %v", res1.Steps)
 	}
 
-	// Edit web.ts to v2 and hot-apply.
+	// Wait briefly for fs watcher to settle after v1 apply, then write v2 with a fresh mtime.
+	time.Sleep(100 * time.Millisecond)
 	webTSv2 := strings.ReplaceAll(webTSv1, "HELLO_WEB_V1_TOKEN", "HELLO_WEB_V2_HOT_RELOADED")
 	if err := os.WriteFile(webTSPath, []byte(webTSv2), 0o644); err != nil {
 		t.Fatalf("write web.ts v2: %v", err)

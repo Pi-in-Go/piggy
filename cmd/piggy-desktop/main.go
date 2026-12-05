@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"flag"
 	"fmt"
 	"net/url"
@@ -13,7 +14,10 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const windowTitle = "Piggy — PiG Multi-Harness Workbench"
+//go:embed logo.png
+var appIconPNG []byte
+
+const windowTitle = "Piggy"
 
 func main() {
 	cwd := flag.String("cwd", ".", "workspace directory")
@@ -47,6 +51,7 @@ func main() {
 	}
 
 	mygo.App.SetName("Piggy")
+	_ = mygo.App.Dock.SetIcon(appIconPNG)
 	if runtime.GOOS == "darwin" {
 		mygo.App.OnWindowAllClosed(func() {})
 	}
@@ -65,7 +70,7 @@ func main() {
 			MinWidth:        760,
 			MinHeight:       540,
 			StateKey:        "piggy-main-window",
-			BackgroundColor: "#0c0e13",
+			BackgroundColor: "#101c1a",
 			Page: mygo.PageOptions{
 				Untrusted: true,
 				DevTools:  dt,
@@ -88,6 +93,7 @@ func main() {
 			}
 			return nil
 		})
+		_ = w.SetIcon(appIconPNG)
 		w.Show()
 	}
 

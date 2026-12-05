@@ -63,10 +63,17 @@ func TestServerEndpoints(t *testing.T) {
 	// GET /
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Piggy Workbench") {
-		t.Fatalf("GET / = %d, expected embedded Piggy Workbench HTML", rec.Code)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "<title>Piggy</title>") || !strings.Contains(body, "#101c1a") || !strings.Contains(body, "#25c99b") {
+		t.Fatalf("GET / = %d, expected embedded Piggy HTML with official PiG brand tokens", rec.Code)
 	}
 
+	// GET /logo.png
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/logo.png", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.Len() == 0 {
+		t.Fatalf("GET /logo.png = %d (%s, %d bytes)", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
 	// GET /api/health
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))

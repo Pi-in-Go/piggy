@@ -46,6 +46,10 @@ type DiffResult struct {
 
 var skippedDirs = map[string]bool{
 	".git":         true,
+	".devcache":    true,
+	".claude":      true,
+	".omp":         true,
+	".cache":       true,
 	"node_modules": true,
 	"vendor":       true,
 	"dist":         true,

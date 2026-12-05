@@ -3,30 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Piggy — PiG Multi-Harness Workbench</title>
+<title>Piggy</title>
+<link rel="icon" type="image/png" href="/logo.png">
 <style>
+  /* Official PiG brand tokens (seed-p2desktop/internal/surfacehost/brand.go — pig.dark & pig.light) */
   :root {
-    --bg: #0c0e13;
-    --bg-elev: #131720;
-    --bg-panel: #171c27;
-    --bg-hover: #1e2534;
-    --bg-active: #242d40;
-    --border: #262e3f;
-    --border-strong: #344056;
-    --text: #e6ebf5;
-    --text-muted: #92a0b8;
-    --text-dim: #66758f;
-    --accent: #6366f1;
-    --accent-soft: rgba(99, 102, 241, 0.16);
-    --ok: #10b981;
-    --warn: #f59e0b;
-    --err: #ef4444;
-    --diff-add-bg: rgba(16, 185, 129, 0.14);
-    --diff-add-fg: #6ee7b7;
-    --diff-del-bg: rgba(239, 68, 68, 0.14);
-    --diff-del-fg: #fca5a5;
-    --diff-hunk-fg: #93c5fd;
-    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --bg: #101c1a;
+    --bg-elev: #172824;
+    --bg-panel: #172824;
+    --bg-hover: #1d342b;
+    --bg-active: #1d342b;
+    --border: #30463e;
+    --border-strong: #3f574e;
+    --text: #e8f4f0;
+    --text-muted: #a0b5ac;
+    --text-dim: #7f958c;
+    --accent: #25c99b;
+    --on-accent: #101c1a;
+    --accent-soft: rgba(37, 201, 155, 0.16);
+    --ok: #7fe0bf;
+    --warn: #f0c674;
+    --err: #f4948c;
+    --diff-add-bg: #12342a;
+    --diff-add-fg: #7fe0bf;
+    --diff-del-bg: #3a2220;
+    --diff-del-fg: #f4a19a;
+    --diff-hunk-fg: #8fbaff;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
     --radius: 10px;
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
@@ -37,52 +40,54 @@
 
   @media (prefers-color-scheme: light) {
     :root:not([data-theme="dark"]) {
-      --bg: #f4f6fa;
-      --bg-elev: #ffffff;
-      --bg-panel: #f9fafc;
-      --bg-hover: #eef2f8;
-      --bg-active: #e2e8f4;
-      --border: #dce3ee;
-      --border-strong: #c2cde0;
-      --text: #111827;
-      --text-muted: #4b5563;
-      --text-dim: #6b7280;
-      --accent: #4f46e5;
-      --accent-soft: rgba(79, 70, 229, 0.12);
-      --ok: #059669;
-      --warn: #d97706;
-      --err: #dc2626;
-      --diff-add-bg: rgba(5, 150, 105, 0.12);
-      --diff-add-fg: #047857;
-      --diff-del-bg: rgba(220, 38, 38, 0.11);
-      --diff-del-fg: #b91c1c;
-      --diff-hunk-fg: #1d4ed8;
-      --shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      --bg: #ffffff;
+      --bg-elev: #eef4f1;
+      --bg-panel: #f3f7f5;
+      --bg-hover: #e4eee9;
+      --bg-active: #dce8e2;
+      --border: #dce5e0;
+      --border-strong: #b4c5be;
+      --text: #18302c;
+      --text-muted: #52645e;
+      --text-dim: #6f827b;
+      --accent: #008567;
+      --on-accent: #ffffff;
+      --accent-soft: rgba(0, 133, 103, 0.12);
+      --ok: #0b6b50;
+      --warn: #8a5a00;
+      --err: #b3261e;
+      --diff-add-bg: #e1f4ec;
+      --diff-add-fg: #0b6b50;
+      --diff-del-bg: #fde7e6;
+      --diff-del-fg: #a8302a;
+      --diff-hunk-fg: #1f55b3;
+      --shadow: 0 10px 28px rgba(16, 28, 26, 0.12);
     }
   }
 
   :root[data-theme="light"] {
-    --bg: #f4f6fa;
-    --bg-elev: #ffffff;
-    --bg-panel: #f9fafc;
-    --bg-hover: #eef2f8;
-    --bg-active: #e2e8f4;
-    --border: #dce3ee;
-    --border-strong: #c2cde0;
-    --text: #111827;
-    --text-muted: #4b5563;
-    --text-dim: #6b7280;
-    --accent: #4f46e5;
-    --accent-soft: rgba(79, 70, 229, 0.12);
-    --ok: #059669;
-    --warn: #d97706;
-    --err: #dc2626;
-    --diff-add-bg: rgba(5, 150, 105, 0.12);
-    --diff-add-fg: #047857;
-    --diff-del-bg: rgba(220, 38, 38, 0.11);
-    --diff-del-fg: #b91c1c;
-    --diff-hunk-fg: #1d4ed8;
-    --shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+    --bg: #ffffff;
+    --bg-elev: #eef4f1;
+    --bg-panel: #f3f7f5;
+    --bg-hover: #e4eee9;
+    --bg-active: #dce8e2;
+    --border: #dce5e0;
+    --border-strong: #b4c5be;
+    --text: #18302c;
+    --text-muted: #52645e;
+    --text-dim: #6f827b;
+    --accent: #008567;
+    --on-accent: #ffffff;
+    --accent-soft: rgba(0, 133, 103, 0.12);
+    --ok: #0b6b50;
+    --warn: #8a5a00;
+    --err: #b3261e;
+    --diff-add-bg: #e1f4ec;
+    --diff-add-fg: #0b6b50;
+    --diff-del-bg: #fde7e6;
+    --diff-del-fg: #a8302a;
+    --diff-hunk-fg: #1f55b3;
+    --shadow: 0 10px 28px rgba(16, 28, 26, 0.12);
   }
 
   * { box-sizing: border-box; }
@@ -163,12 +168,20 @@
     letter-spacing: -0.01em;
   }
 
-  .brand-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+  .brand-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    image-rendering: pixelated;
+    display: block;
+  }
+  .empty-logo {
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+    image-rendering: pixelated;
+    margin: 0 auto 12px;
+    display: block;
   }
 
   .badge {
@@ -206,9 +219,9 @@
   .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
-  .btn-primary:hover { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); }
+  .btn-primary:hover { filter: brightness(1.06); background: var(--accent); border-color: var(--accent); }
   .btn-danger {
     background: rgba(239, 68, 68, 0.14);
     border-color: rgba(239, 68, 68, 0.45);
@@ -836,8 +849,8 @@
     <div class="sidebar-top">
       <div class="brand-row outer-brand">
         <div class="brand">
-          <span class="brand-dot" id="brandDot"></span>
-          <span>Piggy Workbench</span>
+          <img class="brand-logo" src="/logo.png" alt="PiG">
+          <span>Piggy</span>
         </div>
         <button class="btn btn-primary" id="newSessionBtn" title="Start a new session">+ New</button>
       </div>
@@ -873,8 +886,9 @@
 
     <section class="timeline" id="timeline">
       <div class="empty-state" id="emptyState">
-        <h2>PiG Multi-Harness Workbench</h2>
-        <p>Select any discovered <code>pig-*</code> harness on the left or pick an existing session, then send a prompt to stream live tokens and tool calls.</p>
+        <img class="empty-logo" src="/logo.png" alt="PiG">
+        <h2>Piggy</h2>
+        <p>PiG desktop &amp; web workbench. Start a prompt or pick a session on the left.</p>
         <div class="quick-prompts">
           <button class="btn" data-prompt="Summarize this repository's structure and key entry points.">Inspect repo</button>
           <button class="btn" data-prompt="Check git status and summarize uncommitted changes.">Review changes</button>

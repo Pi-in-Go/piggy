@@ -70,7 +70,6 @@ func main() {
 	}
 
 	mygo.App.SetName("Piggy")
-	_ = mygo.App.Dock.SetIcon(appIconPNG)
 	if runtime.GOOS == "darwin" {
 		mygo.App.OnWindowAllClosed(func() {})
 	}
@@ -122,8 +121,10 @@ func main() {
 			openMainWindow()
 		}
 	})
-	mygo.App.WhenReady(openMainWindow)
-
+	mygo.App.WhenReady(func() {
+		_ = mygo.App.Dock.SetIcon(appIconPNG)
+		openMainWindow()
+	})
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "piggy-desktop: %v\n", err)
 		os.Exit(1)

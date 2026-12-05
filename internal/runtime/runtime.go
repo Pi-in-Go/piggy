@@ -483,11 +483,17 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 
 	app, err := chordapp.StartServer(appOpts, startCtx)
 	if err != nil {
+		if staleSock := extractStaleChordLockPath(err.Error()); staleSock != "" {
+			if rmErr := os.Remove(staleSock); rmErr == nil {
+				app, err = chordapp.StartServer(appOpts, startCtx)
+			}
+		}
+	}
+	if err != nil {
 		r.chordActive = false
 		r.chordError = err.Error()
 		return
 	}
-
 	// Wait for bases to finish building (or bounded timeout / cancellation).
 	select {
 	case <-app.BasesBuilt():
@@ -503,6 +509,24 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 	if r.chordURL != "" {
 		waitChordHTTPReady(startCtx, r.chordURL)
 	}
+}
+
+// extractStaleChordLockPath parses the socket path from Chord's stale-lock error:
+// "lock: <path>/chord-lock-<hex>.sock is a stale lock file (no process holds it); ..."
+func extractStaleChordLockPath(errMsg string) string {
+	const marker = " is a stale lock file (no process holds it)"
+	idx := strings.Index(errMsg, marker)
+	if idx <= 0 {
+		return ""
+	}
+	prefix := strings.TrimSpace(errMsg[:idx])
+	if colon := strings.LastIndex(prefix, "lock:"); colon >= 0 {
+		prefix = strings.TrimSpace(prefix[colon+len("lock:"):])
+	}
+	if strings.Contains(filepath.Base(prefix), "chord-lock-") && strings.HasSuffix(prefix, ".sock") {
+		return prefix
+	}
+	return ""
 }
 
 func waitChordHTTPReady(ctx context.Context, chordURL string) {

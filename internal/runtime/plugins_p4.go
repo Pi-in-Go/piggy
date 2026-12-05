@@ -1,0 +1,1621 @@
+package runtime
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// CoreP4PluginSpec defines one seeded built-in core apps/p4 Chord plugin.
+type CoreP4PluginSpec struct {
+	ID          string
+	PackageName string
+	Description string
+	ServerTS    string
+	WebTS       string
+}
+
+var coreP4Plugins = []CoreP4PluginSpec{
+	{
+		ID:          "chrome",
+		PackageName: "@piggy/chrome",
+		Description: "Piggy topbar chrome shell, brand mark, harness picker, theme toggle, and live reload pill",
+		WebTS:       p4ChromeWebTS,
+	},
+	{
+		ID:          "layout",
+		PackageName: "@piggy/layout",
+		Description: "Piggy responsive 3-pane AppFrame with persisted localStorage grid state and mobile drawer",
+		WebTS:       p4LayoutWebTS,
+	},
+	{
+		ID:          "home",
+		PackageName: "@piggy/home",
+		Description: "Piggy landing surface with status summary and quick-start prompt cards",
+		ServerTS:    p4HomeServerTS,
+		WebTS:       p4HomeWebTS,
+	},
+	{
+		ID:          "sessions",
+		PackageName: "@piggy/sessions",
+		Description: "Piggy unified multi-harness session index and project-grouped sidebar rail",
+		ServerTS:    p4SessionsServerTS,
+		WebTS:       p4SessionsWebTS,
+	},
+	{
+		ID:          "coding",
+		PackageName: "@piggy/coding",
+		Description: "Piggy workspace inspector with Files, Git Diff, Plugins, and Backends tabs",
+		ServerTS:    p4CodingServerTS,
+		WebTS:       p4CodingWebTS,
+	},
+	{
+		ID:          "harness",
+		PackageName: "@piggy/harness",
+		Description: "Piggy local PiG and pluggable harness registry boundary",
+		ServerTS:    p4HarnessServerTS,
+	},
+	{
+		ID:          "runner",
+		PackageName: "@piggy/runner",
+		Description: "Piggy harness turn runner status contract",
+		ServerTS:    p4RunnerServerTS,
+	},
+	{
+		ID:          "transcript",
+		PackageName: "@piggy/transcript",
+		Description: "Piggy streaming conversation timeline and SSE prompt composer",
+		WebTS:       p4TranscriptWebTS,
+	},
+}
+
+// CoreP4PluginNames returns the canonical package names of the 8 core apps/p4 plugins in stable order.
+func CoreP4PluginNames() []string {
+	names := make([]string, len(coreP4Plugins))
+	for i, spec := range coreP4Plugins {
+		names[i] = spec.PackageName
+	}
+	return names
+}
+
+// SeedCoreP4Plugins writes the 8 core apps/p4 Chord plugins under root/<id>/.
+// Existing plugin directories are preserved so live user edits are never overwritten.
+func SeedCoreP4Plugins(root string) error {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return fmt.Errorf("create builtin plugins root %s: %w", root, err)
+	}
+	for _, spec := range coreP4Plugins {
+		pluginDir := filepath.Join(root, spec.ID)
+		if info, err := os.Stat(pluginDir); err == nil && info.IsDir() {
+			continue
+		}
+		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+			return fmt.Errorf("create plugin dir %s: %w", spec.ID, err)
+		}
+		pkgJSON := fmt.Sprintf("{\n  \"name\": %q,\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"description\": %q\n}\n", spec.PackageName, spec.Description)
+		if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+			return fmt.Errorf("write %s/package.json: %w", spec.ID, err)
+		}
+		if spec.ServerTS != "" {
+			if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
+				return fmt.Errorf("write %s/server.ts: %w", spec.ID, err)
+			}
+		}
+		if spec.WebTS != "" {
+			if err := os.WriteFile(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
+				return fmt.Errorf("write %s/web.ts: %w", spec.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+// SeedBuiltinPlugins seeds the core apps/p4 Chord plugins under root.
+func SeedBuiltinPlugins(root string) error {
+	return SeedCoreP4Plugins(root)
+}
+
+// ---------------------------------------------------------------------------
+// 1. @piggy/chrome (upstream apps/p4/plugins/chrome)
+// ---------------------------------------------------------------------------
+
+const p4ChromeWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+
+const THEME_KEY = "piggy.theme";
+
+const PIG_THEMES: Record<"dark" | "light", Record<string, string>> = {
+	dark: {
+		"--bg": "#101c1a",
+		"--bg-elev": "#172824",
+		"--bg-panel": "#172824",
+		"--bg-hover": "#1d342b",
+		"--bg-active": "#1d342b",
+		"--border": "#30463e",
+		"--border-strong": "#3f574e",
+		"--text": "#e8f4f0",
+		"--text-muted": "#a0b5ac",
+		"--text-dim": "#7f958c",
+		"--accent": "#25c99b",
+		"--on-accent": "#101c1a",
+		"--accent-soft": "rgba(37, 201, 155, 0.16)",
+	},
+	light: {
+		"--bg": "#ffffff",
+		"--bg-elev": "#eef4f1",
+		"--bg-panel": "#f3f7f5",
+		"--bg-hover": "#e4eee9",
+		"--bg-active": "#dce8e2",
+		"--border": "#dce5e0",
+		"--border-strong": "#b4c5be",
+		"--text": "#18302c",
+		"--text-muted": "#52645e",
+		"--text-dim": "#6f827b",
+		"--accent": "#008567",
+		"--on-accent": "#ffffff",
+		"--accent-soft": "rgba(0, 133, 103, 0.12)",
+	},
+};
+
+function resolveTheme(): "dark" | "light" {
+	try {
+		const saved = localStorage.getItem(THEME_KEY);
+		if (saved === "light" || saved === "dark") return saved;
+	} catch {}
+	return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+		? "light"
+		: "dark";
+}
+
+function applyThemeTokens(mode: "dark" | "light"): void {
+	document.documentElement.setAttribute("data-theme", mode);
+	const tokens = PIG_THEMES[mode];
+	for (const [k, v] of Object.entries(tokens)) {
+		document.documentElement.style.setProperty(k, v);
+	}
+	const sh = getShell();
+	if (sh && typeof sh.registerTheme === "function") {
+		sh.registerTheme(tokens);
+	}
+	try {
+		localStorage.setItem(THEME_KEY, mode);
+	} catch {}
+}
+
+export default defineFacet(() => {
+	return registerView({
+		id: "piggy.chrome.topbar",
+		slot: "chrome",
+		title: "Piggy Chrome",
+		order: 10,
+		render(el: HTMLElement) {
+			const sh = getShell();
+			let theme = resolveTheme();
+			applyThemeTokens(theme);
+
+			el.innerHTML = "";
+			const bar = document.createElement("header");
+			bar.className = "piggy-chrome-bar";
+			bar.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:10px;" +
+				"height:52px;padding:0 14px;background:var(--bg-elev);border-bottom:1px solid var(--border);" +
+				"flex-shrink:0;user-select:none;";
+
+			const left = document.createElement("div");
+			left.style.cssText = "display:flex;align-items:center;gap:10px;min-width:0;";
+
+			const drawerBtn = document.createElement("button");
+			drawerBtn.type = "button";
+			drawerBtn.className = "piggy-btn piggy-mobile-toggle";
+			drawerBtn.textContent = "☰";
+			drawerBtn.title = "Toggle sessions sidebar";
+			drawerBtn.style.cssText =
+				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:4px 8px;cursor:pointer;font-size:13px;";
+			drawerBtn.onclick = () => {
+				window.dispatchEvent(new CustomEvent("piggy:toggle-sidebar"));
+			};
+
+			const brand = document.createElement("div");
+			brand.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;";
+			brand.onclick = () => {
+				if (sh && typeof sh.setRoute === "function") {
+					sh.setRoute("home");
+				}
+				if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeSessionId: null, activeSessionPath: null });
+				}
+				window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+			};
+			const logo = document.createElement("img");
+			logo.src = "/logo.png";
+			logo.alt = "Piggy";
+			logo.width = 24;
+			logo.height = 24;
+			logo.style.cssText = "image-rendering:pixelated;border-radius:5px;display:block;";
+			const title = document.createElement("span");
+			title.textContent = "Piggy";
+			title.style.cssText = "font-weight:700;font-size:15px;letter-spacing:-0.01em;color:var(--text);";
+			brand.append(logo, title);
+
+			const sessionBadge = document.createElement("span");
+			sessionBadge.className = "piggy-session-badge";
+			sessionBadge.style.cssText =
+				"font-size:12px;color:var(--text-muted);background:var(--bg-panel);" +
+				"border:1px solid var(--border);border-radius:999px;padding:2px 10px;" +
+				"max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+			sessionBadge.textContent = "New session";
+
+			left.append(drawerBtn, brand, sessionBadge);
+
+			const right = document.createElement("div");
+			right.style.cssText = "display:flex;align-items:center;gap:8px;flex-shrink:0;";
+
+			const harnessSelect = document.createElement("select");
+			harnessSelect.title = "Select backend harness";
+			harnessSelect.style.cssText =
+				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;";
+			const defaultOpt = document.createElement("option");
+			defaultOpt.value = "pig";
+			defaultOpt.textContent = "pig";
+			harnessSelect.append(defaultOpt);
+			harnessSelect.onchange = () => {
+				const val = harnessSelect.value || "pig";
+				if (sh && typeof sh.setHarness === "function") {
+					sh.setHarness(val);
+				} else if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeHarness: val });
+				}
+				window.dispatchEvent(new CustomEvent("piggy:harness-change", { detail: { harness: val } }));
+			};
+
+			const themeBtn = document.createElement("button");
+			themeBtn.type = "button";
+			themeBtn.style.cssText =
+				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;";
+			const syncThemeLabel = () => {
+				themeBtn.textContent = theme === "dark" ? "Light" : "Dark";
+				themeBtn.title = theme === "dark" ? "Switch to pig.light" : "Switch to pig.dark";
+			};
+			syncThemeLabel();
+			themeBtn.onclick = () => {
+				theme = theme === "dark" ? "light" : "dark";
+				applyThemeTokens(theme);
+				if (sh && typeof sh.setState === "function") {
+					sh.setState({ theme });
+				}
+				syncThemeLabel();
+			};
+
+			const reloadBtn = document.createElement("button");
+			reloadBtn.type = "button";
+			reloadBtn.textContent = "Live Reload";
+			reloadBtn.title = "Run piggy apply to hot-reload Chord plugins";
+			reloadBtn.style.cssText =
+				"background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);" +
+				"border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;cursor:pointer;";
+			reloadBtn.onclick = async () => {
+				reloadBtn.disabled = true;
+				reloadBtn.textContent = "Applying...";
+				try {
+					if (sh && typeof sh.applyPlugins === "function") {
+						await sh.applyPlugins();
+					} else {
+						await fetch("/api/plugins/apply", { method: "POST" });
+					}
+					reloadBtn.textContent = "Applied";
+					setTimeout(() => {
+						reloadBtn.textContent = "Live Reload";
+					}, 1500);
+				} catch {
+					reloadBtn.textContent = "Apply Failed";
+					setTimeout(() => {
+						reloadBtn.textContent = "Live Reload";
+					}, 2000);
+				} finally {
+					reloadBtn.disabled = false;
+				}
+			};
+
+			const inspectorBtn = document.createElement("button");
+			inspectorBtn.type = "button";
+			inspectorBtn.textContent = "Inspector";
+			inspectorBtn.title = "Toggle right workspace inspector";
+			inspectorBtn.style.cssText =
+				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;";
+			inspectorBtn.onclick = () => {
+				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
+			};
+
+			right.append(harnessSelect, themeBtn, reloadBtn, inspectorBtn);
+			bar.append(left, right);
+			el.append(bar);
+
+			let disposed = false;
+
+			const syncFromState = (st: Record<string, any> | undefined) => {
+				if (!st || disposed) return;
+				if (st.activeSessionId) {
+					const found = Array.isArray(st.sessions)
+						? st.sessions.find((s: any) => s.id === st.activeSessionId)
+						: null;
+					sessionBadge.textContent = found && found.title ? String(found.title) : String(st.activeSessionId);
+				} else {
+					sessionBadge.textContent = "New session";
+				}
+				const dirtyList = st.runtime && Array.isArray(st.runtime.dirtyPlugins)
+					? st.runtime.dirtyPlugins
+					: [];
+				if (!reloadBtn.disabled) {
+					reloadBtn.textContent = dirtyList.length > 0
+						? "Live Reload (" + dirtyList.length + ")"
+						: "Live Reload";
+				}
+				if (st.activeHarness && harnessSelect.value !== st.activeHarness) {
+					harnessSelect.value = String(st.activeHarness);
+				}
+			};
+
+			const loadFleet = async () => {
+				try {
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/fleet")
+						: await fetch("/api/fleet").then((r) => r.json());
+					if (disposed || !res || !Array.isArray(res.harnesses)) return;
+					const prev = harnessSelect.value || "pig";
+					harnessSelect.innerHTML = "";
+					let hasPig = false;
+					for (const h of res.harnesses) {
+						const opt = document.createElement("option");
+						opt.value = h.id;
+						opt.textContent = h.name ? h.id + " (" + h.name + ")" : h.id;
+						if (h.id === "pig") hasPig = true;
+						harnessSelect.append(opt);
+					}
+					if (!hasPig) {
+						const opt = document.createElement("option");
+						opt.value = "pig";
+						opt.textContent = "pig (PiG Core)";
+						harnessSelect.prepend(opt);
+					}
+					harnessSelect.value = Array.from(harnessSelect.options).some((o) => o.value === prev)
+						? prev
+						: "pig";
+				} catch {}
+			};
+
+			void loadFleet();
+			if (sh && typeof sh.getState === "function") {
+				syncFromState(sh.getState());
+			}
+			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(syncFromState) : undefined;
+
+			return () => {
+				disposed = true;
+				if (typeof unsub === "function") unsub();
+				el.innerHTML = "";
+			};
+		},
+	});
+});
+`
+
+// ---------------------------------------------------------------------------
+// 2. @piggy/layout (upstream apps/p4/plugins/layout)
+// ---------------------------------------------------------------------------
+
+const p4LayoutWebTS = `import { defineFacet, registerView } from "@piggy/app/v1/web";
+
+const GRID_KEY = "piggy.layout.grid";
+
+interface GridState {
+	sidebarOpen: boolean;
+	inspectorOpen: boolean;
+	sidebarWidth: number;
+	inspectorWidth: number;
+}
+
+function loadGrid(): GridState {
+	const defaults: GridState = {
+		sidebarOpen: true,
+		inspectorOpen: true,
+		sidebarWidth: 280,
+		inspectorWidth: 360,
+	};
+	try {
+		const raw = localStorage.getItem(GRID_KEY);
+		if (!raw) return defaults;
+		const parsed = JSON.parse(raw);
+		return {
+			sidebarOpen: typeof parsed.sidebarOpen === "boolean" ? parsed.sidebarOpen : defaults.sidebarOpen,
+			inspectorOpen: typeof parsed.inspectorOpen === "boolean" ? parsed.inspectorOpen : defaults.inspectorOpen,
+			sidebarWidth: typeof parsed.sidebarWidth === "number" ? parsed.sidebarWidth : defaults.sidebarWidth,
+			inspectorWidth: typeof parsed.inspectorWidth === "number" ? parsed.inspectorWidth : defaults.inspectorWidth,
+		};
+	} catch {
+		return defaults;
+	}
+}
+
+function saveGrid(state: GridState): void {
+	try {
+		localStorage.setItem(GRID_KEY, JSON.stringify(state));
+	} catch {}
+}
+
+export default defineFacet(() => {
+	return registerView({
+		id: "piggy.layout.appframe",
+		slot: "layout",
+		title: "Piggy AppFrame",
+		order: 10,
+		render(el: HTMLElement) {
+			const state = loadGrid();
+			let mobileDrawerOpen = false;
+
+			el.innerHTML = "";
+			const frame = document.createElement("div");
+			frame.className = "piggy-app-frame";
+			frame.style.cssText =
+				"display:grid;height:calc(100dvh - 52px);width:100%;overflow:hidden;position:relative;background:var(--bg);";
+
+			const sidebar = document.createElement("aside");
+			sidebar.dataset.slot = "sidebar";
+			sidebar.className = "piggy-pane-sidebar";
+			sidebar.style.cssText =
+				"background:var(--bg-elev);border-right:1px solid var(--border);overflow-y:auto;min-width:0;display:flex;flex-direction:column;";
+
+			const main = document.createElement("main");
+			main.dataset.slot = "main";
+			main.className = "piggy-pane-main";
+			main.style.cssText =
+				"display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg);";
+
+			const homeSlot = document.createElement("section");
+			homeSlot.dataset.slot = "home";
+			homeSlot.style.cssText = "display:none;flex:1;overflow-y:auto;";
+
+			const transcriptSlot = document.createElement("section");
+			transcriptSlot.dataset.slot = "transcript";
+			transcriptSlot.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+
+			const composerSlot = document.createElement("section");
+			composerSlot.dataset.slot = "composer";
+			composerSlot.style.cssText = "flex-shrink:0;";
+
+			main.append(homeSlot, transcriptSlot, composerSlot);
+
+			const inspector = document.createElement("aside");
+			inspector.dataset.slot = "inspector";
+			inspector.className = "piggy-pane-inspector";
+			inspector.style.cssText =
+				"background:var(--bg-elev);border-left:1px solid var(--border);overflow:hidden;min-width:0;display:flex;flex-direction:column;";
+
+			frame.append(sidebar, main, inspector);
+			el.append(frame);
+
+			const applyGrid = () => {
+				const narrow = window.innerWidth < 900;
+				if (narrow) {
+					frame.style.gridTemplateColumns = "minmax(0, 1fr)";
+					sidebar.style.position = "absolute";
+					sidebar.style.top = "0";
+					sidebar.style.bottom = "0";
+					sidebar.style.left = "0";
+					sidebar.style.width = "min(85vw, 300px)";
+					sidebar.style.zIndex = "30";
+					sidebar.style.display = mobileDrawerOpen ? "flex" : "none";
+					inspector.style.display = "none";
+				} else {
+					sidebar.style.position = "";
+					sidebar.style.top = "";
+					sidebar.style.bottom = "";
+					sidebar.style.left = "";
+					sidebar.style.width = "";
+					sidebar.style.zIndex = "";
+					const leftCol = state.sidebarOpen ? state.sidebarWidth + "px" : "0px";
+					const rightCol = state.inspectorOpen ? state.inspectorWidth + "px" : "0px";
+					frame.style.gridTemplateColumns = leftCol + " minmax(0, 1fr) " + rightCol;
+					sidebar.style.display = state.sidebarOpen ? "flex" : "none";
+					inspector.style.display = state.inspectorOpen ? "flex" : "none";
+				}
+				saveGrid(state);
+			};
+
+			const onToggleInspector = () => {
+				state.inspectorOpen = !state.inspectorOpen;
+				applyGrid();
+			};
+			const onToggleSidebar = () => {
+				if (window.innerWidth < 900) {
+					mobileDrawerOpen = !mobileDrawerOpen;
+				} else {
+					state.sidebarOpen = !state.sidebarOpen;
+				}
+				applyGrid();
+			};
+			const onResize = () => applyGrid();
+
+			window.addEventListener("piggy:toggle-inspector", onToggleInspector);
+			window.addEventListener("piggy:toggle-sidebar", onToggleSidebar);
+			window.addEventListener("resize", onResize);
+			applyGrid();
+
+			return () => {
+				window.removeEventListener("piggy:toggle-inspector", onToggleInspector);
+				window.removeEventListener("piggy:toggle-sidebar", onToggleSidebar);
+				window.removeEventListener("resize", onResize);
+				el.innerHTML = "";
+			};
+		},
+	});
+});
+`
+
+// ---------------------------------------------------------------------------
+// 3. @piggy/home (upstream apps/p4/plugins/home)
+// ---------------------------------------------------------------------------
+
+const p4HomeServerTS = `import { constant, defineFacet, local, str, bool } from "@piggy/app/v1";
+
+export const HomeInfo = local("piggy.home.info", {
+	version: 1,
+	params: {},
+	members: {
+		app: str(),
+		title: str(),
+		tagline: str(),
+		ready: bool(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(HomeInfo, () => ({
+		app: constant("piggy"),
+		title: constant("Piggy"),
+		tagline: constant("Self-hosting multi-harness Pi-in-Go workspace"),
+		ready: constant(true),
+	}));
+});
+`
+
+const p4HomeWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+
+const QUICK_PROMPTS = [
+	{
+		title: "Inspect workspace",
+		prompt: "Summarize this repository structure and recent git status.",
+	},
+	{
+		title: "Run tests",
+		prompt: "Run the unit tests in this repo and report any failures.",
+	},
+	{
+		title: "Explain architecture",
+		prompt: "Walk through the main entrypoints and key modules in this codebase.",
+	},
+	{
+		title: "Review uncommitted diff",
+		prompt: "Review the current git diff for bugs, edge cases, and style issues.",
+	},
+];
+
+export default defineFacet(() => {
+	return registerView({
+		id: "piggy.home.landing",
+		slot: "home",
+		title: "Piggy Home",
+		order: 10,
+		render(el: HTMLElement) {
+			const sh = getShell();
+			el.innerHTML = "";
+
+			const wrap = document.createElement("div");
+			wrap.style.cssText =
+				"max-width:640px;margin:48px auto;padding:28px 24px;text-align:center;" +
+				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;";
+
+			const logo = document.createElement("img");
+			logo.src = "/logo.png";
+			logo.alt = "Piggy";
+			logo.width = 56;
+			logo.height = 56;
+			logo.style.cssText = "image-rendering:pixelated;border-radius:10px;margin:0 auto 12px;display:block;";
+
+			const h1 = document.createElement("h1");
+			h1.textContent = "Piggy";
+			h1.style.cssText = "margin:0 0 6px;font-size:22px;font-weight:700;color:var(--text);";
+
+			const statusEl = document.createElement("p");
+			statusEl.textContent = "Connecting to Chord + Durable runtime...";
+			statusEl.style.cssText = "margin:0 0 20px;font-size:13px;color:var(--text-muted);";
+
+			const cards = document.createElement("div");
+			cards.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;text-align:left;";
+
+			for (const item of QUICK_PROMPTS) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.style.cssText =
+					"background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;" +
+					"padding:12px;cursor:pointer;text-align:left;color:var(--text);";
+				const heading = document.createElement("div");
+				heading.textContent = item.title;
+				heading.style.cssText = "font-weight:600;font-size:13px;margin-bottom:4px;color:var(--accent);";
+				const desc = document.createElement("div");
+				desc.textContent = item.prompt;
+				desc.style.cssText = "font-size:12px;color:var(--text-muted);line-height:1.4;";
+				btn.append(heading, desc);
+				btn.onclick = () => {
+					if (sh && typeof sh.setRoute === "function") {
+						sh.setRoute("coding");
+					}
+					window.dispatchEvent(new CustomEvent("piggy:send-prompt", { detail: { prompt: item.prompt } }));
+				};
+				cards.append(btn);
+			}
+
+			wrap.append(logo, h1, statusEl, cards);
+			el.append(wrap);
+
+			let disposed = false;
+			const loadRuntime = async () => {
+				try {
+					const rt = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/runtime")
+						: await fetch("/api/runtime").then((r) => r.json());
+					if (disposed || !rt) return;
+					const chordTxt = rt.chordActive ? "Chord live" : "Chord offline";
+					const durTxt = rt.durableActive
+						? "Durable SQLite (" + (rt.durableSessions || 0) + " sessions)"
+						: "Durable offline";
+					const pluginCount = Array.isArray(rt.plugins) ? rt.plugins.length : 0;
+					statusEl.textContent = chordTxt + " · " + durTxt + " · " + pluginCount + " plugins";
+				} catch {
+					if (!disposed) statusEl.textContent = "Local Piggy workspace ready";
+				}
+			};
+			void loadRuntime();
+
+			return () => {
+				disposed = true;
+				el.innerHTML = "";
+			};
+		},
+	});
+});
+`
+
+// ---------------------------------------------------------------------------
+// 4. @piggy/sessions (upstream apps/p4/plugins/sessions)
+// ---------------------------------------------------------------------------
+
+const p4SessionsServerTS = `import { constant, defineFacet, local, num, str } from "@piggy/app/v1";
+
+export const SessionsIndex = local("piggy.sessions.index", {
+	version: 1,
+	params: {},
+	members: {
+		source: str(),
+		harnesses: str(),
+		status: str(),
+		count: num(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(SessionsIndex, () => ({
+		source: constant("unified-readonly"),
+		harnesses: constant("pig,codex,dsh,codewhale,opencode"),
+		status: constant("ready"),
+		count: constant(0),
+	}));
+});
+`
+
+const p4SessionsWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+
+interface SessionItem {
+	id: string;
+	harness: string;
+	title: string;
+	cwd: string;
+	project: string;
+	filePath: string;
+	updatedAt: string;
+	resumable: boolean;
+}
+
+interface SessionGroup {
+	cwd: string;
+	project: string;
+	sessions: SessionItem[];
+}
+
+const HARNESS_BADGES: Record<string, { label: string; color: string }> = {
+	pig: { label: "PiG", color: "#25c99b" },
+	codex: { label: "Codex", color: "#10b981" },
+	dsh: { label: "DSH", color: "#6366f1" },
+	codewhale: { label: "CodeWhale", color: "#0ea5e9" },
+	opencode: { label: "OpenCode", color: "#f59e0b" },
+};
+
+export default defineFacet(() => {
+	return registerView({
+		id: "piggy.sessions.rail",
+		slot: "sidebar",
+		title: "Sessions",
+		order: 10,
+		render(el: HTMLElement) {
+			const sh = getShell();
+			el.innerHTML = "";
+
+			const header = document.createElement("div");
+			header.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+				"padding:10px 12px;border-bottom:1px solid var(--border);";
+
+			const heading = document.createElement("span");
+			heading.textContent = "Sessions";
+			heading.style.cssText = "font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-dim);";
+
+			const newBtn = document.createElement("button");
+			newBtn.type = "button";
+			newBtn.textContent = "+ New";
+			newBtn.style.cssText =
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;" +
+				"padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;";
+			newBtn.onclick = () => {
+				if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeSessionId: null, activeSessionPath: null, activeRoute: "coding" });
+				}
+				window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+			};
+			header.append(heading, newBtn);
+
+			const searchWrap = document.createElement("div");
+			searchWrap.style.cssText = "padding:8px 10px;border-bottom:1px solid var(--border);";
+			const search = document.createElement("input");
+			search.type = "search";
+			search.placeholder = "Filter sessions...";
+			search.style.cssText =
+				"width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;";
+			searchWrap.append(search);
+
+			const list = document.createElement("div");
+			list.style.cssText = "flex:1;overflow-y:auto;padding:8px;";
+
+			el.append(header, searchWrap, list);
+
+			let groups: SessionGroup[] = [];
+			let activeID = "";
+			let disposed = false;
+
+			const renderList = () => {
+				if (disposed) return;
+				const q = search.value.trim().toLowerCase();
+				list.innerHTML = "";
+				let shown = 0;
+
+				for (const g of groups) {
+					const matching = (g.sessions || []).filter((s) => {
+						if (!q) return true;
+						return (
+							(s.title || "").toLowerCase().includes(q) ||
+							(s.project || "").toLowerCase().includes(q) ||
+							(s.harness || "").toLowerCase().includes(q) ||
+							(s.cwd || "").toLowerCase().includes(q)
+						);
+					});
+					if (matching.length === 0) continue;
+
+					const groupEl = document.createElement("div");
+					groupEl.style.cssText = "margin-bottom:12px;";
+					const groupTitle = document.createElement("div");
+					groupTitle.textContent = g.project || g.cwd || "(workspace)";
+					groupTitle.title = g.cwd || "";
+					groupTitle.style.cssText =
+						"font-size:11px;font-weight:700;color:var(--text-dim);padding:2px 6px 5px;" +
+						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+					groupEl.append(groupTitle);
+
+					for (const s of matching) {
+						shown++;
+						const row = document.createElement("button");
+						row.type = "button";
+						const isActive = activeID !== "" && activeID === s.id;
+						row.style.cssText =
+							"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
+							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
+							"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
+							"background:" + (isActive ? "var(--bg-active)" : "transparent") + ";color:var(--text);";
+
+						const titleSpan = document.createElement("span");
+						titleSpan.textContent = s.title || s.id;
+						titleSpan.style.cssText =
+							"font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+
+						const badgeMeta = HARNESS_BADGES[(s.harness || "pig").toLowerCase()] || {
+							label: s.harness || "pig",
+							color: "var(--accent)",
+						};
+						const badge = document.createElement("span");
+						badge.textContent = badgeMeta.label;
+						badge.style.cssText =
+							"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
+							"border:1px solid " + badgeMeta.color + ";color:" + badgeMeta.color + ";";
+
+						row.append(titleSpan, badge);
+						row.onclick = () => {
+							activeID = s.id;
+							if (sh && typeof sh.selectSession === "function") {
+								sh.selectSession({
+									id: s.id,
+									harness: s.harness,
+									cwd: s.cwd,
+									path: s.filePath,
+									title: s.title,
+									updatedAt: s.updatedAt,
+								});
+							} else if (sh && typeof sh.setState === "function") {
+								sh.setState({
+									activeSessionId: s.id,
+									activeSessionPath: s.filePath || null,
+									cwd: s.cwd || undefined,
+									activeRoute: "coding",
+								});
+							}
+							window.dispatchEvent(new CustomEvent("piggy:session-select", { detail: s }));
+							renderList();
+						};
+						groupEl.append(row);
+					}
+					list.append(groupEl);
+				}
+
+				if (shown === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = q ? "No matching sessions." : "No sessions discovered yet.";
+					empty.style.cssText = "padding:16px 8px;text-align:center;font-size:12px;color:var(--text-dim);";
+					list.append(empty);
+				}
+			};
+
+			search.oninput = renderList;
+
+			const loadSessions = async () => {
+				try {
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/sessions")
+						: await fetch("/api/sessions").then((r) => r.json());
+					if (disposed || !res) return;
+					groups = Array.isArray(res.groups) ? res.groups : [];
+					renderList();
+				} catch {
+					if (!disposed) {
+						list.textContent = "Unable to load sessions.";
+					}
+				}
+			};
+			void loadSessions();
+
+			return () => {
+				disposed = true;
+				el.innerHTML = "";
+			};
+		},
+	});
+});
+`
+
+// ---------------------------------------------------------------------------
+// 5. @piggy/coding (upstream apps/p4/plugins/coding)
+// ---------------------------------------------------------------------------
+
+const p4CodingServerTS = `import { constant, defineFacet, local, str } from "@piggy/app/v1";
+
+export const CodingWorkspace = local("piggy.coding.workspace", {
+	version: 1,
+	params: {},
+	members: {
+		mode: str(),
+		tabs: str(),
+		status: str(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(CodingWorkspace, () => ({
+		mode: constant("coding"),
+		tabs: constant("files,diff,plugins,backends"),
+		status: constant("ready"),
+	}));
+});
+`
+
+const p4CodingWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+
+type TabID = "files" | "diff" | "plugins" | "backends";
+
+export default defineFacet(() => {
+	return registerView({
+		id: "piggy.coding.inspector",
+		slot: "inspector",
+		title: "Workspace Inspector",
+		order: 10,
+		render(el: HTMLElement) {
+			const sh = getShell();
+			el.innerHTML = "";
+
+			const tabBar = document.createElement("div");
+			tabBar.style.cssText =
+				"display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--border);flex-shrink:0;";
+
+			const body = document.createElement("div");
+			body.style.cssText = "flex:1;overflow-y:auto;padding:10px;font-size:12.5px;";
+
+			el.append(tabBar, body);
+
+			let activeTab: TabID = "files";
+			let disposed = false;
+
+			const tabs: Array<{ id: TabID; label: string }> = [
+				{ id: "files", label: "Files" },
+				{ id: "diff", label: "Git Diff" },
+				{ id: "plugins", label: "Plugins" },
+				{ id: "backends", label: "Backends" },
+			];
+
+			const buttons = new Map<TabID, HTMLButtonElement>();
+			for (const t of tabs) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.textContent = t.label;
+				btn.style.cssText =
+					"flex:1;padding:5px 6px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;" +
+					"border:1px solid var(--border);background:var(--bg-panel);color:var(--text-muted);";
+				btn.onclick = () => {
+					activeTab = t.id;
+					syncTabs();
+					void renderTab();
+				};
+				buttons.set(t.id, btn);
+				tabBar.append(btn);
+			}
+
+			const syncTabs = () => {
+				for (const [id, btn] of buttons.entries()) {
+					const on = id === activeTab;
+					btn.style.background = on ? "var(--accent-soft)" : "var(--bg-panel)";
+					btn.style.color = on ? "var(--accent)" : "var(--text-muted)";
+					btn.style.borderColor = on ? "var(--accent)" : "var(--border)";
+				}
+			};
+
+			const fetchJSON = async (path: string) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path);
+				return res.json();
+			};
+
+			const currentCWD = (): string => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				return st && st.cwd ? String(st.cwd) : "";
+			};
+
+			const renderFiles = async () => {
+				const cwd = currentCWD();
+				const q = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
+				const data = await fetchJSON("/api/workspace/files" + q);
+				if (disposed) return;
+				body.innerHTML = "";
+				const list = document.createElement("div");
+				list.style.cssText = "display:flex;flex-direction:column;gap:2px;margin-bottom:10px;";
+				const preview = document.createElement("pre");
+				preview.style.cssText =
+					"display:none;background:var(--bg);border:1px solid var(--border);border-radius:8px;" +
+					"padding:8px;overflow:auto;max-height:320px;font-family:var(--mono);font-size:11.5px;margin:0;";
+
+				const files = Array.isArray(data?.files) ? data.files : [];
+				for (const f of files.slice(0, 120)) {
+					const row = document.createElement("button");
+					row.type = "button";
+					row.textContent = (f.isDir ? "▸ " : "  ") + f.path;
+					row.style.cssText =
+						"text-align:left;background:transparent;border:0;color:var(--text);padding:3px 6px;" +
+						"border-radius:6px;cursor:pointer;font-family:var(--mono);font-size:11.5px;" +
+						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+					if (!f.isDir) {
+						row.onclick = async () => {
+							const fq = "?path=" + encodeURIComponent(f.path) + (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
+							const fp = await fetchJSON("/api/workspace/file" + fq);
+							if (disposed) return;
+							preview.style.display = "block";
+							preview.textContent = fp?.binary ? "[binary file]" : String(fp?.content || "");
+						};
+					}
+					list.append(row);
+				}
+				body.append(list, preview);
+			};
+
+			const renderDiff = async () => {
+				const cwd = currentCWD();
+				const q = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
+				const data = await fetchJSON("/api/workspace/diff" + q);
+				if (disposed) return;
+				body.innerHTML = "";
+				const diffText = String(data?.diff || "");
+				if (!diffText.trim()) {
+					body.textContent = "Working tree clean.";
+					return;
+				}
+				const pre = document.createElement("div");
+				pre.style.cssText =
+					"font-family:var(--mono);font-size:11.5px;background:var(--bg);border:1px solid var(--border);" +
+					"border-radius:8px;padding:8px;overflow-x:auto;";
+				for (const line of diffText.split("\n")) {
+					const row = document.createElement("div");
+					row.textContent = line || " ";
+					row.style.whiteSpace = "pre";
+					if (line.startsWith("+") && !line.startsWith("+++")) {
+						row.style.color = "var(--diff-add-fg, #7fe0bf)";
+						row.style.background = "var(--diff-add-bg, #12342a)";
+					} else if (line.startsWith("-") && !line.startsWith("---")) {
+						row.style.color = "var(--diff-del-fg, #f4a19a)";
+						row.style.background = "var(--diff-del-bg, #3a2220)";
+					} else if (line.startsWith("@@")) {
+						row.style.color = "var(--diff-hunk-fg, #8fbaff)";
+					}
+					pre.append(row);
+				}
+				body.append(pre);
+			};
+
+			const renderPlugins = async () => {
+				const [rt, pl] = await Promise.all([fetchJSON("/api/runtime"), fetchJSON("/api/plugins")]);
+				if (disposed) return;
+				body.innerHTML = "";
+
+				const summary = document.createElement("div");
+				summary.style.cssText =
+					"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+					"padding:8px 10px;margin-bottom:10px;background:var(--bg-panel);" +
+					"border:1px solid var(--border);border-radius:8px;";
+				const meta = document.createElement("div");
+				meta.textContent =
+					(rt?.chordActive ? "Chord active" : "Chord inactive") +
+					" · " +
+					(rt?.durableActive ? "Durable active" : "Durable inactive");
+				const applyBtn = document.createElement("button");
+				applyBtn.type = "button";
+				applyBtn.textContent = "Apply Changes";
+				applyBtn.style.cssText =
+					"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;" +
+					"padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;";
+				applyBtn.onclick = async () => {
+					applyBtn.disabled = true;
+					applyBtn.textContent = "Applying...";
+					try {
+						if (sh && typeof sh.applyPlugins === "function") {
+							await sh.applyPlugins();
+						} else {
+							await fetch("/api/plugins/apply", { method: "POST" });
+						}
+						await renderPlugins();
+					} finally {
+						applyBtn.disabled = false;
+					}
+				};
+				summary.append(meta, applyBtn);
+				body.append(summary);
+
+				const plugins = Array.isArray(pl?.plugins) ? pl.plugins : [];
+				for (const p of plugins) {
+					const card = document.createElement("div");
+					card.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+						"padding:7px 9px;margin-bottom:6px;background:var(--bg-panel);" +
+						"border:1px solid var(--border);border-radius:8px;";
+					const nameEl = document.createElement("div");
+					nameEl.textContent = p.name + " (" + p.source + ")";
+					nameEl.style.fontFamily = "var(--mono)";
+					const badge = document.createElement("span");
+					badge.textContent = p.dirty ? "dirty" : (p.status || "clean");
+					badge.style.cssText =
+						"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
+						"background:" + (p.dirty ? "rgba(240,198,116,0.2)" : "var(--accent-soft)") + ";" +
+						"color:" + (p.dirty ? "var(--warn, #f0c674)" : "var(--accent)") + ";";
+					card.append(nameEl, badge);
+					body.append(card);
+				}
+			};
+
+			const renderBackends = async () => {
+				const data = await fetchJSON("/api/fleet");
+				if (disposed) return;
+				body.innerHTML = "";
+				const harnesses = Array.isArray(data?.harnesses) ? data.harnesses : [];
+				if (harnesses.length === 0) {
+					body.textContent = "No pig-* binaries detected in ~/.local/bin.";
+					return;
+				}
+				for (const h of harnesses) {
+					const card = document.createElement("div");
+					card.style.cssText =
+						"padding:8px 10px;margin-bottom:6px;background:var(--bg-panel);" +
+						"border:1px solid var(--border);border-radius:8px;";
+					const head = document.createElement("div");
+					head.textContent = (h.name || h.id) + " (" + h.id + ")";
+					head.style.cssText = "font-weight:600;color:var(--text);margin-bottom:2px;";
+					const desc = document.createElement("div");
+					desc.textContent = h.description || h.binaryPath || "";
+					desc.style.cssText = "font-size:11.5px;color:var(--text-muted);";
+					card.append(head, desc);
+					body.append(card);
+				}
+			};
+
+			const renderTab = async () => {
+				body.textContent = "Loading...";
+				try {
+					if (activeTab === "files") await renderFiles();
+					else if (activeTab === "diff") await renderDiff();
+					else if (activeTab === "plugins") await renderPlugins();
+					else await renderBackends();
+				} catch (err) {
+					if (!disposed) body.textContent = "Error: " + String(err);
+				}
+			};
+
+			syncTabs();
+			void renderTab();
+
+			return () => {
+				disposed = true;
+				el.innerHTML = "";
+			};
+		},
+	});
+});
+`
+
+// ---------------------------------------------------------------------------
+// 6. @piggy/harness (upstream apps/p4/plugins/harness)
+// ---------------------------------------------------------------------------
+
+const p4HarnessServerTS = `import { constant, defineFacet, local, str, bool } from "@piggy/app/v1";
+
+export const HarnessRegistry = local("piggy.harness.registry", {
+	version: 1,
+	params: {},
+	members: {
+		defaultHarness: str(),
+		boundary: str(),
+		pluggable: bool(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(HarnessRegistry, () => ({
+		defaultHarness: constant("pig"),
+		boundary: constant("local-pig-cli"),
+		pluggable: constant(true),
+	}));
+});
+`
+
+// ---------------------------------------------------------------------------
+// 7. @piggy/runner (upstream apps/p4/plugins/runner)
+// ---------------------------------------------------------------------------
+
+const p4RunnerServerTS = `import { constant, defineFacet, local, num, str } from "@piggy/app/v1";
+
+export const RunnerStatus = local("piggy.runner.status", {
+	version: 1,
+	params: {},
+	members: {
+		runState: str(),
+		activeRuns: num(),
+		mode: str(),
+	},
+});
+
+export default defineFacet((host) => {
+	host.serve(RunnerStatus, () => ({
+		runState: constant("idle"),
+		activeRuns: constant(0),
+		mode: constant("local-sse"),
+	}));
+});
+`
+
+// ---------------------------------------------------------------------------
+// 8. @piggy/transcript (upstream apps/p4/plugins/transcript)
+// ---------------------------------------------------------------------------
+
+const p4TranscriptWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+
+interface ToolCallItem {
+	id: string;
+	name: string;
+	args: string;
+	result: string;
+	status: "running" | "ok" | "err";
+}
+
+interface TurnItem {
+	id: string;
+	role: "user" | "assistant";
+	harness: string;
+	text: string;
+	thinking: string;
+	tools: ToolCallItem[];
+	error: string;
+}
+
+const transcriptState: {
+	turns: TurnItem[];
+	activeRunId: string;
+	streaming: boolean;
+	listeners: Set<() => void>;
+} = {
+	turns: [],
+	activeRunId: "",
+	streaming: false,
+	listeners: new Set(),
+};
+
+function notifyTranscript(): void {
+	for (const fn of transcriptState.listeners) {
+		try {
+			fn();
+		} catch {}
+	}
+}
+
+function escapeHTML(raw: string): string {
+	return raw
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+}
+
+function renderBasicMarkdown(text: string): string {
+	const escaped = escapeHTML(text);
+	return escaped
+		.replace(/` + "```" + `([a-zA-Z0-9_-]*)\n([\s\S]*?)` + "```" + `/g, "<pre><code>$2</code></pre>")
+		.replace(/` + "`([^`]+)`" + `/g, "<code>$1</code>")
+		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+		.replace(/\n/g, "<br>");
+}
+
+async function sendPromptSSE(prompt: string): Promise<void> {
+	const trimmed = prompt.trim();
+	if (!trimmed || transcriptState.streaming) return;
+
+	const sh = getShell();
+	const st = sh && typeof sh.getState === "function" ? sh.getState() : {};
+	const harness = (st && st.activeHarness) ? String(st.activeHarness) : "pig";
+	const cwd = (st && st.cwd) ? String(st.cwd) : "";
+	const sessionPath = (st && st.activeSessionPath) ? String(st.activeSessionPath) : "";
+
+	transcriptState.turns.push({
+		id: "u-" + Date.now(),
+		role: "user",
+		harness,
+		text: trimmed,
+		thinking: "",
+		tools: [],
+		error: "",
+	});
+
+	const assistantTurn: TurnItem = {
+		id: "a-" + Date.now(),
+		role: "assistant",
+		harness,
+		text: "",
+		thinking: "",
+		tools: [],
+		error: "",
+	};
+	transcriptState.turns.push(assistantTurn);
+	transcriptState.streaming = true;
+	transcriptState.activeRunId = "";
+	if (sh && typeof sh.setState === "function") {
+		sh.setState({ streaming: true, activeRunId: null });
+	}
+	notifyTranscript();
+
+	try {
+		const resp = await fetch("/api/chat/stream", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath }),
+		});
+		const runHeader = resp.headers.get("X-Piggy-Run-ID");
+		if (runHeader) {
+			transcriptState.activeRunId = runHeader;
+			if (sh && typeof sh.setState === "function") {
+				sh.setState({ activeRunId: runHeader });
+			}
+		}
+
+		if (!resp.ok || !resp.body) {
+			assistantTurn.error = "Stream request failed (" + resp.status + ")";
+			return;
+		}
+
+		const reader = resp.body.getReader();
+		const decoder = new TextDecoder();
+		let buf = "";
+
+		while (true) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			buf += decoder.decode(value, { stream: true });
+			let idx = buf.indexOf("\n\n");
+			while (idx !== -1) {
+				const frame = buf.slice(0, idx);
+				buf = buf.slice(idx + 2);
+				idx = buf.indexOf("\n\n");
+
+				let dataLine = "";
+				for (const line of frame.split("\n")) {
+					if (line.startsWith("data:")) {
+						dataLine += line.slice(5).trim();
+					}
+				}
+				if (!dataLine) continue;
+				try {
+					const ev = JSON.parse(dataLine);
+					if (ev.runId) transcriptState.activeRunId = String(ev.runId);
+					if (ev.type === "text_delta" && ev.text) {
+						assistantTurn.text += String(ev.text);
+					} else if (ev.type === "thinking_delta" && ev.text) {
+						assistantTurn.thinking += String(ev.text);
+					} else if (ev.type === "tool_start") {
+						assistantTurn.tools.push({
+							id: String(ev.toolId || ("tool-" + assistantTurn.tools.length)),
+							name: String(ev.toolName || "tool"),
+							args: String(ev.args || ""),
+							result: "",
+							status: "running",
+						});
+					} else if (ev.type === "tool_end") {
+						const match = assistantTurn.tools.find((t) => t.id === ev.toolId) ||
+							assistantTurn.tools[assistantTurn.tools.length - 1];
+						if (match) {
+							match.result = String(ev.result || "");
+							match.status = ev.isError ? "err" : "ok";
+						}
+					} else if (ev.type === "error" && ev.error) {
+						assistantTurn.error = String(ev.error);
+					}
+					notifyTranscript();
+				} catch {}
+			}
+		}
+	} catch (err) {
+		assistantTurn.error = String(err);
+	} finally {
+		transcriptState.streaming = false;
+		transcriptState.activeRunId = "";
+		if (sh && typeof sh.setState === "function") {
+			sh.setState({ streaming: false, activeRunId: null });
+		}
+		notifyTranscript();
+	}
+}
+
+async function stopActiveRun(): Promise<void> {
+	const runId = transcriptState.activeRunId;
+	try {
+		await fetch("/api/chat/stop", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ runId }),
+		});
+	} catch {}
+}
+
+export default defineFacet(() => {
+	const disposeTimeline = registerView({
+		id: "piggy.transcript.timeline",
+		slot: "transcript",
+		title: "Transcript",
+		order: 10,
+		render(el: HTMLElement) {
+			el.innerHTML = "";
+			const timeline = document.createElement("div");
+			timeline.style.cssText =
+				"flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px;";
+			el.append(timeline);
+
+			const renderTurns = () => {
+				timeline.innerHTML = "";
+				if (transcriptState.turns.length === 0) {
+					const empty = document.createElement("div");
+					empty.style.cssText =
+						"margin:auto;max-width:480px;text-align:center;color:var(--text-muted);font-size:13px;";
+					empty.textContent = "Start a conversation below or select a session from the sidebar.";
+					timeline.append(empty);
+					return;
+				}
+
+				for (const turn of transcriptState.turns) {
+					const wrap = document.createElement("article");
+					wrap.style.cssText = "max-width:860px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px;";
+
+					const head = document.createElement("div");
+					head.textContent = turn.role === "user" ? "You" : ("Assistant · " + turn.harness);
+					head.style.cssText = "font-size:11.5px;font-weight:700;color:var(--text-dim);";
+
+					const card = document.createElement("div");
+					card.style.cssText =
+						"padding:12px 14px;border-radius:10px;border:1px solid var(--border);" +
+						"background:" + (turn.role === "user" ? "var(--accent-soft)" : "var(--bg-elev)") + ";";
+
+					if (turn.thinking) {
+						const details = document.createElement("details");
+						details.style.cssText =
+							"margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);" +
+							"border-radius:8px;background:var(--bg-panel);font-size:12px;";
+						const summary = document.createElement("summary");
+						summary.textContent = "Thinking";
+						summary.style.cursor = "pointer";
+						const pre = document.createElement("pre");
+						pre.textContent = turn.thinking;
+						pre.style.cssText = "white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:11.5px;";
+						details.append(summary, pre);
+						card.append(details);
+					}
+
+					for (const tc of turn.tools) {
+						const tcEl = document.createElement("div");
+						tcEl.style.cssText =
+							"margin:6px 0;padding:7px 10px;border:1px solid var(--border);" +
+							"border-radius:8px;background:var(--bg-panel);font-size:12px;";
+						const tcHead = document.createElement("div");
+						tcHead.textContent = tc.name + " [" + tc.status + "]";
+						tcHead.style.cssText = "font-family:var(--mono);font-weight:600;";
+						tcEl.append(tcHead);
+						if (tc.result) {
+							const resPre = document.createElement("pre");
+							resPre.textContent = tc.result;
+							resPre.style.cssText =
+								"margin:5px 0 0;padding:6px;background:var(--bg);border-radius:6px;" +
+								"max-height:160px;overflow:auto;font-size:11.5px;white-space:pre-wrap;";
+							tcEl.append(resPre);
+						}
+						card.append(tcEl);
+					}
+
+					const body = document.createElement("div");
+					body.innerHTML = renderBasicMarkdown(turn.text || (transcriptState.streaming && turn.role === "assistant" ? "..." : ""));
+					card.append(body);
+
+					if (turn.error) {
+						const errBox = document.createElement("div");
+						errBox.textContent = turn.error;
+						errBox.style.cssText =
+							"margin-top:8px;padding:7px 10px;border-radius:8px;" +
+							"background:rgba(244,148,140,0.14);color:var(--err, #f4948c);font-size:12px;";
+						card.append(errBox);
+					}
+
+					wrap.append(head, card);
+					timeline.append(wrap);
+				}
+				timeline.scrollTop = timeline.scrollHeight;
+			};
+
+			const onSendPrompt = (ev: Event) => {
+				const detail = (ev as CustomEvent).detail;
+				if (detail && detail.prompt) {
+					void sendPromptSSE(String(detail.prompt));
+				}
+			};
+			const onClear = () => {
+				transcriptState.turns = [];
+				notifyTranscript();
+			};
+
+			transcriptState.listeners.add(renderTurns);
+			window.addEventListener("piggy:send-prompt", onSendPrompt);
+			window.addEventListener("piggy:session-clear", onClear);
+			renderTurns();
+
+			return () => {
+				transcriptState.listeners.delete(renderTurns);
+				window.removeEventListener("piggy:send-prompt", onSendPrompt);
+				window.removeEventListener("piggy:session-clear", onClear);
+				el.innerHTML = "";
+			};
+		},
+	});
+
+	const disposeComposer = registerView({
+		id: "piggy.transcript.composer",
+		slot: "composer",
+		title: "Composer",
+		order: 10,
+		render(el: HTMLElement) {
+			el.innerHTML = "";
+
+			const wrap = document.createElement("div");
+			wrap.style.cssText = "border-top:1px solid var(--border);background:var(--bg-elev);padding:12px 16px;";
+
+			const box = document.createElement("div");
+			box.style.cssText =
+				"max-width:860px;margin:0 auto;display:flex;align-items:flex-end;gap:8px;" +
+				"background:var(--bg-panel);border:1px solid var(--border-strong);border-radius:10px;padding:8px 10px;";
+
+			const textarea = document.createElement("textarea");
+			textarea.rows = 1;
+			textarea.placeholder = "Ask Piggy anything... (Enter to send, Shift+Enter for newline)";
+			textarea.style.cssText =
+				"flex:1;border:0;background:transparent;color:var(--text);font-family:var(--sans);" +
+				"font-size:14px;line-height:1.45;resize:none;outline:none;min-height:24px;max-height:160px;";
+
+			const sendBtn = document.createElement("button");
+			sendBtn.type = "button";
+			sendBtn.textContent = "Send";
+			sendBtn.style.cssText =
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;" +
+				"padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;";
+
+			const stopBtn = document.createElement("button");
+			stopBtn.type = "button";
+			stopBtn.textContent = "Stop";
+			stopBtn.style.cssText =
+				"display:none;background:var(--err, #f4948c);color:#101c1a;border:0;border-radius:8px;" +
+				"padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;";
+
+			const submit = () => {
+				const val = textarea.value;
+				if (!val.trim() || transcriptState.streaming) return;
+				textarea.value = "";
+				void sendPromptSSE(val);
+			};
+
+			sendBtn.onclick = submit;
+			stopBtn.onclick = () => {
+				void stopActiveRun();
+			};
+			textarea.onkeydown = (e: KeyboardEvent) => {
+				if (e.key === "Enter" && !e.shiftKey) {
+					e.preventDefault();
+					submit();
+				}
+			};
+
+			const syncControls = () => {
+				sendBtn.disabled = transcriptState.streaming;
+				stopBtn.style.display = transcriptState.streaming ? "inline-block" : "none";
+			};
+
+			transcriptState.listeners.add(syncControls);
+			syncControls();
+
+			box.append(textarea, stopBtn, sendBtn);
+			wrap.append(box);
+			el.append(wrap);
+
+			return () => {
+				transcriptState.listeners.delete(syncControls);
+				el.innerHTML = "";
+			};
+		},
+	});
+
+	return () => {
+		disposeTimeline();
+		disposeComposer();
+	};
+});
+`

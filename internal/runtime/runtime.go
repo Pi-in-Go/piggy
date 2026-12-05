@@ -5,6 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/MichaelKinsy/PiG/chord/delta"
+	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/MichaelKinsy/PiG/chord/next/data"
+	chordhost "github.com/MichaelKinsy/PiG/chord/next/host"
+	nextsurfaces "github.com/MichaelKinsy/PiG/chord/next/surfaces"
+	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
+	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	nodesurfaces "github.com/MichaelKinsy/PiG/chord/nextnode/surfaces"
+	"github.com/MichaelKinsy/PiG/durable"
+	durablesession "github.com/MichaelKinsy/PiG/durable/session"
+	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
+	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,18 +28,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
-	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
-	"github.com/MichaelKinsy/PiG/durable"
-	durablesession "github.com/MichaelKinsy/PiG/durable/session"
-	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
-	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
 )
 
 const (
@@ -112,28 +115,46 @@ type PluginInfo struct {
 	Status string `json:"status"` // "clean" | "dirty" | "error"
 }
 
+// WebScriptEntry describes one compiled browser plugin script/stylesheet.
+type WebScriptEntry struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+	URL    string `json:"url"`
+	CSS    string `json:"css,omitempty"`
+}
+
+// WebScriptsSnapshot is the live published web script set from Chord's WebScripts contract.
+type WebScriptsSnapshot struct {
+	Base     string           `json:"base"`
+	Combined string           `json:"combined"`
+	Plugins  []WebScriptEntry `json:"plugins"`
+}
+
 // RuntimeStatus is the JSON response for GET /api/runtime.
 type RuntimeStatus struct {
-	Name              string       `json:"name"`
-	PID               int          `json:"pid"`
-	URL               string       `json:"url"`
-	DataDir           string       `json:"dataDir"`
-	PluginsDir        string       `json:"pluginsDir"`
-	BuiltinPluginsDir string       `json:"builtinPluginsDir"`
-	ChordActive       bool         `json:"chordActive"`
-	ChordURL          string       `json:"chordUrl"`
-	OwnerLink         string       `json:"ownerLink"`
-	ChordError        string       `json:"chordError"`
-	DurableActive     bool         `json:"durableActive"`
-	DurablePath       string       `json:"durablePath"`
-	DurableSessions   int          `json:"durableSessions"`
-	DurableError      string       `json:"durableError"`
-	Plugins           []PluginInfo `json:"plugins"`
-	DirtyPlugins      []string     `json:"dirtyPlugins"`
-	ApplyCount        int          `json:"applyCount"`
-	LastApplyAt       *time.Time   `json:"lastApplyAt"`
-	LastApplyError    string       `json:"lastApplyError"`
-	StartedAt         time.Time    `json:"startedAt"`
+	Name              string              `json:"name"`
+	PID               int                 `json:"pid"`
+	URL               string              `json:"url"`
+	CWD               string              `json:"cwd,omitempty"`
+	DataDir           string              `json:"dataDir"`
+	PluginsDir        string              `json:"pluginsDir"`
+	BuiltinPluginsDir string              `json:"builtinPluginsDir"`
+	ChordActive       bool                `json:"chordActive"`
+	ChordURL          string              `json:"chordUrl"`
+	OwnerLink         string              `json:"ownerLink"`
+	ChordError        string              `json:"chordError"`
+	WebBase           string              `json:"webBase,omitempty"`
+	WebScripts        *WebScriptsSnapshot `json:"webScripts,omitempty"`
+	DurableActive     bool                `json:"durableActive"`
+	DurablePath       string              `json:"durablePath"`
+	DurableSessions   int                 `json:"durableSessions"`
+	DurableError      string              `json:"durableError"`
+	Plugins           []PluginInfo        `json:"plugins"`
+	DirtyPlugins      []string            `json:"dirtyPlugins"`
+	ApplyCount        int                 `json:"applyCount"`
+	LastApplyAt       *time.Time          `json:"lastApplyAt"`
+	LastApplyError    string              `json:"lastApplyError"`
+	StartedAt         time.Time           `json:"startedAt"`
 }
 
 // PluginsStatus is the JSON response for GET /api/plugins.
@@ -150,17 +171,18 @@ type PluginsStatus struct {
 
 // ApplyResult is the JSON response for POST /api/plugins/apply.
 type ApplyResult struct {
-	OK              bool      `json:"ok"`
-	ApplyCount      int       `json:"applyCount"`
-	AppliedAt       time.Time `json:"appliedAt"`
-	DurationMs      int64     `json:"durationMs"`
-	ChordActive     bool      `json:"chordActive"`
-	ReloadedPlugins []string  `json:"reloadedPlugins"`
-	DirtyPlugins    []string  `json:"dirtyPlugins"`
-	Steps           []string  `json:"steps"`
-	RolledBack      bool      `json:"rolledBack"`
-	Error           string    `json:"error"`
-	Errors          []string  `json:"errors"`
+	OK              bool                `json:"ok"`
+	ApplyCount      int                 `json:"applyCount"`
+	AppliedAt       time.Time           `json:"appliedAt"`
+	DurationMs      int64               `json:"durationMs"`
+	ChordActive     bool                `json:"chordActive"`
+	ReloadedPlugins []string            `json:"reloadedPlugins"`
+	DirtyPlugins    []string            `json:"dirtyPlugins"`
+	Steps           []string            `json:"steps"`
+	RolledBack      bool                `json:"rolledBack"`
+	WebScripts      *WebScriptsSnapshot `json:"webScripts,omitempty"`
+	Error           string              `json:"error"`
+	Errors          []string            `json:"errors"`
 }
 
 // Runtime manages a live Piggy self-hosting instance: Chord plugin runtime,
@@ -282,14 +304,22 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("bind user plugins dir: %w", err)
 	}
 
-	// Seed default built-in plugin if builtin-plugins/ is empty.
+	// Seed default built-in @piggy/core + all 8 core apps/p4 plugins (chrome, layout, home,
+	// sessions, coding, harness, runner, transcript) without overwriting existing edits.
 	if err := seedBuiltinPluginIfEmpty(builtinDir); err != nil {
 		return nil, fmt.Errorf("seed builtin plugin: %w", err)
 	}
-
+	if err := SeedCoreP4Plugins(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed core p4 plugins: %w", err)
+	}
 	apiModulePath := filepath.Join(apiDir, "v1.mjs")
 	if err := os.WriteFile(apiModulePath, []byte(piggyAPIv1MJS), 0o644); err != nil {
 		return nil, fmt.Errorf("write piggy api module: %w", err)
+	}
+
+	webFiles, err := ensureWebBaseFiles(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("prepare web-base files: %w", err)
 	}
 
 	rt := &Runtime{
@@ -319,7 +349,7 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 
 	// 2. Boot real chord/nextnode/app server on 127.0.0.1:0.
 	if !opts.DisableChord {
-		rt.startChord(ctx, apiModulePath)
+		rt.startChord(ctx, apiModulePath, webFiles)
 	} else {
 		rt.chordError = "chord disabled by configuration"
 	}
@@ -380,10 +410,13 @@ func seedBuiltinPluginIfEmpty(builtinDir string) error {
 	if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(defaultPiggyCoreServerTS), 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "web.ts"), []byte(defaultPiggyCoreWebTS), 0o644); err != nil {
+		return err
+	}
 	return nil
 }
 
-func (r *Runtime) startChord(ctx context.Context, apiModulePath string) {
+func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles webBaseFiles) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -395,10 +428,28 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string) {
 		API: chordapp.AppAPI{
 			Name:     "@piggy/app",
 			Versions: []string{"v1"},
-			Modules:  plugins.HostPackages{"@piggy/app/v1": apiModulePath},
+			Modules: plugins.HostPackages{
+				"@piggy/app/v1":     apiModulePath,
+				"@piggy/app/v1/web": webFiles.APIPath,
+			},
 		},
 		Kinds: []chordapp.AppKindEntry{
 			{Name: "server", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
+			{Name: "web", Kind: chordapp.AppKind{
+				Platform: model.PlatformBrowser,
+				Packages: plugins.HostPackages{
+					"@piggy/app/v1":     webFiles.APIPath,
+					"@piggy/app/v1/web": webFiles.APIPath,
+				},
+			}},
+		},
+		Web: &chordapp.AppWeb{
+			Entry:  webFiles.EntryPath,
+			Paths:  []string{"/", "/*"},
+			Public: true,
+			Page: func(req chordhttp.HttpRequest, assets nodesurfaces.PageAssets) (string, error) {
+				return renderPiggyWebPage(req.Nonce(), assets), nil
+			},
 		},
 		Principal: chordapp.AppPrincipals{
 			Server: delta.JsonObjectOf("kind", "server"),
@@ -417,7 +468,6 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string) {
 			}
 		},
 	}
-
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -439,6 +489,32 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string) {
 	r.ownerLink = app.OwnerLink()
 	r.chordURL = originFromLink(r.ownerLink)
 	r.chordError = ""
+
+	if r.chordURL != "" {
+		waitChordHTTPReady(startCtx, r.chordURL)
+	}
+}
+
+func waitChordHTTPReady(ctx context.Context, chordURL string) {
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, chordURL+"/_chord/web/base", nil)
+		if err != nil {
+			return
+		}
+		resp, err := client.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				return
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func originFromLink(link string) string {
@@ -501,6 +577,7 @@ func (r *Runtime) Status() RuntimeStatus {
 		Name:              r.name,
 		PID:               r.pid,
 		URL:               r.url,
+		CWD:               r.cwd,
 		DataDir:           r.dataDir,
 		PluginsDir:        r.userPluginsDir,
 		BuiltinPluginsDir: r.builtinPluginsDir,
@@ -517,7 +594,6 @@ func (r *Runtime) Status() RuntimeStatus {
 		StartedAt:         r.startedAt,
 	}
 	r.mu.Unlock()
-
 	dirtySet := map[string]bool{}
 	dirtyList := []string{}
 	if chordActive && chordApp != nil && chordApp.Plugins.Component != nil {
@@ -527,6 +603,10 @@ func (r *Runtime) Status() RuntimeStatus {
 			dirtyList = append(dirtyList, name)
 		}
 		sort.Strings(dirtyList)
+		if chordApp.Web != nil {
+			st.WebBase = chordApp.Web.Base()
+		}
+		st.WebScripts = readWebScriptsSnapshot(chordApp)
 	}
 	st.DirtyPlugins = dirtyList
 	st.Plugins = discoverPluginsOnDisk(r.builtinPluginsDir, r.userPluginsDir, dirtySet, failedCopy)
@@ -639,7 +719,7 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 		res.DirtyPlugins = append(res.DirtyPlugins, marks.Dirty...)
 		sort.Strings(res.DirtyPlugins)
 	}
-
+	res.WebScripts = readWebScriptsSnapshot(chordApp)
 	res.Errors = errMsgs
 	if len(errMsgs) > 0 {
 		res.OK = false
@@ -916,4 +996,39 @@ func cloneTimePtr(t *time.Time) *time.Time {
 	}
 	c := *t
 	return &c
+}
+
+func readWebScriptsSnapshot(chordApp *chordapp.App) *WebScriptsSnapshot {
+	if chordApp == nil || chordApp.Host == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ref, err := chordApp.Host.Get(ctx, nextsurfaces.WebScripts, delta.NewJsonObject(0), chordhost.GetOptions{})
+	if err != nil {
+		return nil
+	}
+	defer ref.Release()
+	val, err := ref.Member("set").Value()
+	if err != nil {
+		return nil
+	}
+	set := nextsurfaces.ScriptSetOf(val)
+	snap := &WebScriptsSnapshot{
+		Base:     set.Base,
+		Combined: set.Combined,
+		Plugins:  make([]WebScriptEntry, 0, len(set.Plugins)),
+	}
+	for _, entry := range set.Plugins {
+		item := WebScriptEntry{
+			Name:   entry.Name,
+			Digest: entry.Digest,
+			URL:    entry.URL,
+		}
+		if entry.CSS != nil {
+			item.CSS = *entry.CSS
+		}
+		snap.Plugins = append(snap.Plugins, item)
+	}
+	return snap
 }

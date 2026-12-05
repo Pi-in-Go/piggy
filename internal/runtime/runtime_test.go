@@ -2,9 +2,13 @@ package runtime
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +128,166 @@ func TestRuntimeStartApplyAndClose(t *testing.T) {
 		t.Fatalf("expected instance.json removed after Close")
 	}
 
+	assertNoLeakedChordGoroutines(t)
+}
+
+func TestRuntimeAppWebServesAndHotReloadsWebPlugin(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	rt, err := Start(ctx, Options{
+		Name:    "web-hot-test",
+		HomeDir: homeDir,
+		CWD:     workDir,
+		URL:     "http://127.0.0.1:18800",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		if err := rt.Close(closeCtx); err != nil {
+			t.Errorf("runtime.Close: %v", err)
+		}
+	}()
+
+	st := rt.Status()
+	if !st.ChordActive || st.ChordURL == "" {
+		t.Fatalf("expected ChordActive=true with ChordURL, got active=%v url=%q err=%q", st.ChordActive, st.ChordURL, st.ChordError)
+	}
+
+	httpGet := func(rawURL string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(rawURL)
+		if err != nil {
+			t.Fatalf("GET %s: %v", rawURL, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read %s: %v", rawURL, err)
+		}
+		return resp.StatusCode, string(body)
+	}
+
+	// 1. Fetch GET / from Chord AppWeb and verify base + plugins script tags and title.
+	code, html := httpGet(st.ChordURL + "/")
+	if code != http.StatusOK {
+		rt.mu.Lock()
+		errs := append([]string(nil), rt.chordErrors...)
+		rt.mu.Unlock()
+		t.Fatalf("GET / = %d, body=%s, webBase=%q, chordErrors=%v", code, html, st.WebBase, errs)
+	}
+	for _, want := range []string{"<title>Piggy</title>", "/_chord/web/base.", "/_chord/web/plugins."} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET / missing %q in HTML:\n%s", want, html)
+		}
+	}
+
+	// 2. Fetch /_chord/web/plugins.<hash>.js and verify built-in web plugin code is present.
+	pluginsMatch := regexp.MustCompile(`src="(/_chord/web/plugins\.[^"]+\.js)"`).FindStringSubmatch(html)
+	if len(pluginsMatch) < 2 {
+		t.Fatalf("could not find plugins script URL in HTML:\n%s", html)
+	}
+	code, pluginsJS := httpGet(st.ChordURL + pluginsMatch[1])
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d", pluginsMatch[1], code)
+	}
+	if !strings.Contains(pluginsJS, "piggy-core-status") {
+		t.Fatalf("expected built-in web plugin code in %s, got:\n%.400s", pluginsMatch[1], pluginsJS)
+	}
+
+	// 3. Add a user plugin with web.ts under <dataDir>/plugins/, apply, then edit web.ts and hot-reload.
+	userPluginDir := filepath.Join(st.PluginsDir, "hello-web")
+	if err := os.MkdirAll(userPluginDir, 0o755); err != nil {
+		t.Fatalf("mkdir user plugin: %v", err)
+	}
+	pkgJSON := `{"name":"@piggy/hello-web","version":"0.1.0","private":true,"type":"module"}` + "\n"
+	if err := os.WriteFile(filepath.Join(userPluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+		t.Fatalf("write package.json: %v", err)
+	}
+	webTSPath := filepath.Join(userPluginDir, "web.ts")
+	webTSv1 := `import { defineFacet } from "@piggy/app/v1/web";
+export default defineFacet(({ registerView }) => {
+	registerView({
+		id: "hello-web-badge",
+		slot: "chrome",
+		title: "Hello Web",
+		render(el) { el.textContent = "HELLO_WEB_V1_TOKEN"; },
+	});
+});
+`
+	if err := os.WriteFile(webTSPath, []byte(webTSv1), 0o644); err != nil {
+		t.Fatalf("write web.ts v1: %v", err)
+	}
+
+	waitDirty := func(pluginName string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			if slices.Contains(rt.Status().DirtyPlugins, pluginName) {
+				// Brief settle so trailing fsnotify events land before Apply snapshots marks.
+				time.Sleep(150 * time.Millisecond)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	waitDirty("@piggy/hello-web")
+
+	res1, err := rt.Apply(ctx)
+	if err != nil || !res1.OK {
+		t.Fatalf("Apply v1 failed: err=%v res=%+v", err, res1)
+	}
+	if !slices.Contains(res1.Steps, "web") {
+		t.Fatalf("expected Steps to include \"web\", got %v", res1.Steps)
+	}
+
+	// Edit web.ts to v2 and hot-apply.
+	webTSv2 := strings.ReplaceAll(webTSv1, "HELLO_WEB_V1_TOKEN", "HELLO_WEB_V2_HOT_RELOADED")
+	if err := os.WriteFile(webTSPath, []byte(webTSv2), 0o644); err != nil {
+		t.Fatalf("write web.ts v2: %v", err)
+	}
+	waitDirty("@piggy/hello-web")
+	res2, err := rt.Apply(ctx)
+	if err != nil || !res2.OK {
+		t.Fatalf("Apply v2 failed: err=%v res=%+v", err, res2)
+	}
+	if !slices.Contains(res2.Steps, "web") {
+		t.Fatalf("expected Steps to include \"web\" on v2, got %v", res2.Steps)
+	}
+
+	// Verify the updated plugin bundle contains the new string.
+	if res2.WebScripts == nil {
+		t.Fatalf("expected WebScripts snapshot in ApplyResult")
+	}
+	var updatedURL string
+	for _, p := range res2.WebScripts.Plugins {
+		if p.Name == "@piggy/hello-web" {
+			updatedURL = p.URL
+			break
+		}
+	}
+	if updatedURL == "" {
+		t.Fatalf("expected @piggy/hello-web in WebScripts.Plugins, got %+v", res2.WebScripts.Plugins)
+	}
+	code, updatedBundle := httpGet(st.ChordURL + updatedURL)
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d", updatedURL, code)
+	}
+	if !strings.Contains(updatedBundle, "HELLO_WEB_V2_HOT_RELOADED") {
+		t.Fatalf("expected updated plugin bundle to contain HELLO_WEB_V2_HOT_RELOADED, got:\n%.500s", updatedBundle)
+	}
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer closeCancel()
+	if err := rt.Close(closeCtx); err != nil {
+		t.Fatalf("runtime.Close: %v", err)
+	}
 	assertNoLeakedChordGoroutines(t)
 }
 

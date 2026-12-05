@@ -6,16 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
-
 	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 )
 
 // Version is the Piggy server version.
@@ -42,6 +44,10 @@ type Server struct {
 	runner *harness.Runner
 	mux    *http.ServeMux
 	http   *http.Server
+
+	proxyMu    sync.Mutex
+	proxyURL   string
+	chordProxy *httputil.ReverseProxy
 }
 
 // ValidateBind checks that non-loopback binds are rejected unless AllowRemote is true.
@@ -136,6 +142,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/", s.handleIndex)
+	s.mux.HandleFunc("/classic", s.handleClassicIndex)
+	s.mux.HandleFunc("/p4", s.handleChordWeb)
+	s.mux.HandleFunc("/p4/", s.handleChordWeb)
+	s.mux.HandleFunc("/_chord/", s.handleChordProxy)
+	s.mux.HandleFunc("/chord", s.handleChordProxy)
 	s.mux.HandleFunc("/logo.png", s.handleLogo)
 	s.mux.HandleFunc("/api/health", s.handleHealth)
 	s.mux.HandleFunc("/api/runtime", s.handleRuntime)
@@ -151,6 +162,85 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
 }
 
+func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
+	if s.cfg.Runtime == nil {
+		return nil, ""
+	}
+	st := s.cfg.Runtime.Status()
+	if !st.ChordActive || strings.TrimSpace(st.ChordURL) == "" {
+		return nil, ""
+	}
+	targetStr := strings.TrimSpace(st.ChordURL)
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	if s.chordProxy != nil && s.proxyURL == targetStr {
+		return s.chordProxy, targetStr
+	}
+	target, err := url.Parse(targetStr)
+	if err != nil || target.Scheme == "" || target.Host == "" {
+		return nil, ""
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Host = target.Host
+			// Strip proxy forwarding headers so Chord's loopback-only HTTP guard sees a direct 127.0.0.1 request.
+			pr.Out.Header.Del("X-Forwarded-For")
+			pr.Out.Header.Del("X-Forwarded-Host")
+			pr.Out.Header.Del("X-Forwarded-Proto")
+			pr.Out.Header.Del("Forwarded")
+			if pr.Out.Header.Get("Origin") != "" {
+				pr.Out.Header.Set("Origin", targetStr)
+			}
+		},
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		// Rewrite Chord's CSP script-src origin from the internal Chord port to the unified Piggy origin ('self')
+		// so browsers loading /_chord/web/* via the Piggy server pass CSP cleanly.
+		if csp := resp.Header.Get("Content-Security-Policy"); csp != "" {
+			csp = strings.ReplaceAll(csp, targetStr+"/_chord/web/", "'self'")
+			resp.Header.Set("Content-Security-Policy", csp)
+		}
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		http.Error(w, fmt.Sprintf("chord proxy error: %v", err), http.StatusBadGateway)
+	}
+	s.proxyURL = targetStr
+	s.chordProxy = proxy
+	return proxy, targetStr
+}
+
+func (s *Server) handleChordProxy(w http.ResponseWriter, r *http.Request) {
+	proxy, _ := s.getChordProxy()
+	if proxy == nil {
+		http.Error(w, "chord runtime not active", http.StatusServiceUnavailable)
+		return
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func (s *Server) handleChordWeb(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	proxy, _ := s.getChordProxy()
+	if proxy == nil {
+		s.serveStaticIndex(w, r)
+		return
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func (s *Server) handleClassicIndex(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.serveStaticIndex(w, r)
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" && r.URL.Path != "/index.html" {
 		http.NotFound(w, r)
@@ -160,6 +250,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if r.URL.Query().Get("classic") != "1" && r.URL.Query().Get("legacy") != "1" {
+		if proxy, _ := s.getChordProxy(); proxy != nil {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+	}
+	s.serveStaticIndex(w, r)
+}
+
+func (s *Server) serveStaticIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := staticFS.ReadFile("static/index.html")
 	if err != nil {
 		http.Error(w, "embedded ui missing", http.StatusInternalServerError)
@@ -169,7 +269,6 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data)
 }
-
 func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

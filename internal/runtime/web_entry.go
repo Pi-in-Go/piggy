@@ -577,11 +577,21 @@ export interface ViewSpec {
   order?: number;
   render(el: HTMLElement, ctx: ViewContext): void | (() => void);
 }
+export interface ToolCardSpec {
+  id: string;
+  match: (toolName: string) => boolean;
+  order?: number;
+  render: (
+    el: HTMLElement,
+    tool: { id: string; name: string; args: string; result: string; status: "running" | "ok" | "err" }
+  ) => void | (() => void);
+}
 
 export interface FacetHost {
   shell: PiggyShell;
   registerView: (spec: ViewSpec) => () => void;
   registerTheme: (tokens: Record<string, string>) => () => void;
+  registerToolCard: (spec: ToolCardSpec) => () => void;
   onDispose: (fn: () => void) => void;
 }
 
@@ -589,6 +599,8 @@ export interface PiggyShell {
   hotReloadCount: number;
   registerView(spec: ViewSpec): () => void;
   registerTheme(tokens: Record<string, string>): () => void;
+  registerToolCard(spec: ToolCardSpec): () => void;
+  getToolCard(toolName: string): ToolCardSpec | null;
   getViews(slot?: SlotName): Array<ViewSpec & { pluginName: string }>;
   getState(): ShellState;
   setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)): void;
@@ -628,6 +640,14 @@ export function registerView(spec: ViewSpec): () => void {
 
 export function registerTheme(tokens: Record<string, string>): () => void {
   return getShell().registerTheme(tokens);
+}
+
+export function registerToolCard(spec: ToolCardSpec): () => void {
+  return getShell().registerToolCard(spec);
+}
+
+export function getToolCard(toolName: string): ToolCardSpec | null {
+  return getShell().getToolCard(toolName);
 }
 
 export function getState(): ShellState {
@@ -671,6 +691,7 @@ import type {
   SessionInfo,
   ShellState,
   SlotName,
+  ToolCardSpec,
   ViewSpec,
 } from "./piggy-web-api.ts";
 
@@ -678,6 +699,9 @@ interface RegisteredView extends ViewSpec {
   pluginName: string;
 }
 
+interface RegisteredToolCard extends ToolCardSpec {
+  pluginName: string;
+}
 interface PluginRecord {
   name: string;
   digest: string;
@@ -737,12 +761,14 @@ function createPiggyShell(): PiggyShell & {
 
   const listeners = new Set<(s: ShellState) => void>();
   const views = new Map<string, RegisteredView>();
+  const toolCards = new Map<string, RegisteredToolCard>();
   const plugins = new Map<string, PluginRecord>();
   const renderCleanups = new Map<string, () => void>();
   let currentPluginName = "core";
   let currentPluginDisposers: Array<() => void> | null = null;
   let rootEl: HTMLElement | null = null;
   let renderScheduled = false;
+  const slotVersions = new Map<SlotName, number>();
   let abortController: AbortController | null = null;
   let knownStyles = new Map<string, HTMLLinkElement>();
 
@@ -751,27 +777,38 @@ function createPiggyShell(): PiggyShell & {
   }
   applyThemeAttr();
 
-  function emit() {
+  function emit(structural = false) {
     for (const fn of Array.from(listeners)) {
       try { fn(state); } catch (err) { console.error("[piggy] listener error:", err); }
     }
-    scheduleRender();
+    if (structural) {
+      scheduleRender();
+    }
   }
 
   function setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)) {
     const delta = typeof patch === "function" ? patch(state) : patch;
     if (!delta) return;
+    const prevRoute = state.activeRoute;
     state = { ...state, ...delta };
     applyThemeAttr();
-    emit();
+    const routeChanged = state.activeRoute !== prevRoute;
+    const fallbackActive = mountedShellMode === "fallback";
+    emit(routeChanged || fallbackActive);
+  }
+
+  function bumpSlotVersion(slot: SlotName) {
+    slotVersions.set(slot, (slotVersions.get(slot) ?? 0) + 1);
   }
 
   function registerView(spec: ViewSpec): () => void {
     const pluginName = currentPluginName;
     const key = pluginName + "::" + spec.id;
     views.set(key, { ...spec, pluginName });
+    bumpSlotVersion(spec.slot);
     const dispose = () => {
       views.delete(key);
+      bumpSlotVersion(spec.slot);
       const cleanup = renderCleanups.get(key);
       if (cleanup) {
         renderCleanups.delete(key);
@@ -782,6 +819,29 @@ function createPiggyShell(): PiggyShell & {
     if (currentPluginDisposers) currentPluginDisposers.push(dispose);
     scheduleRender();
     return dispose;
+  }
+
+  function registerToolCard(spec: ToolCardSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    toolCards.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      toolCards.delete(key);
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    return dispose;
+  }
+
+  function getToolCard(toolName: string): ToolCardSpec | null {
+    const list: RegisteredToolCard[] = [];
+    for (const c of toolCards.values()) list.push(c);
+    list.sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
+    for (const c of list) {
+      try {
+        if (c.match(toolName)) return c;
+      } catch (_) {}
+    }
+    return null;
   }
 
   function registerTheme(tokens: Record<string, string>): () => void {
@@ -869,9 +929,9 @@ function createPiggyShell(): PiggyShell & {
         shell,
         registerView,
         registerTheme,
+        registerToolCard,
         onDispose(fn: () => void) { disposers.push(fn); },
       };
-      let ret: any;
       if (exported && typeof exported.setup === "function") {
         ret = exported.setup(host);
       } else if (typeof exported === "function") {
@@ -1335,10 +1395,235 @@ function createPiggyShell(): PiggyShell & {
     return slotViews.length;
   }
 
+  type AdminPaneLeaf = { type: "leaf"; id: string; tabs: string[]; activeTab: string };
+  type AdminPaneSplit = { type: "split"; id: string; direction: "row" | "column"; ratio: number; a: AdminPaneNode; b: AdminPaneNode };
+  type AdminPaneNode = AdminPaneLeaf | AdminPaneSplit;
+
+  const ADMIN_LAYOUT_KEY = "piggy.admin.layout";
+  const ADMIN_TABS: Array<{ id: string; label: string; viewId: string; codingTab?: string }> = [
+    { id: "plugins", label: "Plugins & Reload", viewId: "piggy.coding.inspector", codingTab: "plugins" },
+    { id: "providers", label: "Providers & Models", viewId: "piggy.providers.inspector" },
+    { id: "secrets", label: "Secrets", viewId: "piggy.secrets.inspector" },
+    { id: "backup", label: "Backup", viewId: "piggy.backup.inspector" },
+    { id: "signin", label: "Sign-In", viewId: "piggy.signin.inspector" },
+    { id: "control", label: "Control", viewId: "piggy.control.inspector" },
+    { id: "admin", label: "Runtime Admin", viewId: "piggy.admin.inspector" },
+    { id: "environments", label: "Environments", viewId: "piggy.environments.inspector" },
+    { id: "tools", label: "Tools", viewId: "piggy.tools.inspector" },
+    { id: "things", label: "Things", viewId: "piggy.things.inspector" },
+    { id: "notes", label: "Notes", viewId: "piggy.notes.scratchpad" },
+  ];
+  const ADMIN_TAB_IDS = ADMIN_TABS.map((t) => t.id);
+
+  let paneIdCounter = 1;
+  function nextPaneId(): string {
+    return "pane-" + (paneIdCounter++) + "-" + Math.random().toString(36).slice(2, 6);
+  }
+
+  function defaultAdminLayout(initialTab = "plugins"): AdminPaneLeaf {
+    const active = ADMIN_TAB_IDS.includes(initialTab) ? initialTab : ADMIN_TAB_IDS[0];
+    return { type: "leaf", id: "pane-root", tabs: [...ADMIN_TAB_IDS], activeTab: active };
+  }
+
+  function sanitizeAdminNode(node: any): AdminPaneNode | null {
+    if (!node || typeof node !== "object") return null;
+    if (node.type === "leaf") {
+      const rawTabs = Array.isArray(node.tabs) ? node.tabs.filter((t: any) => typeof t === "string" && ADMIN_TAB_IDS.includes(t)) : [];
+      const tabs = rawTabs.length > 0 ? Array.from(new Set<string>(rawTabs)) : [ADMIN_TAB_IDS[0]];
+      const activeTab = typeof node.activeTab === "string" && tabs.includes(node.activeTab) ? node.activeTab : tabs[0];
+      return { type: "leaf", id: typeof node.id === "string" && node.id ? node.id : nextPaneId(), tabs, activeTab };
+    }
+    if (node.type === "split") {
+      const a = sanitizeAdminNode(node.a);
+      const b = sanitizeAdminNode(node.b);
+      if (!a && !b) return null;
+      if (!a) return b;
+      if (!b) return a;
+      const dir = node.direction === "column" ? "column" : "row";
+      const ratio = typeof node.ratio === "number" && Number.isFinite(node.ratio) ? Math.min(0.8, Math.max(0.2, node.ratio)) : 0.5;
+      return { type: "split", id: typeof node.id === "string" && node.id ? node.id : nextPaneId(), direction: dir, ratio, a, b };
+    }
+    return null;
+  }
+
+  function loadAdminLayout(): AdminPaneNode {
+    try {
+      const raw = localStorage.getItem(ADMIN_LAYOUT_KEY);
+      if (raw) {
+        const parsed = sanitizeAdminNode(JSON.parse(raw));
+        if (parsed) return parsed;
+      }
+    } catch (_) {}
+    return defaultAdminLayout();
+  }
+
+  function saveAdminLayout(node: AdminPaneNode) {
+    try {
+      localStorage.setItem(ADMIN_LAYOUT_KEY, JSON.stringify(node));
+    } catch (_) {}
+  }
+
+  function updatePaneNode(node: AdminPaneNode, targetId: string, fn: (leaf: AdminPaneLeaf) => AdminPaneNode | null): AdminPaneNode | null {
+    if (node.type === "leaf") {
+      return node.id === targetId ? fn(node) : node;
+    }
+    const nextA = updatePaneNode(node.a, targetId, fn);
+    const nextB = updatePaneNode(node.b, targetId, fn);
+    if (!nextA && !nextB) return null;
+    if (!nextA) return nextB;
+    if (!nextB) return nextA;
+    if (nextA === node.a && nextB === node.b) return node;
+    return { ...node, a: nextA, b: nextB };
+  }
+
+  function updateSplitRatio(node: AdminPaneNode, splitId: string, ratio: number): AdminPaneNode {
+    if (node.type === "leaf") return node;
+    if (node.id === splitId) return { ...node, ratio: Math.min(0.8, Math.max(0.2, ratio)) };
+    const nextA = updateSplitRatio(node.a, splitId, ratio);
+    const nextB = updateSplitRatio(node.b, splitId, ratio);
+    if (nextA === node.a && nextB === node.b) return node;
+    return { ...node, a: nextA, b: nextB };
+  }
+
+  function focusTabInLayout(node: AdminPaneNode, tabId: string): { node: AdminPaneNode; found: boolean } {
+    if (node.type === "leaf") {
+      if (node.tabs.includes(tabId)) {
+        return { node: { ...node, activeTab: tabId }, found: true };
+      }
+      return { node, found: false };
+    }
+    const resA = focusTabInLayout(node.a, tabId);
+    if (resA.found) return { node: { ...node, a: resA.node }, found: true };
+    const resB = focusTabInLayout(node.b, tabId);
+    if (resB.found) return { node: { ...node, b: resB.node }, found: true };
+    return { node, found: false };
+  }
+
+  function addTabToFirstLeaf(node: AdminPaneNode, tabId: string): AdminPaneNode {
+    if (node.type === "leaf") {
+      const tabs = node.tabs.includes(tabId) ? node.tabs : [...node.tabs, tabId];
+      return { ...node, tabs, activeTab: tabId };
+    }
+    return { ...node, a: addTabToFirstLeaf(node.a, tabId) };
+  }
+
+  function adminLayoutSig(node: AdminPaneNode): string {
+    if (node.type === "leaf") {
+      return "L:" + node.id + ":" + node.activeTab + ":" + node.tabs.join(",");
+    }
+    return "S:" + node.id + ":" + node.direction + ":" + node.ratio.toFixed(3) + "(" + adminLayoutSig(node.a) + "|" + adminLayoutSig(node.b) + ")";
+  }
+
+  function countLeaves(node: AdminPaneNode): number {
+    if (node.type === "leaf") return 1;
+    return countLeaves(node.a) + countLeaves(node.b);
+  }
+
+  function disposeAdminPaneCleanups() {
+    for (const [k, fn] of Array.from(renderCleanups.entries())) {
+      if (k.startsWith("adminPane::")) {
+        renderCleanups.delete(k);
+        try { fn(); } catch (_) {}
+      }
+    }
+  }
+
   let activeInspectorId = "";
   let mountedInspectorId = "";
   let activeAdminTab = "plugins";
-  let mountedAdminViewId = "";
+  let adminLayout: AdminPaneNode = loadAdminLayout();
+  let adminLayoutVersion = 0;
+
+  function setAdminLayout(next: AdminPaneNode, persist = true) {
+    adminLayout = next;
+    adminLayoutVersion++;
+    if (persist) saveAdminLayout(next);
+    scheduleRender();
+  }
+
+  function openAdminTab(tabId: string) {
+    const target = ADMIN_TAB_IDS.includes(tabId) ? tabId : ADMIN_TAB_IDS[0];
+    activeAdminTab = target;
+    const res = focusTabInLayout(adminLayout, target);
+    const next = res.found ? res.node : addTabToFirstLeaf(adminLayout, target);
+    adminLayout = next;
+    adminLayoutVersion++;
+    saveAdminLayout(next);
+  }
+
+  function applyNavigationTarget(detail: { route?: string; tab?: string; session?: string; viewId?: string }) {
+    if (!detail) return;
+    const validRoutes: Array<ShellState["activeRoute"]> = ["home", "coding", "admin", "sessions", "plugins"];
+    if (detail.viewId) {
+      activeInspectorId = String(detail.viewId);
+    }
+    if (detail.tab) {
+      const tabStr = String(detail.tab);
+      if (ADMIN_TAB_IDS.includes(tabStr)) {
+        openAdminTab(tabStr);
+      } else {
+        (globalThis as any).__piggyCodingTab = tabStr;
+        window.dispatchEvent(new CustomEvent("piggy:coding-tab", { detail: { tab: tabStr } }));
+      }
+    }
+    if (detail.route && validRoutes.includes(detail.route as ShellState["activeRoute"])) {
+      const targetRoute = detail.route as ShellState["activeRoute"];
+      if (state.activeRoute !== targetRoute) {
+        setState({ activeRoute: targetRoute });
+      } else {
+        scheduleRender();
+      }
+    } else if (detail.viewId || detail.tab) {
+      scheduleRender();
+    }
+    if (detail.session) {
+      const sessKey = String(detail.session);
+      const match = state.sessions.find((s) => s.id === sessKey || s.path === sessKey || s.filePath === sessKey);
+      if (match) {
+        void selectSession(match);
+      } else {
+        void selectSession({ id: sessKey, harness: state.activeHarness || "pig", cwd: state.cwd, path: sessKey });
+      }
+    }
+  }
+
+  function handleDeepLink(rawUrl: string) {
+    if (!rawUrl) return;
+    try {
+      const normalized = rawUrl.startsWith("pig://") ? rawUrl.replace(/^pig:\/\//, "https://pig.local/") : rawUrl;
+      const url = new URL(normalized, window.location.origin);
+      const params = url.searchParams;
+      const segments = url.pathname.replace(/^\/+/, "").split("/").filter(Boolean);
+      const seg0 = segments[0] || "";
+      const seg1 = segments[1] || "";
+      let route = params.get("route") || "";
+      let tab = params.get("tab") || "";
+      let session = params.get("session") || "";
+      const viewId = params.get("viewId") || params.get("inspector") || "";
+      if (!route && ["home", "coding", "admin", "sessions", "plugins"].includes(seg0)) {
+        route = seg0;
+      }
+      if (seg0 === "admin" && seg1 && !tab) {
+        tab = decodeURIComponent(seg1);
+      } else if (seg0 === "session" && seg1) {
+        route = route || "coding";
+        session = session || decodeURIComponent(seg1);
+      } else if (seg0 === "durable" && seg1) {
+        route = route || "coding";
+        void selectDurableConversation(decodeURIComponent(seg1));
+      }
+      if (route || tab || session || viewId) {
+        applyNavigationTarget({
+          route: route || undefined,
+          tab: tab || undefined,
+          session: session || undefined,
+          viewId: viewId || undefined,
+        });
+      }
+    } catch (err) {
+      console.error("[piggy] invalid deeplink:", rawUrl, err);
+    }
+  }
 
   window.addEventListener("piggy:open-inspector", (ev: Event) => {
     const detail = (ev as CustomEvent).detail || {};
@@ -1354,9 +1639,31 @@ function createPiggyShell(): PiggyShell & {
   window.addEventListener("piggy:open-admin", (ev: Event) => {
     const detail = (ev as CustomEvent).detail || {};
     if (detail.tab) {
-      activeAdminTab = String(detail.tab);
+      openAdminTab(String(detail.tab));
     }
-    setState({ activeRoute: "admin" });
+    if (state.activeRoute !== "admin") {
+      setState({ activeRoute: "admin" });
+    } else {
+      scheduleRender();
+    }
+  });
+  window.addEventListener("piggy:navigate", (ev: Event) => {
+    const detail = (ev as CustomEvent).detail || {};
+    applyNavigationTarget(detail);
+  });
+  window.addEventListener("piggy:deeplink", (ev: Event) => {
+    const detail = (ev as CustomEvent).detail;
+    if (typeof detail === "string") {
+      handleDeepLink(detail);
+    } else if (detail && typeof detail.url === "string") {
+      handleDeepLink(detail.url);
+    } else if (detail && typeof detail === "object") {
+      applyNavigationTarget(detail);
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    const h = window.location.hash.replace(/^#\/?/, "");
+    if (h) handleDeepLink("https://pig.local/" + h);
   });
 
   function renderTabbedInspector(container: HTMLElement) {
@@ -1427,77 +1734,206 @@ function createPiggyShell(): PiggyShell & {
     return insViews.length;
   }
 
-  function renderAdminRoute(container: HTMLElement) {
-    container.innerHTML = "";
-    const wrap = document.createElement("div");
-    wrap.style.cssText = "max-width:920px;width:100%;margin:28px auto;padding:0 24px 48px;display:flex;flex-direction:column;gap:16px;";
+  function renderAdminPaneNode(node: AdminPaneNode, insViews: RegisteredView[], totalLeaves: number): HTMLElement {
+    if (node.type === "split") {
+      const splitEl = document.createElement("div");
+      splitEl.dataset.paneSplitId = node.id;
+      const isRow = node.direction === "row";
+      splitEl.style.cssText =
+        "flex:1;min-width:0;min-height:0;display:flex;flex-direction:" + (isRow ? "row" : "column") + ";overflow:hidden;";
 
-    const head = document.createElement("div");
-    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;";
-    const h1 = document.createElement("h1");
-    h1.textContent = "Admin & Settings";
-    h1.style.cssText = "margin:0;font-size:20px;font-weight:700;color:var(--text);letter-spacing:-0.01em;";
-    head.append(h1);
+      const paneA = document.createElement("div");
+      paneA.style.cssText = "min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;flex:" + node.ratio + " 1 0%;";
+      paneA.appendChild(renderAdminPaneNode(node.a, insViews, totalLeaves));
 
-    const tabsDef: Array<{ id: string; label: string; viewId: string; codingTab?: string }> = [
-      { id: "plugins", label: "Plugins & Reload", viewId: "piggy.coding.inspector", codingTab: "plugins" },
-      { id: "providers", label: "Providers & Models", viewId: "piggy.providers.inspector" },
-      { id: "secrets", label: "Secrets", viewId: "piggy.secrets.inspector" },
-      { id: "backup", label: "Backup", viewId: "piggy.backup.inspector" },
-      { id: "signin", label: "Sign-In", viewId: "piggy.signin.inspector" },
-      { id: "control", label: "Control", viewId: "piggy.control.inspector" },
-      { id: "admin", label: "Runtime Admin", viewId: "piggy.admin.inspector" },
-      { id: "environments", label: "Environments", viewId: "piggy.environments.inspector" },
-      { id: "tools", label: "Tools", viewId: "piggy.tools.inspector" },
-      { id: "things", label: "Things", viewId: "piggy.things.inspector" },
-      { id: "notes", label: "Notes", viewId: "piggy.notes.scratchpad" },
-    ];
+      const handle = document.createElement("div");
+      handle.title = "Drag to resize panes";
+      handle.style.cssText = isRow
+        ? "width:6px;flex-shrink:0;cursor:col-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;"
+        : "height:6px;flex-shrink:0;cursor:row-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;";
+      handle.onmouseenter = () => { handle.style.opacity = "1"; handle.style.background = "var(--accent)"; };
+      handle.onmouseleave = () => { handle.style.opacity = "0.6"; handle.style.background = "var(--border)"; };
 
-    const tabRow = document.createElement("div");
-    tabRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px;";
-    for (const t of tabsDef) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = t.label;
-      const on = activeAdminTab === t.id;
-      btn.style.cssText =
-        "padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;" +
-        "border:1px solid " + (on ? "var(--accent)" : "var(--border)") + ";" +
-        "background:" + (on ? "var(--accent-soft)" : "var(--bg-elev)") + ";" +
-        "color:" + (on ? "var(--accent)" : "var(--text-muted)") + ";";
-      btn.onclick = () => {
-        activeAdminTab = t.id;
-        if (t.codingTab) {
-          (globalThis as any).__piggyCodingTab = t.codingTab;
-        }
-        scheduleRender();
-      };
-      tabRow.append(btn);
+      const paneB = document.createElement("div");
+      paneB.style.cssText = "min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;flex:" + (1 - node.ratio) + " 1 0%;";
+      paneB.appendChild(renderAdminPaneNode(node.b, insViews, totalLeaves));
+
+      handle.addEventListener("pointerdown", (ev: PointerEvent) => {
+        ev.preventDefault();
+        handle.setPointerCapture(ev.pointerId);
+        const rect = splitEl.getBoundingClientRect();
+        let latestRatio = node.ratio;
+        const onMove = (moveEv: PointerEvent) => {
+          const span = isRow ? rect.width : rect.height;
+          if (span <= 0) return;
+          const pos = isRow ? (moveEv.clientX - rect.left) : (moveEv.clientY - rect.top);
+          latestRatio = Math.min(0.8, Math.max(0.2, pos / span));
+          paneA.style.flex = latestRatio + " 1 0%";
+          paneB.style.flex = (1 - latestRatio) + " 1 0%";
+        };
+        const onUp = (upEv: PointerEvent) => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+          try { handle.releasePointerCapture(upEv.pointerId); } catch (_) {}
+          adminLayout = updateSplitRatio(adminLayout, node.id, latestRatio);
+          saveAdminLayout(adminLayout);
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
+      });
+
+      splitEl.append(paneA, handle, paneB);
+      return splitEl;
     }
 
-    const panelCard = document.createElement("div");
-    panelCard.style.cssText =
-      "background:var(--bg-elev);border:1px solid var(--border);border-radius:12px;overflow:hidden;min-height:360px;display:flex;flex-direction:column;";
+    const leafEl = document.createElement("div");
+    leafEl.dataset.paneId = node.id;
+    leafEl.style.cssText =
+      "flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg-elev);" +
+      "border:1px solid var(--border);border-radius:10px;overflow:hidden;";
 
-    const activeTabDef = tabsDef.find((t) => t.id === activeAdminTab) || tabsDef[0];
+    const bar = document.createElement("div");
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border);" +
+      "background:var(--bg);flex-shrink:0;overflow-x:auto;";
+
+    const tabStrip = document.createElement("div");
+    tabStrip.style.cssText = "display:flex;align-items:center;gap:4px;flex:1;min-width:0;flex-wrap:wrap;";
+
+    for (const tabId of node.tabs) {
+      const tabDef = ADMIN_TABS.find((t) => t.id === tabId);
+      if (!tabDef) continue;
+      const on = node.activeTab === tabId;
+      const tabChip = document.createElement("div");
+      tabChip.style.cssText =
+        "display:inline-flex;align-items:center;gap:4px;border-radius:7px;padding:4px 8px;font-size:12px;font-weight:600;" +
+        "border:1px solid " + (on ? "var(--accent)" : "var(--border)") + ";" +
+        "background:" + (on ? "var(--accent-soft)" : "var(--bg-elev)") + ";" +
+        "color:" + (on ? "var(--accent)" : "var(--text-muted)") + ";cursor:pointer;white-space:nowrap;";
+
+      const labelBtn = document.createElement("span");
+      labelBtn.textContent = tabDef.label;
+      labelBtn.onclick = () => {
+        activeAdminTab = tabId;
+        if (tabDef.codingTab) {
+          (globalThis as any).__piggyCodingTab = tabDef.codingTab;
+        }
+        const updated = updatePaneNode(adminLayout, node.id, (leaf) => ({ ...leaf, activeTab: tabId }));
+        if (updated) setAdminLayout(updated);
+      };
+      tabChip.appendChild(labelBtn);
+
+      if (node.tabs.length > 1) {
+        const closeTab = document.createElement("button");
+        closeTab.type = "button";
+        closeTab.textContent = "×";
+        closeTab.title = "Close tab";
+        closeTab.style.cssText =
+          "border:none;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;opacity:0.75;";
+        closeTab.onclick = (e) => {
+          e.stopPropagation();
+          const updated = updatePaneNode(adminLayout, node.id, (leaf) => {
+            const remaining = leaf.tabs.filter((t) => t !== tabId);
+            if (remaining.length === 0) return null;
+            const nextActive = leaf.activeTab === tabId ? remaining[0] : leaf.activeTab;
+            return { ...leaf, tabs: remaining, activeTab: nextActive };
+          });
+          if (updated) setAdminLayout(updated);
+        };
+        tabChip.appendChild(closeTab);
+      }
+      tabStrip.appendChild(tabChip);
+    }
+
+    const missingTabs = ADMIN_TABS.filter((t) => !node.tabs.includes(t.id));
+    if (missingTabs.length > 0) {
+      const addSel = document.createElement("select");
+      addSel.title = "Add tab to pane";
+      addSel.style.cssText =
+        "background:var(--bg-elev);color:var(--text-muted);border:1px dashed var(--border);border-radius:7px;" +
+        "padding:3px 6px;font-size:11.5px;font-weight:600;cursor:pointer;outline:none;";
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "+ Add Tab";
+      addSel.appendChild(placeholder);
+      for (const mt of missingTabs) {
+        const opt = document.createElement("option");
+        opt.value = mt.id;
+        opt.textContent = mt.label;
+        addSel.appendChild(opt);
+      }
+      addSel.onchange = () => {
+        const chosenId = addSel.value;
+        if (!chosenId) return;
+        activeAdminTab = chosenId;
+        const updated = updatePaneNode(adminLayout, node.id, (leaf) => ({
+          ...leaf,
+          tabs: leaf.tabs.includes(chosenId) ? leaf.tabs : [...leaf.tabs, chosenId],
+          activeTab: chosenId,
+        }));
+        if (updated) setAdminLayout(updated);
+      };
+      tabStrip.appendChild(addSel);
+    }
+
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
+
+    const makeCtrlBtn = (label: string, title: string, onClick: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.title = title;
+      b.style.cssText =
+        "padding:3px 7px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;" +
+        "border:1px solid var(--border);background:var(--bg-elev);color:var(--text-muted);white-space:nowrap;";
+      b.onclick = onClick;
+      return b;
+    };
+
+    const splitLeaf = (direction: "row" | "column") => {
+      const altTab = ADMIN_TAB_IDS.find((id) => id !== node.activeTab) || node.activeTab;
+      const updated = updatePaneNode(adminLayout, node.id, (leaf): AdminPaneNode => ({
+        type: "split",
+        id: nextPaneId(),
+        direction,
+        ratio: 0.5,
+        a: leaf,
+        b: { type: "leaf", id: nextPaneId(), tabs: [altTab], activeTab: altTab },
+      }));
+      if (updated) setAdminLayout(updated);
+    };
+
+    controls.appendChild(makeCtrlBtn("Split →", "Split pane horizontally", () => splitLeaf("row")));
+    controls.appendChild(makeCtrlBtn("Split ↓", "Split pane vertically", () => splitLeaf("column")));
+    if (totalLeaves > 1) {
+      controls.appendChild(makeCtrlBtn("Close Pane", "Close this pane", () => {
+        const updated = updatePaneNode(adminLayout, node.id, () => null);
+        setAdminLayout(updated || defaultAdminLayout(activeAdminTab));
+      }));
+    }
+    controls.appendChild(makeCtrlBtn("Reset Layout", "Reset admin pane layout", () => {
+      setAdminLayout(defaultAdminLayout(activeAdminTab));
+    }));
+
+    bar.append(tabStrip, controls);
+    leafEl.appendChild(bar);
+
+    const body = document.createElement("div");
+    body.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+
+    const activeTabDef = ADMIN_TABS.find((t) => t.id === node.activeTab) || ADMIN_TABS[0];
     if (activeTabDef.codingTab) {
       (globalThis as any).__piggyCodingTab = activeTabDef.codingTab;
     }
-    const insViews = getViews("inspector");
     const chosen = insViews.find((v) => v.id === activeTabDef.viewId) || insViews[0];
     if (chosen) {
-      if (mountedAdminViewId) {
-        const prevAdminCleanup = renderCleanups.get("admin::" + mountedAdminViewId);
-        if (prevAdminCleanup) {
-          renderCleanups.delete("admin::" + mountedAdminViewId);
-          try { prevAdminCleanup(); } catch (_) {}
-        }
-        mountedAdminViewId = "";
-      }
-      const key = "admin::" + chosen.id;
-      const oldCleanup = renderCleanups.get(key);
+      const cleanupKey = "adminPane::" + node.id + "::" + chosen.id;
+      const oldCleanup = renderCleanups.get(cleanupKey);
       if (oldCleanup) {
-        renderCleanups.delete(key);
+        renderCleanups.delete(cleanupKey);
         try { oldCleanup(); } catch (_) {}
       }
       const hostEl = document.createElement("div");
@@ -1505,24 +1941,49 @@ function createPiggyShell(): PiggyShell & {
       hostEl.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;";
       hostEl.dataset.viewId = chosen.id;
       hostEl.dataset.plugin = chosen.pluginName;
-      panelCard.appendChild(hostEl);
+      hostEl.dataset.paneId = node.id;
+      body.appendChild(hostEl);
       try {
-        mountedAdminViewId = chosen.id;
         const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
-        if (typeof cleanup === "function") renderCleanups.set(key, cleanup);
+        if (typeof cleanup === "function") renderCleanups.set(cleanupKey, cleanup);
       } catch (err) {
         hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
       }
     } else {
-      panelCard.style.padding = "18px";
-      panelCard.textContent = "Admin views loading...";
+      body.style.padding = "18px";
+      body.textContent = "Admin views loading...";
     }
 
-    wrap.append(head, tabRow, panelCard);
+    leafEl.appendChild(body);
+    return leafEl;
+  }
+
+  function renderAdminRoute(container: HTMLElement) {
+    disposeAdminPaneCleanups();
+    container.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText =
+      "flex:1;min-height:0;width:100%;padding:14px 18px 18px;display:flex;flex-direction:column;gap:12px;overflow:hidden;";
+
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;flex-shrink:0;";
+    const h1 = document.createElement("h1");
+    h1.textContent = "Admin & Settings";
+    h1.style.cssText = "margin:0;font-size:18px;font-weight:700;color:var(--text);letter-spacing:-0.01em;";
+    head.append(h1);
+
+    const paneHost = document.createElement("div");
+    paneHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
+    const insViews = getViews("inspector");
+    const totalLeaves = countLeaves(adminLayout);
+    paneHost.appendChild(renderAdminPaneNode(adminLayout, insViews, totalLeaves));
+
+    wrap.append(head, paneHost);
     container.appendChild(wrap);
   }
 
   function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
+    disposeAdminPaneCleanups();
     mainEl.innerHTML = "";
     if (state.activeRoute === "home" && getViews("home").length > 0) {
       const homeScroll = document.createElement("div");
@@ -1537,7 +1998,7 @@ function createPiggyShell(): PiggyShell & {
     }
     if (state.activeRoute === "admin" || state.activeRoute === "plugins") {
       const adminScroll = document.createElement("div");
-      adminScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+      adminScroll.style.cssText = "flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;";
       renderAdminRoute(adminScroll);
       mainEl.appendChild(adminScroll);
       return;
@@ -1560,39 +2021,139 @@ function createPiggyShell(): PiggyShell & {
     if (ta && draftValue && !ta.value) ta.value = draftValue;
     mainEl.appendChild(composerWrap);
   }
+
+  function viewsKeyFor(slot: SlotName): string {
+    const ver = slotVersions.get(slot) ?? 0;
+    return ver + "::" + getViews(slot).map((v) => v.pluginName + "::" + v.id + ":" + (v.order ?? 50)).join("|");
+  }
+
+  let mountedShellMode: "none" | "layout" | "fallback" = "none";
+  let mountedOuterEl: HTMLElement | null = null;
+  let mountedChromeHost: HTMLElement | null = null;
+  let mountedLayoutHost: HTMLElement | null = null;
+  let mountedLayoutKey = "";
+  let mountedChromeKey = "";
+  let mountedSidebarKey = "";
+  let mountedMainKey = "";
+  let mountedInspectorKey = "";
+
+  function resetMountedShellRefs() {
+    mountedShellMode = "none";
+    mountedOuterEl = null;
+    mountedChromeHost = null;
+    mountedLayoutHost = null;
+    mountedLayoutKey = "";
+    mountedChromeKey = "";
+    mountedSidebarKey = "";
+    mountedMainKey = "";
+    mountedInspectorKey = "";
+  }
+
   function renderDefaultShell(root: HTMLElement) {
+    const layoutViews = getViews("layout");
+    if (layoutViews.length > 0) {
+      const layoutViewsKey = viewsKeyFor("layout");
+      const chromeViewsKey = viewsKeyFor("chrome");
+      const sidebarViewsKey = viewsKeyFor("sidebar");
+      const inspectorViewsKey = viewsKeyFor("inspector");
+      const mainViewsKey =
+        state.activeRoute +
+        "|" + viewsKeyFor("home") +
+        "|" + viewsKeyFor("transcript") +
+        "|" + viewsKeyFor("composer") +
+        (state.activeRoute === "admin" || state.activeRoute === "plugins"
+          ? "|" + activeAdminTab + "|" + adminLayoutSig(adminLayout) + "|" + inspectorViewsKey + "|" + adminLayoutVersion
+          : "");
+      const nextInspectorKey = inspectorViewsKey + "|" + activeInspectorId;
+
+      const needsOuterMount =
+        mountedShellMode !== "layout" ||
+        !mountedOuterEl ||
+        !mountedOuterEl.isConnected ||
+        !mountedLayoutHost ||
+        mountedLayoutKey !== layoutViewsKey;
+
+      if (needsOuterMount) {
+        const existingInput = root.querySelector<HTMLTextAreaElement>("textarea");
+        const draftValue = existingInput ? existingInput.value : "";
+
+        root.innerHTML = "";
+        const outer = document.createElement("div");
+        outer.className = "pg-shell";
+        const chromeHost = document.createElement("div");
+        chromeHost.className = "pg-chrome-host";
+        chromeHost.style.cssText = "flex-shrink:0;";
+        if (renderSlotViews(chromeHost, "chrome") > 0) {
+          outer.appendChild(chromeHost);
+        }
+        const layoutHost = document.createElement("div");
+        layoutHost.className = "pg-layout-host";
+        layoutHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
+        renderSlotViews(layoutHost, "layout");
+        const sb = layoutHost.querySelector<HTMLElement>('[data-slot="sidebar"]');
+        if (sb) renderSlotViews(sb, "sidebar");
+        const mn = layoutHost.querySelector<HTMLElement>('[data-slot="main"]');
+        if (mn) renderMainSlots(mn, draftValue);
+        const ins = layoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
+        if (ins) renderTabbedInspector(ins);
+        outer.appendChild(layoutHost);
+        root.appendChild(outer);
+
+        mountedShellMode = "layout";
+        mountedOuterEl = outer;
+        mountedChromeHost = chromeHost;
+        mountedLayoutHost = layoutHost;
+        mountedLayoutKey = layoutViewsKey;
+        mountedChromeKey = chromeViewsKey;
+        mountedSidebarKey = sidebarViewsKey;
+        mountedMainKey = mainViewsKey;
+        mountedInspectorKey = nextInspectorKey;
+        return;
+      }
+
+      if (mountedChromeHost && mountedOuterEl && mountedChromeKey !== chromeViewsKey) {
+        const count = renderSlotViews(mountedChromeHost, "chrome");
+        if (count > 0 && !mountedChromeHost.isConnected) {
+          mountedOuterEl.insertBefore(mountedChromeHost, mountedLayoutHost);
+        } else if (count === 0 && mountedChromeHost.isConnected) {
+          mountedChromeHost.remove();
+        }
+        mountedChromeKey = chromeViewsKey;
+      }
+
+      if (mountedLayoutHost && mountedSidebarKey !== sidebarViewsKey) {
+        const sb = mountedLayoutHost.querySelector<HTMLElement>('[data-slot="sidebar"]');
+        if (sb) renderSlotViews(sb, "sidebar");
+        mountedSidebarKey = sidebarViewsKey;
+      }
+
+      if (mountedLayoutHost && mountedMainKey !== mainViewsKey) {
+        const mn = mountedLayoutHost.querySelector<HTMLElement>('[data-slot="main"]');
+        if (mn) {
+          const existingInput = mn.querySelector<HTMLTextAreaElement>("textarea");
+          const draftValue = existingInput ? existingInput.value : "";
+          renderMainSlots(mn, draftValue);
+        }
+        mountedMainKey = mainViewsKey;
+      }
+
+      if (mountedLayoutHost && mountedInspectorKey !== nextInspectorKey) {
+        const ins = mountedLayoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
+        if (ins) renderTabbedInspector(ins);
+        mountedInspectorKey = nextInspectorKey;
+      }
+      return;
+    }
+
+    resetMountedShellRefs();
+    mountedShellMode = "fallback";
     // Preserve composer draft across re-renders
     const existingInput = root.querySelector<HTMLTextAreaElement>("textarea");
     const draftValue = existingInput ? existingInput.value : "";
 
     root.innerHTML = "";
-    const layoutViews = getViews("layout");
-    if (layoutViews.length > 0) {
-      const outer = document.createElement("div");
-      outer.className = "pg-shell";
-      const chromeHost = document.createElement("div");
-      chromeHost.className = "pg-chrome-host";
-      chromeHost.style.cssText = "flex-shrink:0;";
-      if (renderSlotViews(chromeHost, "chrome") > 0) {
-        outer.appendChild(chromeHost);
-      }
-      const layoutHost = document.createElement("div");
-      layoutHost.className = "pg-layout-host";
-      layoutHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
-      renderSlotViews(layoutHost, "layout");
-      const sb = layoutHost.querySelector<HTMLElement>('[data-slot="sidebar"]');
-      if (sb) renderSlotViews(sb, "sidebar");
-      const mn = layoutHost.querySelector<HTMLElement>('[data-slot="main"]');
-      if (mn) renderMainSlots(mn, draftValue);
-      const ins = layoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
-      if (ins) renderTabbedInspector(ins);
-      outer.appendChild(layoutHost);
-      root.appendChild(outer);
-      return;
-    }
     const shellEl = document.createElement("div");
     shellEl.className = "pg-shell";
-
     // Chrome header
     const chrome = document.createElement("header");
     chrome.className = "pg-chrome";
@@ -1776,6 +2337,8 @@ function createPiggyShell(): PiggyShell & {
     hotReloadCount: 0,
     registerView,
     registerTheme,
+    registerToolCard,
+    getToolCard,
     getViews,
     getState: () => state,
     setState,
@@ -1830,6 +2393,27 @@ if (chordPage && Array.isArray(chordPage.queued)) {
 function boot() {
   const root = document.getElementById("piggy-root") || document.body;
   shell.mount(root);
+  if (window.location.search || window.location.hash) {
+    const params = new URLSearchParams(window.location.search);
+    const route = params.get("route") || "";
+    const tab = params.get("tab") || "";
+    const session = params.get("session") || "";
+    const viewId = params.get("viewId") || params.get("inspector") || "";
+    if (route || tab || session || viewId) {
+      window.dispatchEvent(new CustomEvent("piggy:navigate", {
+        detail: {
+          route: route || undefined,
+          tab: tab || undefined,
+          session: session || undefined,
+          viewId: viewId || undefined,
+        },
+      }));
+    } else if (window.location.hash.length > 1) {
+      window.dispatchEvent(new CustomEvent("piggy:deeplink", {
+        detail: "https://pig.local/" + window.location.hash.replace(/^#\/?/, ""),
+      }));
+    }
+  }
   void shell.refreshData();
   // Poll runtime status lightly so CLI "piggy apply" hot-reloads open browser tabs.
   setInterval(() => {
@@ -1840,7 +2424,6 @@ function boot() {
     }).catch(() => {});
   }, 3000);
 }
-
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", boot, { once: true });
 } else {

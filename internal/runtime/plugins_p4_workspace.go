@@ -735,6 +735,10 @@ export const HostBridgeInfo = local("piggy.hostbridge.info", {
 		shell: str(),
 		safeArea: bool(),
 		floatingControls: bool(),
+		singleInstance: bool(),
+		nativeMenu: bool(),
+		systemTray: bool(),
+		deepLinks: bool(),
 	},
 });
 
@@ -743,12 +747,15 @@ export default defineFacet((host) => {
 		shell: constant("mygo"),
 		safeArea: constant(true),
 		floatingControls: constant(true),
+		singleInstance: constant(true),
+		nativeMenu: constant(true),
+		systemTray: constant(true),
+		deepLinks: constant(true),
 	}));
 });
 `
 
-const p4HostBridgeWebTS = `import { defineFacet, getShell } from "@piggy/app/v1/web";
-
+const p4HostBridgeWebTS = `import { defineFacet, getShell, registerView } from "@piggy/app/v1/web";
 const SAFE_AREA_PROPS = [
 	"--safe-area-inset-top",
 	"--safe-area-inset-right",
@@ -885,7 +892,102 @@ export default defineFacet(() => {
 		});
 	}
 
+	const isDesktopHost = hostShell === "mygo";
+	const capabilities: ReadonlyArray<{ label: string; detail: string; active: boolean }> = [
+		{ label: "Single-Instance Lock", detail: "Focus existing window & forward args", active: isDesktopHost },
+		{ label: "Native Menu Bar", detail: "File, Edit, View, Window shortcuts", active: isDesktopHost },
+		{ label: "System Tray", detail: "Quick switch & quit menu bar item", active: isDesktopHost },
+		{ label: "pig:// Deep Links", detail: "home, coding, admin, session, durable", active: isDesktopHost },
+	];
+
+	const unregView = registerView({
+		id: "piggy.hostbridge.inspector",
+		slot: "inspector",
+		title: "Host",
+		order: 110,
+		render(el: HTMLElement) {
+			el.innerHTML = "";
+
+			const wrap = document.createElement("div");
+			wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;font-size:12.5px;color:var(--text);";
+
+			const header = document.createElement("div");
+			header.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+				"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+			const titleBox = document.createElement("div");
+			const titleEl = document.createElement("div");
+			titleEl.textContent = "Desktop Host Bridge";
+			titleEl.style.cssText = "font-weight:600;color:var(--text);";
+			const subEl = document.createElement("div");
+			subEl.textContent = "Shell: " + hostShell + (isDesktopHost ? " (native desktop)" : " (web browser)");
+			subEl.style.cssText = "font-size:11.5px;color:var(--text-muted);margin-top:2px;";
+			titleBox.append(titleEl, subEl);
+
+			const badge = document.createElement("span");
+			badge.textContent = isDesktopHost ? "Native" : "Browser";
+			badge.style.cssText =
+				"padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;" +
+				"border:1px solid var(--border);background:var(--bg);" +
+				(isDesktopHost ? "color:var(--accent);" : "color:var(--text-muted);");
+			header.append(titleBox, badge);
+
+			const list = document.createElement("div");
+			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+			for (const cap of capabilities) {
+				const row = document.createElement("div");
+				row.style.cssText =
+					"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+					"padding:7px 9px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+				const left = document.createElement("div");
+				const nameEl = document.createElement("div");
+				nameEl.textContent = cap.label;
+				nameEl.style.cssText = "font-weight:600;font-size:12px;color:var(--text);";
+				const descEl = document.createElement("div");
+				descEl.textContent = cap.detail;
+				descEl.style.cssText = "font-size:11px;color:var(--text-muted);margin-top:1px;";
+				left.append(nameEl, descEl);
+
+				const status = document.createElement("span");
+				status.textContent = cap.active ? "Active" : "Desktop only";
+				status.style.cssText =
+					"font-size:11px;font-weight:600;white-space:nowrap;" +
+					(cap.active ? "color:var(--accent);" : "color:var(--text-muted);");
+				row.append(left, status);
+				list.append(row);
+			}
+
+			const actions = document.createElement("div");
+			actions.style.cssText =
+				"display:flex;flex-direction:column;gap:6px;padding:8px 10px;" +
+				"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+			const testBtn = document.createElement("button");
+			testBtn.type = "button";
+			testBtn.textContent = "Test pig://admin/secrets";
+			testBtn.style.cssText =
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;text-align:left;";
+
+			const statusEl = document.createElement("div");
+			statusEl.textContent = "Dispatches piggy:deeplink into the active shell.";
+			statusEl.style.cssText = "font-size:11px;color:var(--text-muted);";
+
+			testBtn.onclick = () => {
+				const detail = { url: "pig://admin/secrets", route: "admin", tab: "secrets" };
+				window.dispatchEvent(new CustomEvent("piggy:deeplink", { detail }));
+				statusEl.textContent = "Dispatched pig://admin/secrets";
+			};
+
+			actions.append(testBtn, statusEl);
+			wrap.append(header, list, actions);
+			el.append(wrap);
+		},
+	});
+
 	return () => {
+		if (typeof unregView === "function") unregView();
 		window.removeEventListener("resize", onResize);
 		window.removeEventListener("popstate", onRouteChange);
 		window.removeEventListener("hashchange", onRouteChange);

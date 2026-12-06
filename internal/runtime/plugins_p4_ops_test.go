@@ -46,19 +46,19 @@ func TestSeedOpsP4Plugins(t *testing.T) {
 			id:         "admin",
 			pkg:        "@piggy/admin",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.admin.status`, `"owner"`, `selfHosting`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 110`, `title: "Admin"`, `/api/runtime`, `/api/health`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 110`, `title: "Admin"`, `/api/runtime`, `/api/health`, `/api/workers`, `session`, `Active Workers`, `Idle Timeout`},
 		},
 		{
 			id:         "backup",
 			pkg:        "@piggy/backup",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.backup.status`, `"durable-sqlite"`, `exportable`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 120`, `title: "Backup"`, `durablePath`, `Export Current Session JSON`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 120`, `title: "Backup"`, `durablePath`, `Export Backup JSON`, `/api/backup/export`, `piggy-backup.json`, `Import Backup`, `/api/backup/import`},
 		},
 		{
 			id:         "control",
 			pkg:        "@piggy/control",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.control.status`, `applyEnabled`, `stopEnabled`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 130`, `title: "Control"`, `Apply Plugins (piggy apply)`, `Refresh Fleet & Sessions`, `Stop Active Turn`, `/api/chat/stop`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 130`, `title: "Control"`, `/api/workers`, `server → session → web`, `Apply Plugins (piggy apply)`, `Refresh Fleet & Sessions`, `Stop Active Turn`, `/api/chat/stop`},
 		},
 	}
 
@@ -154,16 +154,24 @@ func TestSeedOpsP4Plugins(t *testing.T) {
 		}
 	}
 
-	// Verify idempotency: existing user edits inside a seeded plugin directory are preserved.
+	// Verify writeFileIfChanged behavior: stale builtin source is refreshed while extra files are preserved.
 	markerPath := filepath.Join(root, "admin", "custom.txt")
 	if err := os.WriteFile(markerPath, []byte("keep-me"), 0o644); err != nil {
 		t.Fatalf("write marker: %v", err)
+	}
+	staleWeb := filepath.Join(root, "backup", "web.ts")
+	if err := os.WriteFile(staleWeb, []byte("// stale"), 0o644); err != nil {
+		t.Fatalf("write stale web.ts: %v", err)
 	}
 	if err := SeedOpsP4Plugins(root); err != nil {
 		t.Fatalf("second SeedOpsP4Plugins: %v", err)
 	}
 	gotMarker, err := os.ReadFile(markerPath)
 	if err != nil || string(gotMarker) != "keep-me" {
-		t.Fatalf("expected existing plugin dir preserved, got %q err=%v", string(gotMarker), err)
+		t.Fatalf("expected extra file in plugin dir preserved, got %q err=%v", string(gotMarker), err)
+	}
+	refreshedWeb, err := os.ReadFile(staleWeb)
+	if err != nil || !strings.Contains(string(refreshedWeb), "/api/backup/export") {
+		t.Fatalf("expected stale backup/web.ts refreshed via writeFileIfChanged, got len=%d err=%v", len(refreshedWeb), err)
 	}
 }

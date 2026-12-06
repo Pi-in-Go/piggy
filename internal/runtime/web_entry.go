@@ -86,6 +86,7 @@ export default defineFacet(({ registerView }) => {
 const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) */
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --pg-bg: #101c1a;
   --pg-surface: #172824;
   --pg-surface-2: #1d342b;
@@ -99,6 +100,8 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --pg-radius: 10px;
   --pg-font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   --pg-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: var(--pg-font-sans);
+  --mono: var(--pg-font-mono);
   /* Standard aliases used by @piggy/* apps/p4 plugins */
   --bg: #101c1a;
   --bg-elev: #172824;
@@ -107,6 +110,7 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --border: #30463e;
   --text: #e8f4f0;
   --text-muted: #a0b5ac;
+  --text-dim: #7f958c;
   --accent: #25c99b;
   --on-accent: #101c1a;
   --accent-soft: rgba(37, 201, 155, 0.16);
@@ -117,9 +121,11 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --diff-add-fg: #7fe0bf;
   --diff-del-bg: #3a2220;
   --diff-del-fg: #f4a19a;
+  --diff-hunk-fg: #8fbaff;
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --pg-bg: #ffffff;
   --pg-surface: #eef4f1;
   --pg-surface-2: #e2ede8;
@@ -137,6 +143,9 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --border: #dce5e0;
   --text: #18302c;
   --text-muted: #52645e;
+  --text-dim: #6f827b;
+  --sans: var(--pg-font-sans);
+  --mono: var(--pg-font-mono);
   --accent: #008567;
   --on-accent: #ffffff;
   --accent-soft: rgba(0, 133, 103, 0.12);
@@ -147,6 +156,7 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --diff-add-fg: #0b6b50;
   --diff-del-bg: #fde7e6;
   --diff-del-fg: #a8302a;
+  --diff-hunk-fg: #1f55b3;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -411,6 +421,31 @@ html, body {
   background: transparent;
   border: 0;
   padding: 0;
+}
+.pg-prose h1, .pg-prose h2, .pg-prose h3 {
+  margin: 12px 0 6px;
+  line-height: 1.3;
+  color: var(--text);
+}
+.pg-prose h1 { font-size: 1.3em; }
+.pg-prose h2 { font-size: 1.15em; }
+.pg-prose h3 { font-size: 1.05em; }
+.pg-prose ul, .pg-prose ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+.pg-prose li { margin: 2px 0; }
+.pg-prose blockquote {
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+  background: var(--bg-elev);
+  border-radius: 0 6px 6px 0;
+}
+.pg-prose a {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .piggy-home-tile {
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
@@ -1301,7 +1336,9 @@ function createPiggyShell(): PiggyShell & {
   }
 
   let activeInspectorId = "";
+  let mountedInspectorId = "";
   let activeAdminTab = "plugins";
+  let mountedAdminViewId = "";
 
   window.addEventListener("piggy:open-inspector", (ev: Event) => {
     const detail = (ev as CustomEvent).detail || {};
@@ -1360,6 +1397,14 @@ function createPiggyShell(): PiggyShell & {
     const bodyEl = document.createElement("div");
     bodyEl.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
     const chosen = insViews.find((v) => v.id === activeInspectorId) || insViews[0];
+    if (mountedInspectorId) {
+      const prevCleanup = renderCleanups.get("inspector:" + mountedInspectorId);
+      if (prevCleanup) {
+        renderCleanups.delete("inspector:" + mountedInspectorId);
+        try { prevCleanup(); } catch (_) {}
+      }
+      mountedInspectorId = "";
+    }
     const oldCleanup = renderCleanups.get("inspector:" + chosen.id);
     if (oldCleanup) {
       renderCleanups.delete("inspector:" + chosen.id);
@@ -1372,6 +1417,7 @@ function createPiggyShell(): PiggyShell & {
     hostEl.dataset.plugin = chosen.pluginName;
     bodyEl.appendChild(hostEl);
     try {
+      mountedInspectorId = chosen.id;
       const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
       if (typeof cleanup === "function") renderCleanups.set("inspector:" + chosen.id, cleanup);
     } catch (err) {
@@ -1397,8 +1443,14 @@ function createPiggyShell(): PiggyShell & {
       { id: "plugins", label: "Plugins & Reload", viewId: "piggy.coding.inspector", codingTab: "plugins" },
       { id: "providers", label: "Providers & Models", viewId: "piggy.providers.inspector" },
       { id: "secrets", label: "Secrets", viewId: "piggy.secrets.inspector" },
+      { id: "backup", label: "Backup", viewId: "piggy.backup.inspector" },
+      { id: "signin", label: "Sign-In", viewId: "piggy.signin.inspector" },
+      { id: "control", label: "Control", viewId: "piggy.control.inspector" },
       { id: "admin", label: "Runtime Admin", viewId: "piggy.admin.inspector" },
       { id: "environments", label: "Environments", viewId: "piggy.environments.inspector" },
+      { id: "tools", label: "Tools", viewId: "piggy.tools.inspector" },
+      { id: "things", label: "Things", viewId: "piggy.things.inspector" },
+      { id: "notes", label: "Notes", viewId: "piggy.notes.scratchpad" },
     ];
 
     const tabRow = document.createElement("div");
@@ -1434,6 +1486,14 @@ function createPiggyShell(): PiggyShell & {
     const insViews = getViews("inspector");
     const chosen = insViews.find((v) => v.id === activeTabDef.viewId) || insViews[0];
     if (chosen) {
+      if (mountedAdminViewId) {
+        const prevAdminCleanup = renderCleanups.get("admin::" + mountedAdminViewId);
+        if (prevAdminCleanup) {
+          renderCleanups.delete("admin::" + mountedAdminViewId);
+          try { prevAdminCleanup(); } catch (_) {}
+        }
+        mountedAdminViewId = "";
+      }
       const key = "admin::" + chosen.id;
       const oldCleanup = renderCleanups.get(key);
       if (oldCleanup) {
@@ -1447,6 +1507,7 @@ function createPiggyShell(): PiggyShell & {
       hostEl.dataset.plugin = chosen.pluginName;
       panelCard.appendChild(hostEl);
       try {
+        mountedAdminViewId = chosen.id;
         const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
         if (typeof cleanup === "function") renderCleanups.set(key, cleanup);
       } catch (err) {

@@ -54,16 +54,13 @@ func WorkspaceP4PluginNames() []string {
 }
 
 // SeedWorkspaceP4Plugins writes the 4 workspace & desktop apps/p4 Chord plugins under root/<id>/.
-// Existing plugin directories are preserved so live user edits are never overwritten.
+// Built-in plugin source files are updated in place via writeFileIfChanged while preserving any extra files.
 func SeedWorkspaceP4Plugins(root string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("create workspace plugins root %s: %w", root, err)
 	}
 	for _, spec := range workspaceP4Plugins {
 		pluginDir := filepath.Join(root, spec.ID)
-		if info, err := os.Stat(pluginDir); err == nil && info.IsDir() {
-			continue
-		}
 		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 			return fmt.Errorf("create plugin dir %s: %w", spec.ID, err)
 		}
@@ -72,16 +69,16 @@ func SeedWorkspaceP4Plugins(root string) error {
 			spec.PackageName,
 			spec.Description,
 		)
-		if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+		if err := writeFileIfChanged(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
 			return fmt.Errorf("write %s/package.json: %w", spec.ID, err)
 		}
 		if spec.ServerTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/server.ts: %w", spec.ID, err)
 			}
 		}
 		if spec.WebTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/web.ts: %w", spec.ID, err)
 			}
 		}
@@ -183,6 +180,7 @@ export default defineFacet(() => {
 
 			const selectedBackendId = (): string => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				if (st && st.activeHarness) return String(st.activeHarness);
 				if (st && st.backend) return String(st.backend);
 				if (st && st.harness) return String(st.harness);
 				return "pig";
@@ -419,7 +417,13 @@ export default defineFacet(() => {
 
 				btn.append(top, desc);
 				btn.onclick = () => {
-					if (sh && typeof sh.setRoute === "function") {
+					if (item.route === "notes") {
+						window.dispatchEvent(
+							new CustomEvent("piggy:open-inspector", {
+								detail: { viewId: "piggy.notes.scratchpad" },
+							}),
+						);
+					} else if (sh && typeof sh.setRoute === "function") {
 						sh.setRoute(item.route);
 					}
 					window.dispatchEvent(
@@ -552,7 +556,7 @@ export default defineFacet(() => {
 			addBtn.type = "button";
 			addBtn.textContent = "Add Note";
 			addBtn.style.cssText =
-				"background:var(--accent);color:var(--bg);border:0;border-radius:7px;" +
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;" +
 				"padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;";
 			addRow.append(hint, addBtn);
 			composer.append(input, addRow);
@@ -639,7 +643,7 @@ export default defineFacet(() => {
 						saveBtn.type = "button";
 						saveBtn.textContent = "Save";
 						saveBtn.style.cssText =
-							"background:var(--ok);color:var(--bg);border:0;border-radius:6px;" +
+							"background:var(--ok);color:var(--on-accent);border:0;border-radius:6px;" +
 							"padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;";
 						saveBtn.onclick = () => {
 							const next = area.value.trim();
@@ -817,7 +821,7 @@ export default defineFacet(() => {
 
 	const syncTitle = () => {
 		const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
-		const route = st && st.route ? String(st.route) : "";
+		const route = st && (st.activeRoute || st.route) ? String(st.activeRoute || st.route) : "";
 		const nextTitle = route ? "Piggy · " + route.charAt(0).toUpperCase() + route.slice(1) : "Piggy";
 		if (document.title !== nextTitle) {
 			document.title = nextTitle;

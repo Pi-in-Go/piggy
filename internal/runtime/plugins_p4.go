@@ -504,7 +504,7 @@ function loadGrid(): GridState {
 		if (!raw) return defaults;
 		const parsed = JSON.parse(raw);
 		const inspectorOpen = typeof parsed.inspectorOpen === "boolean"
-			? (typeof window !== "undefined" && window.innerWidth < 1180 ? false : parsed.inspectorOpen)
+			? parsed.inspectorOpen
 			: defaults.inspectorOpen;
 		return {
 			sidebarOpen: typeof parsed.sidebarOpen === "boolean" ? parsed.sidebarOpen : defaults.sidebarOpen,
@@ -1256,7 +1256,7 @@ export default defineFacet(() => {
 						badge.textContent = "Durable";
 						badge.style.cssText =
 							"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
-							"border:1px solid #25c99b;color:#25c99b;background:rgba(37, 201, 155, 0.12);";
+							"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
 
 						row.append(leftCol, badge);
 						row.onclick = () => {
@@ -1859,12 +1859,109 @@ function escapeHTML(raw: string): string {
 }
 
 function renderBasicMarkdown(text: string): string {
-	const escaped = escapeHTML(text);
-	return escaped
-		.replace(/` + "```" + `([a-zA-Z0-9_-]*)\n([\s\S]*?)` + "```" + `/g, "<pre><code>$2</code></pre>")
-		.replace(/` + "`([^`]+)`" + `/g, "<code>$1</code>")
-		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-		.replace(/\n/g, "<br>");
+	const normalized = text.replace(/\r\n/g, "\n");
+	const codeBlocks: string[] = [];
+	const inlineCodes: string[] = [];
+
+	const withCodeBlocks = escapeHTML(normalized).replace(
+		/` + "```" + `([a-zA-Z0-9_-]*)[ \t]*\n?([\s\S]*?)` + "```" + `/g,
+		(_m, lang, code) => {
+			const idx = codeBlocks.length;
+			const trimmedCode = String(code).replace(/\n$/, "");
+			const cls = lang ? ' class="language-' + lang + '"' : "";
+			codeBlocks.push('<pre class="pg-code"><code' + cls + ">" + trimmedCode + "</code></pre>");
+			return "\n@@CB" + idx + "@@\n";
+		},
+	);
+
+	const withInlineCodes = withCodeBlocks.replace(/` + "`([^`\\n]+)`" + `/g, (_m, code) => {
+		const idx = inlineCodes.length;
+		inlineCodes.push("<code>" + code + "</code>");
+		return "@@IC" + idx + "@@";
+	});
+
+	const formatInline = (s: string): string =>
+		s
+			.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+			.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+
+	const lines = withInlineCodes.split("\n");
+	const out: string[] = [];
+	let i = 0;
+	while (i < lines.length) {
+		const line = lines[i];
+		const cbMatch = line.match(/^@@CB(\d+)@@$/);
+		if (cbMatch) {
+			out.push(line);
+			i++;
+			continue;
+		}
+		const h3 = line.match(/^###\s+(.+)$/);
+		if (h3) {
+			out.push("<h3>" + formatInline(h3[1]) + "</h3>");
+			i++;
+			continue;
+		}
+		const h2 = line.match(/^##\s+(.+)$/);
+		if (h2) {
+			out.push("<h2>" + formatInline(h2[1]) + "</h2>");
+			i++;
+			continue;
+		}
+		const h1 = line.match(/^#\s+(.+)$/);
+		if (h1) {
+			out.push("<h1>" + formatInline(h1[1]) + "</h1>");
+			i++;
+			continue;
+		}
+		if (/^&gt;\s?/.test(line)) {
+			const qLines: string[] = [];
+			while (i < lines.length && /^&gt;\s?/.test(lines[i])) {
+				qLines.push(formatInline(lines[i].replace(/^&gt;\s?/, "")));
+				i++;
+			}
+			out.push("<blockquote>" + qLines.join("<br>") + "</blockquote>");
+			continue;
+		}
+		if (/^[-*]\s+/.test(line)) {
+			const items: string[] = [];
+			while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
+				items.push("<li>" + formatInline(lines[i].replace(/^[-*]\s+/, "")) + "</li>");
+				i++;
+			}
+			out.push("<ul>" + items.join("") + "</ul>");
+			continue;
+		}
+		if (/^\d+\.\s+/.test(line)) {
+			const items: string[] = [];
+			while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+				items.push("<li>" + formatInline(lines[i].replace(/^\d+\.\s+/, "")) + "</li>");
+				i++;
+			}
+			out.push("<ol>" + items.join("") + "</ol>");
+			continue;
+		}
+		const paraLines: string[] = [];
+		while (
+			i < lines.length &&
+			!/^@@CB(\d+)@@$/.test(lines[i]) &&
+			!/^#{1,3}\s+/.test(lines[i]) &&
+			!/^&gt;\s?/.test(lines[i]) &&
+			!/^[-*]\s+/.test(lines[i]) &&
+			!/^\d+\.\s+/.test(lines[i])
+		) {
+			paraLines.push(formatInline(lines[i]));
+			i++;
+		}
+		const joined = paraLines.join("<br>").replace(/^(<br>)+|(<br>)+$/g, "");
+		if (joined) out.push(joined);
+	}
+
+	return out
+		.join("\n")
+		.replace(/@@IC(\d+)@@/g, (_m, idx) => inlineCodes[Number(idx)] || "")
+		.replace(/@@CB(\d+)@@/g, (_m, idx) => codeBlocks[Number(idx)] || "");
 }
 
 async function forkFromEntry(conversationId: string, entryId: string): Promise<void> {
@@ -1905,7 +2002,10 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 	const cwd = (st && st.cwd) ? String(st.cwd) : "";
 	const sessionPath = (st && st.activeSessionPath) ? String(st.activeSessionPath) : "";
 	const model = (st && st.activeModel) ? String(st.activeModel) : "";
-
+	const thinking = (() => {
+		if (st && typeof st.activeThinking === "string" && st.activeThinking) return st.activeThinking;
+		try { return localStorage.getItem("piggy.thinking") || ""; } catch { return ""; }
+	})();
 	if (sh && typeof sh.setRoute === "function" && st && st.activeRoute !== "coding") {
 		sh.setRoute("coding");
 	}
@@ -1943,7 +2043,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		const resp = await fetch("/api/chat/stream", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model, durableConversationId }),
+			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model, thinking, durableConversationId }),
 		});
 		const runHeader = resp.headers.get("X-Piggy-Run-ID");
 		if (runHeader) {
@@ -1953,7 +2053,25 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 			}
 		}
 		if (!resp.ok || !resp.body) {
-			assistantTurn.error = "Stream request failed (" + resp.status + ")";
+			let errMsg = "Stream request failed (" + resp.status + ")";
+			try {
+				const rawErr = await resp.text();
+				if (rawErr) {
+					try {
+						const parsed = JSON.parse(rawErr);
+						if (parsed && typeof parsed.error === "string" && parsed.error.trim()) {
+							errMsg = parsed.error.trim();
+						} else if (parsed && typeof parsed.message === "string" && parsed.message.trim()) {
+							errMsg = parsed.message.trim();
+						} else {
+							errMsg = rawErr.slice(0, 300);
+						}
+					} catch {
+						errMsg = rawErr.slice(0, 300);
+					}
+				}
+			} catch {}
+			assistantTurn.error = errMsg;
 			return;
 		}
 
@@ -2016,7 +2134,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 			sh.setState({ streaming: false, activeRunId: null });
 		}
 		notifyTranscript();
-		if (durableConversationId && sh && typeof sh.selectDurableConversation === "function") {
+		if (!assistantTurn.error && durableConversationId && sh && typeof sh.selectDurableConversation === "function") {
 			void sh.selectDurableConversation(durableConversationId);
 		}
 	}
@@ -2316,6 +2434,59 @@ export default defineFacet(() => {
 								"background:rgba(244,148,140,0.12);color:var(--err, #f4948c);font-size:12.5px;";
 							wrap.append(errBox);
 						}
+						const isLastTurn = turn === transcriptState.turns[transcriptState.turns.length - 1];
+						const isFinished = !transcriptState.streaming || !isLastTurn;
+						if (isFinished && turn.text) {
+							const footer = document.createElement("div");
+							footer.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:2px;";
+
+							const copyBtn = document.createElement("button");
+							copyBtn.type = "button";
+							copyBtn.textContent = "Copy";
+							copyBtn.title = "Copy markdown answer";
+							copyBtn.style.cssText =
+								"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+								"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+							copyBtn.onclick = () => {
+								const done = () => {
+									copyBtn.textContent = "Copied";
+									window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+								};
+								if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+									navigator.clipboard.writeText(turn.text).then(done).catch(() => {});
+								} else {
+									try {
+										const tmp = document.createElement("textarea");
+										tmp.value = turn.text;
+										document.body.appendChild(tmp);
+										tmp.select();
+										document.execCommand("copy");
+										tmp.remove();
+										done();
+									} catch {}
+								}
+							};
+
+							const quoteBtn = document.createElement("button");
+							quoteBtn.type = "button";
+							quoteBtn.textContent = "Quote";
+							quoteBtn.title = "Quote this answer in composer";
+							quoteBtn.style.cssText =
+								"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+								"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+							quoteBtn.onclick = () => {
+								const ta = document.querySelector<HTMLTextAreaElement>("textarea");
+								if (!ta) return;
+								const quoted = turn.text.trim().split("\n").map((l) => "> " + l).join("\n") + "\n\n";
+								ta.value = ta.value ? (ta.value.replace(/\s+$/, "") + "\n\n" + quoted) : quoted;
+								ta.dispatchEvent(new Event("input", { bubbles: true }));
+								ta.focus();
+								ta.selectionStart = ta.selectionEnd = ta.value.length;
+							};
+
+							footer.append(copyBtn, quoteBtn);
+							wrap.append(footer);
+						}
 					}
 
 					col.append(wrap);
@@ -2435,7 +2606,7 @@ export default defineFacet(() => {
 			stopBtn.type = "button";
 			stopBtn.textContent = "Stop";
 			stopBtn.style.cssText =
-				"display:none;background:var(--err, #f4948c);color:#101c1a;border:0;border-radius:9px;" +
+				"display:none;background:var(--err, #f4948c);color:#ffffff;border:0;border-radius:9px;" +
 				"padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
 
 			// Subtle footer row: Model + Backend pickers (upstream rule: composer is the one place for model/backend)
@@ -2471,6 +2642,45 @@ export default defineFacet(() => {
 			harnessSelect.style.cssText =
 				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
 				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:200px;outline:none;";
+			const thinkingWrap = document.createElement("div");
+			thinkingWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;";
+
+			const thinkingLabel = document.createElement("span");
+			thinkingLabel.textContent = "Thinking:";
+			thinkingLabel.style.cssText = "font-size:11.5px;color:var(--text-muted);font-weight:600;flex-shrink:0;";
+
+			const thinkingSelect = document.createElement("select");
+			thinkingSelect.title = "Select thinking level";
+			thinkingSelect.style.cssText =
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:130px;outline:none;";
+			for (const lvl of [
+				{ value: "", label: "Default" },
+				{ value: "off", label: "off" },
+				{ value: "minimal", label: "minimal" },
+				{ value: "low", label: "low" },
+				{ value: "medium", label: "medium" },
+				{ value: "high", label: "high" },
+				{ value: "xhigh", label: "xhigh" },
+			]) {
+				const opt = document.createElement("option");
+				opt.value = lvl.value;
+				opt.textContent = lvl.label;
+				thinkingSelect.append(opt);
+			}
+			try {
+				const savedThinking = localStorage.getItem("piggy.thinking") || "";
+				if (Array.from(thinkingSelect.options).some((o) => o.value === savedThinking)) {
+					thinkingSelect.value = savedThinking;
+				}
+			} catch {}
+			thinkingSelect.onchange = () => {
+				const val = thinkingSelect.value;
+				try { localStorage.setItem("piggy.thinking", val); } catch {}
+				if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeThinking: val } as any);
+				}
+			};
 
 			const syncModels = (st: any) => {
 				const list = Array.isArray(st?.models) ? st.models : [];
@@ -2544,14 +2754,15 @@ export default defineFacet(() => {
 
 			modelWrap.append(modelLabel, modelSelect);
 			harnessWrap.append(harnessLabel, harnessSelect);
-			pickers.append(modelWrap, harnessWrap);
+			thinkingWrap.append(thinkingLabel, thinkingSelect);
+			pickers.append(modelWrap, harnessWrap, thinkingWrap);
 			toolbar.append(pickers);
 
 			const submit = () => {
 				const val = textarea.value;
 				if (!val.trim() || transcriptState.streaming) return;
 				textarea.value = "";
-				textarea.style.height = "auto";
+				textarea.style.height = "28px";
 				void sendPromptSSE(val);
 			};
 
@@ -2560,9 +2771,13 @@ export default defineFacet(() => {
 				void stopActiveRun();
 			};
 			textarea.onkeydown = (e: KeyboardEvent) => {
+				if (e.isComposing) return;
 				if (e.key === "Enter" && !e.shiftKey) {
 					e.preventDefault();
 					submit();
+				} else if (e.key === "Escape" && textarea.value === "" && transcriptState.streaming) {
+					e.preventDefault();
+					void stopActiveRun();
 				}
 			};
 

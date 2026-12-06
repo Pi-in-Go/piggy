@@ -53,19 +53,19 @@ func TestSeedPlatformP4Plugins(t *testing.T) {
 			id:         "providers",
 			pkg:        "@piggy/providers",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.providers.catalog`, `defaultProvider`, `count`, `status`, `"pig"`, `"ready"`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 50`, `title: "Providers"`, `/api/fleet`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 50`, `title: "Providers"`, `/api/providers`, `/api/models`, `/api/fleet`, `PUT`, `coding`, `planning`, `review`, `fast`, `xhigh`},
 		},
 		{
 			id:         "secrets",
 			pkg:        "@piggy/secrets",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.secrets.vault`, `backend`, `locked`, `redacted`, `"local-env"`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 60`, `title: "Secrets"`, `redacted`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 60`, `title: "Secrets"`, `/api/secrets`, `AES-256-GCM vault`, `Save Secret`, `DELETE`, `redacted`},
 		},
 		{
 			id:         "sign-in",
 			pkg:        "@piggy/sign-in",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.signin.session`, `principal`, `authMode`, `signedIn`, `"owner"`, `"local-owner"`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 70`, `title: "Sign-In"`, `owner-link`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 70`, `title: "Sign-In"`, `/api/signin`, `/api/signin?reveal=1`, `Copy Owner Link`, `owner-link`},
 		},
 	}
 
@@ -161,16 +161,24 @@ func TestSeedPlatformP4Plugins(t *testing.T) {
 		}
 	}
 
-	// Verify idempotency: existing user edits inside a seeded plugin directory are preserved.
+	// Verify writeFileIfChanged behavior: stale builtin source is refreshed while extra files are preserved.
 	markerPath := filepath.Join(root, "environments", "custom.txt")
 	if err := os.WriteFile(markerPath, []byte("keep-me"), 0o644); err != nil {
 		t.Fatalf("write marker: %v", err)
+	}
+	staleWeb := filepath.Join(root, "secrets", "web.ts")
+	if err := os.WriteFile(staleWeb, []byte("// stale"), 0o644); err != nil {
+		t.Fatalf("write stale web.ts: %v", err)
 	}
 	if err := SeedPlatformP4Plugins(root); err != nil {
 		t.Fatalf("second SeedPlatformP4Plugins: %v", err)
 	}
 	gotMarker, err := os.ReadFile(markerPath)
 	if err != nil || string(gotMarker) != "keep-me" {
-		t.Fatalf("expected existing plugin dir preserved, got %q err=%v", string(gotMarker), err)
+		t.Fatalf("expected extra file in plugin dir preserved, got %q err=%v", string(gotMarker), err)
+	}
+	refreshedWeb, err := os.ReadFile(staleWeb)
+	if err != nil || !strings.Contains(string(refreshedWeb), "/api/secrets") {
+		t.Fatalf("expected stale secrets/web.ts refreshed via writeFileIfChanged, got len=%d err=%v", len(refreshedWeb), err)
 	}
 }

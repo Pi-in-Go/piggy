@@ -101,12 +101,33 @@ var knownHarnesses = map[string]harnessMeta{
 		accent:       "#f97316",
 		order:        10,
 	},
+	"oh-my-pig": {
+		name:         "Oh My PiG",
+		description:  "Go port of oh-my-pi (omp) coding harness with powerline TUI",
+		capabilities: []string{"omp", "powerline", "skills", "subagents"},
+		accent:       "#25c99b",
+		order:        11,
+	},
+	"oh-my-hermes-pig": {
+		name:         "Oh My Hermes PiG",
+		description:  "Hermes + oh-my-pi fused coding harness",
+		capabilities: []string{"hermes", "omp", "automations"},
+		accent:       "#8b5cf6",
+		order:        12,
+	},
+	"pig-freehand": {
+		name:         "Freehand",
+		description:  "Freehand editable-transcript agent harness",
+		capabilities: []string{"freehand", "transcript", "minimal"},
+		accent:       "#f59e0b",
+		order:        13,
+	},
 	"pig": {
 		name:         "PiG Core",
 		description:  "Core Pi-in-Go runtime with extensions, MCP & RPC modes",
 		capabilities: []string{"core-runtime", "extensions", "mcp", "rpc"},
 		accent:       "#e11d48",
-		order:        11,
+		order:        14,
 	},
 }
 
@@ -207,8 +228,10 @@ func isHarnessBinaryName(rawName, id string) bool {
 			return false
 		}
 	}
-	// Exclude piggy itself and daemons like pigstyd-green.
-	if id != "pig" && !strings.HasPrefix(id, "pig-") {
+	// Include pig, pig-*, and oh-my-*-pig harnesses; exclude piggy itself and daemons like pigstyd-green.
+	isPig := id == "pig" || strings.HasPrefix(id, "pig-")
+	isOhMy := strings.HasPrefix(id, "oh-my-") && strings.HasSuffix(id, "-pig")
+	if !isPig && !isOhMy {
 		return false
 	}
 	if versionedBinaryRe.MatchString(id) {

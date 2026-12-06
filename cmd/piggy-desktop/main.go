@@ -110,6 +110,7 @@ func runDesktop(args []string) int {
 		page.OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
 		page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 			if e.URL == "about:blank" || originOf(e.URL) == allowedOrigin {
+				return
 			}
 			e.PreventDefault()
 			if e.UserInitiated {

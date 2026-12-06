@@ -284,3 +284,150 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 		t.Fatalf("expected at least 2 conversations in list, got %+v", listResp)
 	}
 }
+
+func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	workDir := t.TempDir()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "m2-http",
+		DataDir:      filepath.Join(t.TempDir(), "instance"),
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt.Close(context.Background())
+	})
+
+	srv, err := New(Config{
+		Host:    "127.0.0.1",
+		Port:    0,
+		CWD:     workDir,
+		Runtime: rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	h := srv.Handler()
+
+	// 1. /api/secrets POST -> GET (verify plaintext absent) -> DELETE
+	const secretVal = "sk-live-http-secret-value-7788"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/secrets", strings.NewReader(`{"key":"TEST_HTTP_KEY","value":"`+secretVal+`"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), secretVal) {
+		t.Fatalf("POST /api/secrets leaked plaintext: %s", rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/secrets", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), secretVal) {
+		t.Fatalf("GET /api/secrets leaked plaintext: %s", rec.Body.String())
+	}
+	var secretsResp struct {
+		Secrets []runtime.SecretMeta `json:"secrets"`
+		Backend string               `json:"backend"`
+		Count   int                  `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &secretsResp); err != nil {
+		t.Fatalf("decode GET /api/secrets: %v", err)
+	}
+	if secretsResp.Backend != "aes-256-gcm" || secretsResp.Count < 1 {
+		t.Fatalf("unexpected GET /api/secrets payload: %+v", secretsResp)
+	}
+	found := false
+	for _, item := range secretsResp.Secrets {
+		if item.Key == "TEST_HTTP_KEY" && item.Source == "vault" && strings.HasSuffix(item.MaskedValue, "7788") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected TEST_HTTP_KEY in GET /api/secrets, got %+v", secretsResp.Secrets)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/secrets?key=TEST_HTTP_KEY", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 2. /api/providers GET -> PUT -> GET
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/providers", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/providers = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/providers", strings.NewReader(`{"defaultModel":"claude-sonnet-4-5","defaultHarness":"pi","defaultThinking":"high","slots":[{"role":"coding","provider":"anthropic","model":"claude-sonnet-4-5","thinking":"high"}]}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/providers = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var provResp struct {
+		DefaultModel         string                 `json:"defaultModel"`
+		DefaultHarness       string                 `json:"defaultHarness"`
+		DefaultThinking      string                 `json:"defaultThinking"`
+		Slots                []runtime.ProviderSlot `json:"slots"`
+		AvailableModelsCount int                    `json:"availableModelsCount"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &provResp); err != nil {
+		t.Fatalf("decode PUT /api/providers: %v", err)
+	}
+	if provResp.DefaultModel != "claude-sonnet-4-5" || provResp.DefaultHarness != "pi" || provResp.DefaultThinking != "high" || len(provResp.Slots) != 4 {
+		t.Fatalf("unexpected PUT /api/providers response: %+v", provResp)
+	}
+
+	// 3. /api/backup/export -> /api/backup/import
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/backup/export", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/backup/export = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if disp := rec.Header().Get("Content-Disposition"); !strings.Contains(disp, `filename="piggy-backup.json"`) {
+		t.Fatalf("expected piggy-backup.json Content-Disposition, got %q", disp)
+	}
+	exportedBody := rec.Body.String()
+	if strings.Contains(exportedBody, secretVal) {
+		t.Fatalf("GET /api/backup/export leaked plaintext secret")
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(exportedBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/backup/import = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var importResp runtime.BackupImportResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &importResp); err != nil {
+		t.Fatalf("decode POST /api/backup/import: %v", err)
+	}
+	if !importResp.OK || len(importResp.ImportedKeys) == 0 {
+		t.Fatalf("unexpected import response: %+v", importResp)
+	}
+
+	// 4. /api/signin
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/signin", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/signin = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var signInResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &signInResp); err != nil {
+		t.Fatalf("decode GET /api/signin: %v", err)
+	}
+	if signInResp["principal"] != "owner" || signInResp["authMode"] != "local-owner" || signInResp["signedIn"] != true {
+		t.Fatalf("unexpected /api/signin payload: %+v", signInResp)
+	}
+	if _, leaked := signInResp["ownerLink"]; leaked {
+		t.Fatalf("expected ownerLink redacted without ?reveal=1, got %+v", signInResp)
+	}
+}

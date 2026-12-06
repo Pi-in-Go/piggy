@@ -166,6 +166,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
 	s.mux.HandleFunc("/api/durable/conversations/", s.handleDurableConversationSubroute)
 	s.mux.HandleFunc("/api/workers", s.handleWorkers)
+	s.mux.HandleFunc("/api/secrets", s.handleSecrets)
+	s.mux.HandleFunc("/api/providers", s.handleProviders)
+	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
+	s.mux.HandleFunc("/api/backup/import", s.handleBackupImport)
+	s.mux.HandleFunc("/api/signin", s.handleSignIn)
 }
 
 func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
@@ -838,6 +843,221 @@ func (s *Server) handleDurableConversationFork(w http.ResponseWriter, r *http.Re
 		"parentId":     conv.ParentID,
 		"forkEntryId":  conv.ForkEntryID,
 	})
+}
+
+func (s *Server) handleSecrets(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		secrets, err := s.cfg.Runtime.ListSecrets()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"secrets": secrets,
+			"backend": "aes-256-gcm",
+			"count":   len(secrets),
+		})
+	case http.MethodPost:
+		var req struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		meta, err := s.cfg.Runtime.SetSecret(req.Key, req.Value)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "required") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"key":         meta.Key,
+			"maskedValue": meta.MaskedValue,
+		})
+	case http.MethodDelete:
+		key := strings.TrimSpace(r.URL.Query().Get("key"))
+		if key == "" {
+			writeJSONError(w, http.StatusBadRequest, "key query parameter is required")
+			return
+		}
+		if err := s.cfg.Runtime.DeleteSecret(key); err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "invalid") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":  true,
+			"key": key,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		cfg := s.cfg.Runtime.GetProvidersConfig()
+		models := fleet.DiscoverModels(s.cfg.BinDirs...)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"defaultModel":         cfg.DefaultModel,
+			"defaultHarness":       cfg.DefaultHarness,
+			"defaultThinking":      cfg.DefaultThinking,
+			"slots":                cfg.Slots,
+			"availableModelsCount": len(models),
+		})
+	case http.MethodPut:
+		var req struct {
+			DefaultModel    *string                `json:"defaultModel"`
+			DefaultHarness  *string                `json:"defaultHarness"`
+			DefaultThinking *string                `json:"defaultThinking"`
+			Slots           []runtime.ProviderSlot `json:"slots"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		current := s.cfg.Runtime.GetProvidersConfig()
+		if req.DefaultModel != nil {
+			current.DefaultModel = *req.DefaultModel
+		}
+		if req.DefaultHarness != nil {
+			current.DefaultHarness = *req.DefaultHarness
+		}
+		if req.DefaultThinking != nil {
+			current.DefaultThinking = *req.DefaultThinking
+		}
+		if req.Slots != nil {
+			current.Slots = req.Slots
+		}
+		updated, err := s.cfg.Runtime.UpdateProvidersConfig(current)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "required") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		models := fleet.DiscoverModels(s.cfg.BinDirs...)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"defaultModel":         updated.DefaultModel,
+			"defaultHarness":       updated.DefaultHarness,
+			"defaultThinking":      updated.DefaultThinking,
+			"slots":                updated.Slots,
+			"availableModelsCount": len(models),
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	bundle, err := s.cfg.Runtime.ExportBackup(ctx)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", `attachment; filename="piggy-backup.json"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(bundle)
+}
+
+func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	const maxBackupBytes = 64 << 20
+	bodyReader := http.MaxBytesReader(w, r.Body, maxBackupBytes)
+	defer bodyReader.Close()
+	var raw json.RawMessage
+	if err := json.NewDecoder(bodyReader).Decode(&raw); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid json backup payload")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := s.cfg.Runtime.ImportBackup(ctx, raw)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "unsupported") || strings.Contains(err.Error(), "empty") || strings.Contains(err.Error(), "missing") {
+			status = http.StatusBadRequest
+		}
+		writeJSONError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	chordActive := false
+	ownerLink := ""
+	if s.cfg.Runtime != nil {
+		st := s.cfg.Runtime.Status()
+		chordActive = st.ChordActive
+		ownerLink = strings.TrimSpace(st.OwnerLink)
+	}
+	resp := map[string]any{
+		"principal":    "owner",
+		"authMode":     "local-owner",
+		"signedIn":     true,
+		"hasOwnerLink": ownerLink != "",
+		"chordActive":  chordActive,
+	}
+	if r.URL.Query().Get("reveal") == "1" && ownerLink != "" && isLoopbackRemoteAddr(r.RemoteAddr) {
+		resp["ownerLink"] = ownerLink
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func isLoopbackRemoteAddr(remoteAddr string) bool {
+	host := strings.TrimSpace(remoteAddr)
+	if host == "" {
+		return false
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return isLoopbackHost(host)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

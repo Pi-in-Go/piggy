@@ -54,7 +54,8 @@ func PlatformP4PluginNames() []string {
 }
 
 // SeedPlatformP4Plugins writes the 4 platform apps/p4 Chord plugins under root/<id>/.
-// Existing plugin directories are preserved so live user edits are never overwritten.
+// Built-in plugin source files are updated in place via writeFileIfChanged while
+// preserving any extra files in the directory. User plugins live in <dataDir>/plugins/.
 func SeedPlatformP4Plugins(root string) error {
 	return seedPlatformPluginSpecs(root, platformP4Plugins)
 }
@@ -65,23 +66,20 @@ func seedPlatformPluginSpecs(root string, specs []CoreP4PluginSpec) error {
 	}
 	for _, spec := range specs {
 		pluginDir := filepath.Join(root, spec.ID)
-		if info, err := os.Stat(pluginDir); err == nil && info.IsDir() {
-			continue
-		}
 		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 			return fmt.Errorf("create plugin dir %s: %w", spec.ID, err)
 		}
 		pkgJSON := fmt.Sprintf("{\n  \"name\": %q,\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"description\": %q\n}\n", spec.PackageName, spec.Description)
-		if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+		if err := writeFileIfChanged(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
 			return fmt.Errorf("write %s/package.json: %w", spec.ID, err)
 		}
 		if spec.ServerTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/server.ts: %w", spec.ID, err)
 			}
 		}
 		if spec.WebTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/web.ts: %w", spec.ID, err)
 			}
 		}
@@ -311,21 +309,16 @@ export default defineFacet((host) => {
 
 const p4ProvidersWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
 
-interface ProviderSlot {
-	id: string;
-	name: string;
-	route: string;
-	auth: string;
+interface RoleSlot {
+	role: string;
+	provider: string;
+	model: string;
+	thinking: string;
 }
 
-const PROVIDER_SLOTS: ProviderSlot[] = [
-	{ id: "pig", name: "PiG Local Harness", route: "default", auth: "local-process" },
-	{ id: "anthropic", name: "Anthropic", route: "claude-*", auth: "OAuth / API key" },
-	{ id: "openai", name: "OpenAI", route: "gpt-* / o*", auth: "OAuth / API key" },
-	{ id: "google", name: "Google Gemini", route: "gemini-*", auth: "API key" },
-	{ id: "github-copilot", name: "GitHub Copilot", route: "copilot/*", auth: "OAuth / Token" },
-	{ id: "openrouter", name: "OpenRouter", route: "openrouter/*", auth: "OAuth / API key" },
-];
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const ROLE_NAMES = ["coding", "planning", "review", "fast"];
+const PROVIDER_OPTIONS = ["pig", "anthropic", "openai", "google", "github-copilot", "openrouter"];
 
 export default defineFacet(() => {
 	return registerView({
@@ -337,53 +330,180 @@ export default defineFacet(() => {
 			const sh = getShell();
 			el.innerHTML = "";
 
+			const apiJSON = async (path: string, opts?: RequestInit) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, opts);
+				const res = await fetch(path, {
+					...opts,
+					headers: {
+						Accept: "application/json",
+						...(opts?.body ? { "Content-Type": "application/json" } : {}),
+						...(opts?.headers || {}),
+					},
+				});
+				const text = await res.text();
+				let data: any = null;
+				try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+				if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+				return data;
+			};
+
 			const wrap = document.createElement("div");
 			wrap.style.cssText =
-				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12.5px;color:var(--text);";
+				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
 			const header = document.createElement("div");
 			header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
 
 			const title = document.createElement("div");
-			title.textContent = "Model Providers & Routing";
+			title.textContent = "Providers & Routing";
 			title.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
 
-			const badge = document.createElement("span");
-			badge.textContent = "default: pig";
-			badge.style.cssText =
+			const modelsBadge = document.createElement("span");
+			modelsBadge.textContent = "loading...";
+			modelsBadge.style.cssText =
 				"font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);color:var(--accent);";
+				"background:var(--bg-elev);border:1px solid var(--border);color:var(--accent);white-space:nowrap;";
 
-			header.append(title, badge);
+			header.append(title, modelsBadge);
 
-			const slotsList = document.createElement("div");
-			slotsList.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+			const inputStyle =
+				"width:100%;box-sizing:border-box;padding:6px 8px;border-radius:7px;font-size:11.5px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);outline:none;";
 
-			for (const p of PROVIDER_SLOTS) {
-				const card = document.createElement("div");
-				card.style.cssText =
-					"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
-					"display:flex;align-items:center;justify-content:space-between;gap:8px;";
+			const makeField = (labelText: string, control: HTMLElement) => {
+				const box = document.createElement("label");
+				box.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+				const lbl = document.createElement("span");
+				lbl.textContent = labelText;
+				lbl.style.cssText = "font-size:11px;font-weight:600;color:var(--text-muted);";
+				box.append(lbl, control);
+				return box;
+			};
 
-				const left = document.createElement("div");
-				const nameEl = document.createElement("div");
-				nameEl.textContent = p.name;
-				nameEl.style.cssText = "font-weight:600;color:var(--text);";
-				const metaEl = document.createElement("div");
-				metaEl.textContent = "route: " + p.route + " · " + p.auth;
-				metaEl.style.cssText = "font-size:11px;color:var(--text-muted);";
-				left.append(nameEl, metaEl);
+			const defaultsCard = document.createElement("div");
+			defaultsCard.style.cssText =
+				"display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:9px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
 
-				const idPill = document.createElement("span");
-				idPill.textContent = p.id;
-				idPill.style.cssText =
-					"font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;" +
-					"background:var(--bg);border:1px solid var(--border);" +
-					"color:" + (p.id === "pig" ? "var(--ok)" : "var(--text-muted)") + ";";
+			const defaultsHead = document.createElement("div");
+			defaultsHead.textContent = "Default Configuration";
+			defaultsHead.style.cssText = "font-weight:600;font-size:12px;color:var(--text);";
 
-				card.append(left, idPill);
-				slotsList.append(card);
+			const modelListId = "piggy-providers-models-list";
+			const modelDataList = document.createElement("datalist");
+			modelDataList.id = modelListId;
+
+			const defaultModelInput = document.createElement("input");
+			defaultModelInput.type = "text";
+			defaultModelInput.setAttribute("list", modelListId);
+			defaultModelInput.placeholder = "e.g. claude-sonnet-4-5 or gpt-5";
+			defaultModelInput.style.cssText = inputStyle;
+
+			const defaultThinkingSelect = document.createElement("select");
+			defaultThinkingSelect.style.cssText = inputStyle;
+			for (const lvl of THINKING_LEVELS) {
+				const opt = document.createElement("option");
+				opt.value = lvl;
+				opt.textContent = lvl;
+				defaultThinkingSelect.append(opt);
 			}
+
+			const defaultBackendSelect = document.createElement("select");
+			defaultBackendSelect.style.cssText = inputStyle;
+			const fallbackHarnessOpt = document.createElement("option");
+			fallbackHarnessOpt.value = "pig";
+			fallbackHarnessOpt.textContent = "pig (PiG Local Harness)";
+			defaultBackendSelect.append(fallbackHarnessOpt);
+
+			defaultsCard.append(
+				defaultsHead,
+				modelDataList,
+				makeField("Default Model", defaultModelInput),
+				makeField("Default Thinking Level", defaultThinkingSelect),
+				makeField("Default Backend", defaultBackendSelect),
+			);
+
+			const rolesCard = document.createElement("div");
+			rolesCard.style.cssText =
+				"display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:9px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
+
+			const rolesHead = document.createElement("div");
+			rolesHead.textContent = "Role Slots";
+			rolesHead.style.cssText = "font-weight:600;font-size:12px;color:var(--text);";
+
+			const rolesList = document.createElement("div");
+			rolesList.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+			rolesCard.append(rolesHead, rolesList);
+
+			type SlotControls = {
+				role: string;
+				providerEl: HTMLSelectElement;
+				modelEl: HTMLInputElement;
+				thinkingEl: HTMLSelectElement;
+			};
+			const slotControls: SlotControls[] = [];
+
+			for (const role of ROLE_NAMES) {
+				const rowCard = document.createElement("div");
+				rowCard.style.cssText =
+					"display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:8px;" +
+					"background:var(--bg-elev);border:1px solid var(--border);";
+
+				const roleLabel = document.createElement("div");
+				roleLabel.textContent = role;
+				roleLabel.style.cssText =
+					"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--accent);";
+
+				const grid = document.createElement("div");
+				grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
+
+				const providerEl = document.createElement("select");
+				providerEl.style.cssText = inputStyle;
+				for (const prov of PROVIDER_OPTIONS) {
+					const opt = document.createElement("option");
+					opt.value = prov;
+					opt.textContent = prov;
+					providerEl.append(opt);
+				}
+
+				const thinkingEl = document.createElement("select");
+				thinkingEl.style.cssText = inputStyle;
+				for (const lvl of THINKING_LEVELS) {
+					const opt = document.createElement("option");
+					opt.value = lvl;
+					opt.textContent = lvl;
+					thinkingEl.append(opt);
+				}
+
+				grid.append(makeField("Provider", providerEl), makeField("Thinking", thinkingEl));
+
+				const modelEl = document.createElement("input");
+				modelEl.type = "text";
+				modelEl.setAttribute("list", modelListId);
+				modelEl.placeholder = "Model override (optional)";
+				modelEl.style.cssText = inputStyle;
+
+				rowCard.append(roleLabel, grid, makeField("Model", modelEl));
+				rolesList.append(rowCard);
+				slotControls.push({ role, providerEl, modelEl, thinkingEl });
+			}
+
+			const saveBar = document.createElement("div");
+			saveBar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+			const saveBtn = document.createElement("button");
+			saveBtn.type = "button";
+			saveBtn.textContent = "Save Provider Config";
+			saveBtn.style.cssText =
+				"padding:7px 12px;border-radius:8px;border:0;cursor:pointer;font-size:12px;font-weight:600;" +
+				"background:var(--accent);color:var(--on-accent);";
+
+			const saveStatus = document.createElement("div");
+			saveStatus.style.cssText = "font-size:11.5px;color:var(--text-muted);text-align:right;";
+			saveStatus.textContent = "Ready";
+
+			saveBar.append(saveBtn, saveStatus);
 
 			const fleetHeading = document.createElement("div");
 			fleetHeading.textContent = "Active Harness Backends (/api/fleet)";
@@ -395,60 +515,185 @@ export default defineFacet(() => {
 			fleetList.textContent = "Loading harness fleet...";
 			fleetList.style.cssText = "display:flex;flex-direction:column;gap:6px;color:var(--text-muted);";
 
-			wrap.append(header, slotsList, fleetHeading, fleetList);
+			wrap.append(header, defaultsCard, rolesCard, saveBar, fleetHeading, fleetList);
 			el.append(wrap);
 
 			let disposed = false;
-			const loadFleet = async () => {
-				try {
-					const data = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/fleet")
-						: await fetch("/api/fleet").then((r) => r.json());
-					if (disposed) return;
-					fleetList.innerHTML = "";
-					const activeId = sh && typeof sh.getState === "function" ? sh.getState()?.activeHarness : "";
-					const harnesses = Array.isArray(data?.harnesses) ? data.harnesses : [];
-					if (harnesses.length === 0) {
-						fleetList.textContent = "No harness binaries reported by /api/fleet.";
-						return;
+
+			const setStatus = (msg: string, tone: "ok" | "warn" | "err" | "muted" = "muted") => {
+				if (disposed) return;
+				saveStatus.textContent = msg;
+				saveStatus.style.color =
+					tone === "ok"
+						? "var(--ok)"
+						: tone === "warn"
+							? "var(--warn)"
+							: tone === "err"
+								? "var(--err)"
+								: "var(--text-muted)";
+			};
+
+			const ensureSelectOption = (sel: HTMLSelectElement, val: string, label?: string) => {
+				if (!val) return;
+				for (let i = 0; i < sel.options.length; i++) {
+					if (sel.options[i].value === val) return;
+				}
+				const opt = document.createElement("option");
+				opt.value = val;
+				opt.textContent = label || val;
+				sel.append(opt);
+			};
+
+			const applyProvidersConfig = (cfg: any, modelsCount?: number) => {
+				if (!cfg || disposed) return;
+				if (typeof cfg.defaultModel === "string") defaultModelInput.value = cfg.defaultModel;
+				if (typeof cfg.defaultThinking === "string" && cfg.defaultThinking) {
+					ensureSelectOption(defaultThinkingSelect, cfg.defaultThinking);
+					defaultThinkingSelect.value = cfg.defaultThinking;
+				}
+				if (typeof cfg.defaultHarness === "string" && cfg.defaultHarness) {
+					ensureSelectOption(defaultBackendSelect, cfg.defaultHarness);
+					defaultBackendSelect.value = cfg.defaultHarness;
+				}
+				const slots: RoleSlot[] = Array.isArray(cfg.slots) ? cfg.slots : [];
+				const byRole = new Map<string, RoleSlot>();
+				for (const s of slots) {
+					if (s && s.role) byRole.set(String(s.role), s);
+				}
+				for (const ctrl of slotControls) {
+					const s = byRole.get(ctrl.role);
+					if (!s) continue;
+					if (s.provider) {
+						ensureSelectOption(ctrl.providerEl, s.provider);
+						ctrl.providerEl.value = s.provider;
 					}
-					for (const h of harnesses) {
-						const isActive = Boolean(activeId && h.id === activeId);
-						const row = document.createElement("div");
-						row.style.cssText =
-							"padding:8px 10px;background:var(--bg-elev);border-radius:8px;" +
-							"border:1px solid " + (isActive ? "var(--accent)" : "var(--border)") + ";";
-
-						const top = document.createElement("div");
-						top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
-
-						const hName = document.createElement("span");
-						hName.textContent = (h.name || h.id) + " (" + h.id + ")";
-						hName.style.cssText = "font-weight:600;color:var(--text);";
-
-						const hStatus = document.createElement("span");
-						hStatus.textContent = isActive ? "active" : "available";
-						hStatus.style.cssText =
-							"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
-							"background:var(--bg);border:1px solid " + (isActive ? "var(--ok)" : "var(--border)") + ";" +
-							"color:" + (isActive ? "var(--ok)" : "var(--text-muted)") + ";";
-
-						const desc = document.createElement("div");
-						desc.textContent = h.description || h.binaryPath || "Local harness backend";
-						desc.style.cssText = "font-size:11px;color:var(--text-muted);margin-top:2px;";
-
-						top.append(hName, hStatus);
-						row.append(top, desc);
-						fleetList.append(row);
-					}
-				} catch {
-					if (!disposed) {
-						fleetList.textContent = "Unable to query /api/fleet.";
-						fleetList.style.color = "var(--err)";
+					if (typeof s.model === "string") ctrl.modelEl.value = s.model;
+					if (s.thinking) {
+						ensureSelectOption(ctrl.thinkingEl, s.thinking);
+						ctrl.thinkingEl.value = s.thinking;
 					}
 				}
+				const count = Number(cfg.availableModelsCount ?? modelsCount ?? 0);
+				modelsBadge.textContent = count + " model" + (count === 1 ? "" : "s");
 			};
-			void loadFleet();
+
+			const loadAll = async () => {
+				setStatus("Loading providers...", "muted");
+				const [provRes, modelsRes, fleetRes] = await Promise.allSettled([
+					apiJSON("/api/providers"),
+					apiJSON("/api/models"),
+					apiJSON("/api/fleet"),
+				]);
+				if (disposed) return;
+
+				let discoveredCount = 0;
+				if (modelsRes.status === "fulfilled" && modelsRes.value) {
+					const models = Array.isArray(modelsRes.value.models) ? modelsRes.value.models : [];
+					discoveredCount = Number(modelsRes.value.count ?? models.length);
+					modelDataList.innerHTML = "";
+					for (const m of models) {
+						const id = String(m?.id || m?.name || "").trim();
+						if (!id) continue;
+						const opt = document.createElement("option");
+						opt.value = id;
+						if (m?.provider) opt.label = id + " (" + String(m.provider) + ")";
+						modelDataList.append(opt);
+					}
+					if (!defaultModelInput.value && modelsRes.value.defaultModel) {
+						defaultModelInput.value = String(modelsRes.value.defaultModel);
+					}
+				}
+
+				if (fleetRes.status === "fulfilled" && fleetRes.value) {
+					fleetList.innerHTML = "";
+					const activeId = sh && typeof sh.getState === "function" ? sh.getState()?.activeHarness : "";
+					const harnesses = Array.isArray(fleetRes.value.harnesses) ? fleetRes.value.harnesses : [];
+					if (harnesses.length > 0) {
+						defaultBackendSelect.innerHTML = "";
+						for (const h of harnesses) {
+							const id = String(h?.id || "").trim();
+							if (!id) continue;
+							ensureSelectOption(defaultBackendSelect, id, (h.name || id) + " (" + id + ")");
+						}
+					}
+					if (harnesses.length === 0) {
+						fleetList.textContent = "No harness binaries reported by /api/fleet.";
+					} else {
+						for (const h of harnesses) {
+							const isActive = Boolean(activeId && h.id === activeId);
+							const row = document.createElement("div");
+							row.style.cssText =
+								"padding:8px 10px;background:var(--bg-elev);border-radius:8px;" +
+								"border:1px solid " + (isActive ? "var(--accent)" : "var(--border)") + ";";
+
+							const top = document.createElement("div");
+							top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+							const hName = document.createElement("span");
+							hName.textContent = (h.name || h.id) + " (" + h.id + ")";
+							hName.style.cssText = "font-weight:600;color:var(--text);";
+
+							const hStatus = document.createElement("span");
+							hStatus.textContent = isActive ? "active" : "available";
+							hStatus.style.cssText =
+								"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
+								"background:var(--bg);border:1px solid " + (isActive ? "var(--ok)" : "var(--border)") + ";" +
+								"color:" + (isActive ? "var(--ok)" : "var(--text-muted)") + ";";
+
+							const desc = document.createElement("div");
+							desc.textContent = h.description || h.binaryPath || "Local harness backend";
+							desc.style.cssText = "font-size:11px;color:var(--text-muted);margin-top:2px;";
+
+							top.append(hName, hStatus);
+							row.append(top, desc);
+							fleetList.append(row);
+						}
+					}
+				} else {
+					fleetList.textContent = "Unable to query /api/fleet.";
+					fleetList.style.color = "var(--err)";
+				}
+
+				if (provRes.status === "fulfilled" && provRes.value) {
+					applyProvidersConfig(provRes.value, discoveredCount);
+					setStatus("Loaded", "muted");
+				} else {
+					modelsBadge.textContent = discoveredCount + " model" + (discoveredCount === 1 ? "" : "s");
+					setStatus("Using local defaults (/api/providers unavailable)", "warn");
+				}
+			};
+
+			saveBtn.onclick = async () => {
+				saveBtn.disabled = true;
+				setStatus("Saving...", "warn");
+				try {
+					const slots: RoleSlot[] = slotControls.map((ctrl) => ({
+						role: ctrl.role,
+						provider: ctrl.providerEl.value,
+						model: ctrl.modelEl.value.trim(),
+						thinking: ctrl.thinkingEl.value,
+					}));
+					const payload = {
+						defaultModel: defaultModelInput.value.trim(),
+						defaultThinking: defaultThinkingSelect.value,
+						defaultHarness: defaultBackendSelect.value,
+						slots,
+					};
+					const updated = await apiJSON("/api/providers", {
+						method: "PUT",
+						body: JSON.stringify(payload),
+					});
+					if (disposed) return;
+					applyProvidersConfig(updated);
+					setStatus("Saved at " + new Date().toLocaleTimeString(), "ok");
+				} catch (err) {
+					setStatus("Save failed: " + String(err), "err");
+				} finally {
+					if (!disposed) saveBtn.disabled = false;
+				}
+			};
+
+			void loadAll();
 
 			return () => {
 				disposed = true;
@@ -486,19 +731,12 @@ export default defineFacet((host) => {
 
 const p4SecretsWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
 
-interface SecretSlot {
-	envKey: string;
-	provider: string;
-	scope: string;
+interface SecretEntry {
+	key: string;
+	maskedValue: string;
+	updatedAt?: string;
+	source?: string;
 }
-
-const CREDENTIAL_SLOTS: SecretSlot[] = [
-	{ envKey: "ANTHROPIC_API_KEY", provider: "Anthropic", scope: "model-provider" },
-	{ envKey: "OPENAI_API_KEY", provider: "OpenAI", scope: "model-provider" },
-	{ envKey: "GEMINI_API_KEY", provider: "Google Gemini", scope: "model-provider" },
-	{ envKey: "GITHUB_TOKEN", provider: "GitHub / Copilot", scope: "oauth-or-pat" },
-	{ envKey: "OPENROUTER_API_KEY", provider: "OpenRouter", scope: "model-provider" },
-];
 
 export default defineFacet(() => {
 	return registerView({
@@ -510,9 +748,26 @@ export default defineFacet(() => {
 			const sh = getShell();
 			el.innerHTML = "";
 
+			const apiJSON = async (path: string, opts?: RequestInit) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, opts);
+				const res = await fetch(path, {
+					...opts,
+					headers: {
+						Accept: "application/json",
+						...(opts?.body ? { "Content-Type": "application/json" } : {}),
+						...(opts?.headers || {}),
+					},
+				});
+				const text = await res.text();
+				let data: any = null;
+				try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+				if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+				return data;
+			};
+
 			const wrap = document.createElement("div");
 			wrap.style.cssText =
-				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12.5px;color:var(--text);";
+				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
 			const header = document.createElement("div");
 			header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
@@ -521,73 +776,226 @@ export default defineFacet(() => {
 			title.textContent = "Secrets Vault";
 			title.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
 
-			const stateBadge = document.createElement("span");
-			stateBadge.textContent = "local-env · unlocked";
-			stateBadge.style.cssText =
+			const vaultBadge = document.createElement("span");
+			vaultBadge.textContent = "AES-256-GCM vault";
+			vaultBadge.style.cssText =
 				"font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;" +
-				"background:var(--bg-elev);border:1px solid var(--ok);color:var(--ok);";
+				"background:var(--bg-elev);border:1px solid var(--ok);color:var(--ok);white-space:nowrap;";
 
-			header.append(title, stateBadge);
+			header.append(title, vaultBadge);
 
 			const notice = document.createElement("div");
 			notice.textContent =
-				"Redacted custody mode active: credential slots are resolved server-side and raw secret values are never exposed to the browser.";
+				"Redacted custody active: secrets are encrypted with AES-256-GCM at rest and raw values are never returned to the browser.";
 			notice.style.cssText =
 				"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
 				"font-size:11.5px;color:var(--text-muted);line-height:1.4;";
 
+			// Add / Update Secret form
+			const form = document.createElement("form");
+			form.style.cssText =
+				"display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:9px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
+
+			const formHead = document.createElement("div");
+			formHead.textContent = "Add / Update Secret";
+			formHead.style.cssText = "font-weight:600;font-size:12px;color:var(--text);";
+
+			const inputStyle =
+				"width:100%;box-sizing:border-box;padding:6px 8px;border-radius:7px;font-size:11.5px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);outline:none;";
+
+			const keyInput = document.createElement("input");
+			keyInput.type = "text";
+			keyInput.placeholder = "Key name (e.g. ANTHROPIC_API_KEY)";
+			keyInput.autocomplete = "off";
+			keyInput.spellcheck = false;
+			keyInput.style.cssText = inputStyle + "font-family:var(--mono,monospace);";
+
+			const valueInput = document.createElement("input");
+			valueInput.type = "password";
+			valueInput.placeholder = "Secret value";
+			valueInput.autocomplete = "new-password";
+			valueInput.style.cssText = inputStyle;
+
+			const formActions = document.createElement("div");
+			formActions.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+			const saveBtn = document.createElement("button");
+			saveBtn.type = "submit";
+			saveBtn.textContent = "Save Secret";
+			saveBtn.style.cssText =
+				"padding:6px 12px;border-radius:7px;border:0;cursor:pointer;font-size:12px;font-weight:600;" +
+				"background:var(--accent);color:var(--on-accent);";
+
+			const statusEl = document.createElement("div");
+			statusEl.style.cssText = "font-size:11.5px;color:var(--text-muted);text-align:right;";
+
+			formActions.append(saveBtn, statusEl);
+			form.append(formHead, keyInput, valueInput, formActions);
+
+			const listHead = document.createElement("div");
+			listHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+			const listTitle = document.createElement("span");
+			listTitle.textContent = "Stored & Environment Keys";
+			listTitle.style.cssText =
+				"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);";
+
+			const countEl = document.createElement("span");
+			countEl.textContent = "0 keys";
+			countEl.style.cssText = "font-size:11px;color:var(--text-muted);";
+			listHead.append(listTitle, countEl);
+
 			const list = document.createElement("div");
 			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+			list.textContent = "Loading secrets...";
 
-			for (const slot of CREDENTIAL_SLOTS) {
-				const card = document.createElement("div");
-				card.style.cssText =
-					"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
-					"display:flex;align-items:center;justify-content:space-between;gap:8px;";
-
-				const left = document.createElement("div");
-				const keyEl = document.createElement("div");
-				keyEl.textContent = slot.envKey;
-				keyEl.style.cssText = "font-weight:600;font-size:12px;color:var(--text);";
-
-				const subEl = document.createElement("div");
-				subEl.textContent = slot.provider + " · " + slot.scope;
-				subEl.style.cssText = "font-size:11px;color:var(--text-muted);";
-
-				left.append(keyEl, subEl);
-
-				const mask = document.createElement("span");
-				mask.textContent = "•••••••• (redacted)";
-				mask.style.cssText =
-					"font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;" +
-					"background:var(--bg);border:1px solid var(--border);color:var(--warn);white-space:nowrap;";
-
-				card.append(left, mask);
-				list.append(card);
-			}
-
-			const footer = document.createElement("div");
-			footer.textContent = "Vault backend: local-env (redacted: true)";
-			footer.style.cssText = "font-size:11px;color:var(--text-muted);";
-
-			wrap.append(header, notice, list, footer);
+			wrap.append(header, notice, form, listHead, list);
 			el.append(wrap);
 
 			let disposed = false;
-			const checkRuntime = async () => {
-				try {
-					const rt = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/runtime")
-						: await fetch("/api/runtime").then((r) => r.json());
-					if (disposed || !rt) return;
-					if (rt.chordActive === false) {
-						footer.textContent = "Vault backend: local-env (redacted: true · runtime offline)";
+
+			const setStatus = (msg: string, tone: "ok" | "warn" | "err" | "muted" = "muted") => {
+				if (disposed) return;
+				statusEl.textContent = msg;
+				statusEl.style.color =
+					tone === "ok"
+						? "var(--ok)"
+						: tone === "warn"
+							? "var(--warn)"
+							: tone === "err"
+								? "var(--err)"
+								: "var(--text-muted)";
+			};
+
+			const renderSecrets = (entries: SecretEntry[], backend: string, count: number) => {
+				if (disposed) return;
+				vaultBadge.textContent = backend === "aes-256-gcm" ? "AES-256-GCM vault" : String(backend || "AES-256-GCM vault");
+				countEl.textContent = count + " key" + (count === 1 ? "" : "s");
+				list.innerHTML = "";
+
+				if (entries.length === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = "No secrets configured yet. Add a key above to store it encrypted in the vault.";
+					empty.style.cssText =
+						"padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
+						"font-size:11.5px;color:var(--text-muted);";
+					list.append(empty);
+					return;
+				}
+
+				for (const item of entries) {
+					const card = document.createElement("div");
+					card.style.cssText =
+						"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
+						"display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+					const left = document.createElement("div");
+					left.style.cssText = "min-width:0;flex:1;";
+
+					const keyEl = document.createElement("div");
+					keyEl.textContent = item.key;
+					keyEl.style.cssText =
+						"font-weight:600;font-size:12px;font-family:var(--mono,monospace);color:var(--text);" +
+						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
+					const metaParts: string[] = [];
+					if (item.source) metaParts.push(item.source);
+					if (item.updatedAt) metaParts.push("updated " + item.updatedAt);
+					const subEl = document.createElement("div");
+					subEl.textContent = metaParts.join(" · ") || "redacted";
+					subEl.style.cssText = "font-size:11px;color:var(--text-muted);margin-top:2px;";
+
+					left.append(keyEl, subEl);
+
+					const right = document.createElement("div");
+					right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+
+					const mask = document.createElement("span");
+					mask.textContent = item.maskedValue || "••••••••";
+					mask.style.cssText =
+						"font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;font-family:var(--mono,monospace);" +
+						"background:var(--bg);border:1px solid var(--border);color:var(--warn);white-space:nowrap;";
+
+					right.append(mask);
+
+					const src = String(item.source || "vault").toLowerCase();
+					if (src !== "env" && src !== "environment") {
+						const delBtn = document.createElement("button");
+						delBtn.type = "button";
+						delBtn.textContent = "Delete";
+						delBtn.style.cssText =
+							"padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;" +
+							"background:var(--bg);border:1px solid var(--err);color:var(--err);";
+						delBtn.onclick = async () => {
+							delBtn.disabled = true;
+							setStatus("Deleting " + item.key + "...", "warn");
+							try {
+								await apiJSON("/api/secrets?key=" + encodeURIComponent(item.key), { method: "DELETE" });
+								if (disposed) return;
+								setStatus("Deleted " + item.key, "ok");
+								await loadSecrets();
+							} catch (err) {
+								setStatus("Delete failed: " + String(err), "err");
+								if (!disposed) delBtn.disabled = false;
+							}
+						};
+						right.append(delBtn);
 					}
-				} catch {
-					// Keep default redacted summary.
+
+					card.append(left, right);
+					list.append(card);
 				}
 			};
-			void checkRuntime();
+
+			const loadSecrets = async () => {
+				try {
+					const data = await apiJSON("/api/secrets");
+					if (disposed) return;
+					const entries: SecretEntry[] = Array.isArray(data?.secrets) ? data.secrets : [];
+					const backend = String(data?.backend || "aes-256-gcm");
+					const count = Number(data?.count ?? entries.length);
+					renderSecrets(entries, backend, count);
+				} catch (err) {
+					if (!disposed) {
+						list.innerHTML = "";
+						const errEl = document.createElement("div");
+						errEl.textContent = "Unable to load /api/secrets: " + String(err);
+						errEl.style.cssText =
+							"padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);color:var(--err);";
+						list.append(errEl);
+					}
+				}
+			};
+
+			form.onsubmit = async (ev) => {
+				ev.preventDefault();
+				const key = keyInput.value.trim();
+				const value = valueInput.value;
+				if (!key || !value) {
+					setStatus("Enter both key and secret value.", "warn");
+					return;
+				}
+				saveBtn.disabled = true;
+				setStatus("Encrypting & saving...", "warn");
+				try {
+					await apiJSON("/api/secrets", {
+						method: "POST",
+						body: JSON.stringify({ key, value }),
+					});
+					valueInput.value = "";
+					if (disposed) return;
+					setStatus("Saved " + key, "ok");
+					await loadSecrets();
+				} catch (err) {
+					setStatus("Save failed: " + String(err), "err");
+				} finally {
+					if (!disposed) saveBtn.disabled = false;
+				}
+			};
+
+			void loadSecrets();
 
 			return () => {
 				disposed = true;
@@ -635,18 +1043,27 @@ export default defineFacet(() => {
 			const sh = getShell();
 			el.innerHTML = "";
 
+			const apiJSON = async (path: string) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path, { headers: { Accept: "application/json" } });
+				const text = await res.text();
+				let data: any = null;
+				try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+				if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+				return data;
+			};
+
 			const wrap = document.createElement("div");
 			wrap.style.cssText =
-				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12.5px;color:var(--text);";
+				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
-			// Subtle owner-identity badge card
 			const identityCard = document.createElement("div");
 			identityCard.style.cssText =
-				"padding:10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;" +
+				"padding:10px;background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;" +
 				"display:flex;align-items:center;justify-content:space-between;gap:10px;";
 
 			const left = document.createElement("div");
-			left.style.cssText = "display:flex;align-items:center;gap:8px;";
+			left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;";
 
 			const avatar = document.createElement("span");
 			avatar.textContent = "O";
@@ -666,15 +1083,24 @@ export default defineFacet(() => {
 
 			left.append(avatar, who);
 
+			const badgesCol = document.createElement("div");
+			badgesCol.style.cssText = "display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;";
+
 			const statusPill = document.createElement("span");
 			statusPill.textContent = "Signed in";
 			statusPill.style.cssText =
 				"font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;" +
 				"background:var(--bg);border:1px solid var(--ok);color:var(--ok);white-space:nowrap;";
 
-			identityCard.append(left, statusPill);
+			const chordPill = document.createElement("span");
+			chordPill.textContent = "Chord: checking...";
+			chordPill.style.cssText =
+				"font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;" +
+				"background:var(--bg);border:1px solid var(--border);color:var(--text-muted);white-space:nowrap;";
 
-			// Session details
+			badgesCol.append(statusPill, chordPill);
+			identityCard.append(left, badgesCol);
+
 			const sessionCard = document.createElement("div");
 			sessionCard.style.cssText =
 				"padding:9px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
@@ -691,11 +1117,10 @@ export default defineFacet(() => {
 
 			sessionCard.append(sessionTitle, sessionDetail);
 
-			// Single-use owner-link info (matching upstream sign-in/owner.ts)
 			const linkCard = document.createElement("div");
 			linkCard.style.cssText =
-				"padding:9px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;" +
-				"display:flex;flex-direction:column;gap:4px;";
+				"padding:10px;background:var(--bg-panel);border:1px solid var(--border);border-radius:9px;" +
+				"display:flex;flex-direction:column;gap:8px;";
 
 			const linkTitle = document.createElement("div");
 			linkTitle.textContent = "Single-Use Owner Link";
@@ -703,35 +1128,107 @@ export default defineFacet(() => {
 
 			const linkDetail = document.createElement("div");
 			linkDetail.textContent =
-				"Generate a single-use, 10-minute owner sign-in link from the local CLI socket (owner-link). Issuing a fresh link revokes any previous unused link.";
+				"Owner sign-in links (owner-link) remain redacted until revealed from loopback. Copy cleanly to authenticate another local tab or device.";
 			linkDetail.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.4;";
 
-			const linkMeta = document.createElement("div");
-			linkMeta.textContent = "Provider: owner · TTL: 10m · Single use";
-			linkMeta.style.cssText = "font-size:11px;color:var(--accent);margin-top:2px;";
+			const copyBtn = document.createElement("button");
+			copyBtn.type = "button";
+			copyBtn.textContent = "Copy Owner Link";
+			copyBtn.style.cssText =
+				"padding:7px 10px;border-radius:8px;border:0;cursor:pointer;font-size:12px;font-weight:600;" +
+				"background:var(--accent);color:var(--on-accent);align-self:flex-start;";
 
-			linkCard.append(linkTitle, linkDetail, linkMeta);
+			const linkStatus = document.createElement("div");
+			linkStatus.style.cssText = "font-size:11.5px;color:var(--text-muted);word-break:break-word;";
+			linkStatus.textContent = "Provider: owner · TTL: 10m · Single use";
+
+			linkCard.append(linkTitle, linkDetail, copyBtn, linkStatus);
 
 			wrap.append(identityCard, sessionCard, linkCard);
 			el.append(wrap);
 
 			let disposed = false;
-			const syncStatus = async () => {
+
+			const setLinkStatus = (msg: string, tone: "ok" | "warn" | "err" | "muted" = "muted") => {
+				if (disposed) return;
+				linkStatus.textContent = msg;
+				linkStatus.style.color =
+					tone === "ok"
+						? "var(--ok)"
+						: tone === "warn"
+							? "var(--warn)"
+							: tone === "err"
+								? "var(--err)"
+								: "var(--text-muted)";
+			};
+
+			const syncSignIn = async () => {
 				try {
-					const rt = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/runtime")
-						: await fetch("/api/runtime").then((r) => r.json());
-					if (disposed || !rt) return;
-					if (rt.chordActive === false) {
-						statusPill.textContent = "Local only";
-						statusPill.style.color = "var(--warn)";
-						statusPill.style.borderColor = "var(--warn)";
+					const info = await apiJSON("/api/signin");
+					if (disposed || !info) return;
+					const principal = String(info.principal || "owner");
+					const authMode = String(info.authMode || "local-owner");
+					const signedIn = info.signedIn !== false;
+					const chordActive = Boolean(info.chordActive);
+					const hasOwnerLink = Boolean(info.hasOwnerLink);
+
+					principalEl.textContent = principal;
+					avatar.textContent = principal.slice(0, 1).toUpperCase() || "O";
+					modeEl.textContent = "authMode: " + authMode;
+
+					statusPill.textContent = signedIn ? "Signed in" : "Signed out";
+					statusPill.style.color = signedIn ? "var(--ok)" : "var(--warn)";
+					statusPill.style.borderColor = signedIn ? "var(--ok)" : "var(--warn)";
+
+					chordPill.textContent = chordActive ? "Chord active" : "Chord offline";
+					chordPill.style.color = chordActive ? "var(--ok)" : "var(--warn)";
+					chordPill.style.borderColor = chordActive ? "var(--ok)" : "var(--warn)";
+
+					copyBtn.disabled = !hasOwnerLink && info.hasOwnerLink === false;
+					if (info.hasOwnerLink === false) {
+						setLinkStatus("No owner link available on this runtime.", "muted");
 					}
-				} catch {
-					// Keep local owner session status.
+				} catch (err) {
+					if (!disposed) {
+						chordPill.textContent = "Status unavailable";
+						chordPill.style.color = "var(--warn)";
+						setLinkStatus("Unable to query /api/signin: " + String(err), "warn");
+					}
 				}
 			};
-			void syncStatus();
+
+			copyBtn.onclick = async () => {
+				copyBtn.disabled = true;
+				setLinkStatus("Revealing owner link...", "warn");
+				try {
+					const revealed = await apiJSON("/api/signin?reveal=1");
+					if (disposed) return;
+					const link = String(revealed?.ownerLink || revealed?.url || revealed?.link || "").trim();
+					if (!link) {
+						setLinkStatus("No owner link returned (must be requested from loopback).", "warn");
+						return;
+					}
+					if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+						await navigator.clipboard.writeText(link);
+						setLinkStatus("Owner link copied to clipboard.", "ok");
+					} else {
+						const ta = document.createElement("textarea");
+						ta.value = link;
+						ta.style.cssText = "position:fixed;opacity:0;pointer-events:none;";
+						document.body.append(ta);
+						ta.select();
+						document.execCommand("copy");
+						ta.remove();
+						setLinkStatus("Owner link copied to clipboard.", "ok");
+					}
+				} catch (err) {
+					setLinkStatus("Copy failed: " + String(err), "err");
+				} finally {
+					if (!disposed) copyBtn.disabled = false;
+				}
+			};
+
+			void syncSignIn();
 
 			return () => {
 				disposed = true;

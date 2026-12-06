@@ -47,7 +47,8 @@ func OpsP4PluginNames() []string {
 }
 
 // SeedOpsP4Plugins writes the 3 operations apps/p4 Chord plugins under root/<id>/.
-// Existing plugin directories are preserved so live user edits are never overwritten.
+// Built-in plugin source files are updated in place via writeFileIfChanged while
+// preserving any extra files in the directory. User plugins live in <dataDir>/plugins/.
 func SeedOpsP4Plugins(root string) error {
 	return seedOpsPluginSpecs(root, opsP4Plugins)
 }
@@ -58,23 +59,20 @@ func seedOpsPluginSpecs(root string, specs []CoreP4PluginSpec) error {
 	}
 	for _, spec := range specs {
 		pluginDir := filepath.Join(root, spec.ID)
-		if info, err := os.Stat(pluginDir); err == nil && info.IsDir() {
-			continue
-		}
 		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 			return fmt.Errorf("create plugin dir %s: %w", spec.ID, err)
 		}
 		pkgJSON := fmt.Sprintf("{\n  \"name\": %q,\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"description\": %q\n}\n", spec.PackageName, spec.Description)
-		if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+		if err := writeFileIfChanged(filepath.Join(pluginDir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
 			return fmt.Errorf("write %s/package.json: %w", spec.ID, err)
 		}
 		if spec.ServerTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "server.ts"), []byte(spec.ServerTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/server.ts: %w", spec.ID, err)
 			}
 		}
 		if spec.WebTS != "" {
-			if err := os.WriteFile(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
+			if err := writeFileIfChanged(filepath.Join(pluginDir, "web.ts"), []byte(spec.WebTS), 0o644); err != nil {
 				return fmt.Errorf("write %s/web.ts: %w", spec.ID, err)
 			}
 		}
@@ -149,7 +147,7 @@ export default defineFacet(() => {
 
 			const fetchJSON = async (path: string) => {
 				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
-				const res = await fetch(path);
+				const res = await fetch(path, { headers: { Accept: "application/json" } });
 				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
 				return res.json();
 			};
@@ -186,13 +184,21 @@ export default defineFacet(() => {
 				return row;
 			};
 
+			const formatIdle = (ms: number) => {
+				if (!Number.isFinite(ms) || ms <= 0) return "-";
+				if (ms >= 60000) return Math.round(ms / 60000) + "m";
+				if (ms >= 1000) return Math.round(ms / 1000) + "s";
+				return ms + "ms";
+			};
+
 			const renderDiagnostics = async () => {
 				refreshBtn.disabled = true;
 				content.textContent = "Loading runtime diagnostics...";
 				try {
-					const [rt, health] = await Promise.all([
+					const [rt, health, workers] = await Promise.all([
 						fetchJSON("/api/runtime"),
 						fetchJSON("/api/health"),
+						fetchJSON("/api/workers").catch(() => null),
 					]);
 					if (disposed) return;
 					content.innerHTML = "";
@@ -200,7 +206,7 @@ export default defineFacet(() => {
 					const statusCard = document.createElement("div");
 					statusCard.style.cssText =
 						"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
-						"background:var(--bg-elev);border:1px solid var(--border);";
+						"background:var(--bg-panel);border:1px solid var(--border);";
 
 					const badges = document.createElement("div");
 					badges.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:2px;";
@@ -236,6 +242,54 @@ export default defineFacet(() => {
 					}
 					content.append(statusCard);
 
+					// Chord Workers & Rollout Status card
+					const workersCard = document.createElement("div");
+					workersCard.style.cssText =
+						"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
+						"background:var(--bg-panel);border:1px solid var(--border);";
+
+					const workersHead = document.createElement("div");
+					workersHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+					const workersTitle = document.createElement("span");
+					workersTitle.textContent = "Chord Workers & Rollout";
+					workersTitle.style.cssText = "font-weight:600;color:var(--text);";
+					const workersEnabled = Boolean(workers?.enabled);
+					const workerKinds = Array.isArray(workers?.kinds) && workers.kinds.length > 0 ? workers.kinds : ["session"];
+					workersHead.append(
+						workersTitle,
+						makeBadge(workersEnabled ? "Workers Active" : "Workers Idle", workersEnabled ? "ok" : "muted"),
+					);
+
+					const rolloutRow = document.createElement("div");
+					rolloutRow.style.cssText =
+						"display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-radius:7px;" +
+						"background:var(--bg-elev);border:1px solid var(--border);font-size:11px;";
+					const serverTone = rt?.chordActive ? "ok" : "warn";
+					const sessionTone = workersEnabled ? "ok" : "muted";
+					const webTone = health?.ok ? "ok" : "warn";
+					const arrow = () => {
+						const a = document.createElement("span");
+						a.textContent = "→";
+						a.style.color = "var(--text-muted)";
+						return a;
+					};
+					rolloutRow.append(
+						makeBadge("server", serverTone),
+						arrow(),
+						makeBadge("session", sessionTone),
+						arrow(),
+						makeBadge("web", webTone),
+					);
+
+					workersCard.append(
+						workersHead,
+						rolloutRow,
+						makeRow("Worker Kinds", workerKinds.join(", "), true),
+						makeRow("Active Workers", String(workers?.activeWorkers ?? 0)),
+						makeRow("Idle Timeout", formatIdle(Number(workers?.idleMs ?? 0))),
+					);
+					content.append(workersCard);
+
 					const plugins = Array.isArray(rt?.plugins) ? rt.plugins : [];
 					const dirtyCount = plugins.filter((p: any) => Boolean(p?.dirty)).length;
 					const errCount = plugins.filter((p: any) => Boolean(p?.error)).length;
@@ -243,7 +297,7 @@ export default defineFacet(() => {
 					const rosterCard = document.createElement("div");
 					rosterCard.style.cssText =
 						"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
-						"background:var(--bg-elev);border:1px solid var(--border);";
+						"background:var(--bg-panel);border:1px solid var(--border);";
 
 					const rosterHead = document.createElement("div");
 					rosterHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
@@ -267,7 +321,7 @@ export default defineFacet(() => {
 							const item = document.createElement("div");
 							item.style.cssText =
 								"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-								"padding:5px 7px;border-radius:7px;background:var(--bg);border:1px solid var(--border);";
+								"padding:5px 7px;border-radius:7px;background:var(--bg-elev);border:1px solid var(--border);";
 							const name = document.createElement("div");
 							name.textContent = String(p?.name || p?.id || "plugin");
 							name.style.cssText = "font-family:var(--mono,monospace);font-size:11px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
@@ -348,13 +402,13 @@ export default defineFacet(() => {
 				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
 			const title = document.createElement("div");
-			title.textContent = "Backup & Snapshot Export";
+			title.textContent = "Backup & Restore";
 			title.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
 
 			const storeCard = document.createElement("div");
 			storeCard.style.cssText =
 				"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);";
+				"background:var(--bg-panel);border:1px solid var(--border);";
 
 			const dbStatus = document.createElement("div");
 			dbStatus.textContent = "Checking Durable SQLite storage...";
@@ -368,26 +422,67 @@ export default defineFacet(() => {
 
 			storeCard.append(dbStatus, dbPathEl);
 
+			// Full Chord + Durable Backup Export
 			const exportCard = document.createElement("div");
 			exportCard.style.cssText =
 				"display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:9px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);";
+				"background:var(--bg-panel);border:1px solid var(--border);";
 
 			const exportHead = document.createElement("div");
-			exportHead.textContent = "Session Snapshot (Client-Side JSON)";
+			exportHead.textContent = "Export Backup (Chord + Durable)";
 			exportHead.style.cssText = "font-weight:600;color:var(--text);";
+
+			const exportDesc = document.createElement("div");
+			exportDesc.textContent =
+				"Download a full JSON bundle containing Chord app state and Durable metadata as piggy-backup.json.";
+			exportDesc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.4;";
 
 			const exportBtn = document.createElement("button");
 			exportBtn.type = "button";
-			exportBtn.textContent = "Export Current Session JSON";
+			exportBtn.textContent = "Export Backup JSON";
 			exportBtn.style.cssText =
 				"padding:7px 10px;border-radius:8px;border:0;cursor:pointer;font-size:12px;font-weight:600;" +
-				"background:var(--accent);color:var(--bg);";
+				"background:var(--accent);color:var(--on-accent);";
 
 			const exportMsg = document.createElement("div");
 			exportMsg.style.cssText = "font-size:11.5px;color:var(--text-muted);";
 
-			exportCard.append(exportHead, exportBtn, exportMsg);
+			exportCard.append(exportHead, exportDesc, exportBtn, exportMsg);
+
+			// Import Backup Card
+			const importCard = document.createElement("div");
+			importCard.style.cssText =
+				"display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:9px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
+
+			const importHead = document.createElement("div");
+			importHead.textContent = "Import Backup";
+			importHead.style.cssText = "font-weight:600;color:var(--text);";
+
+			const importDesc = document.createElement("div");
+			importDesc.textContent =
+				"Restore a previously exported piggy-backup.json bundle into the active Chord runtime.";
+			importDesc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.4;";
+
+			const fileInput = document.createElement("input");
+			fileInput.type = "file";
+			fileInput.accept = ".json";
+			fileInput.style.cssText =
+				"width:100%;box-sizing:border-box;padding:6px 8px;border-radius:7px;font-size:11.5px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);";
+
+			const importBtn = document.createElement("button");
+			importBtn.type = "button";
+			importBtn.textContent = "Import Backup";
+			importBtn.style.cssText =
+				"padding:7px 10px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;" +
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+
+			const importMsg = document.createElement("div");
+			importMsg.style.cssText = "font-size:11.5px;color:var(--text-muted);word-break:break-word;";
+			importMsg.textContent = "Select a .json backup file to restore.";
+
+			importCard.append(importHead, importDesc, fileInput, importBtn, importMsg);
 
 			const guideCard = document.createElement("div");
 			guideCard.style.cssText =
@@ -399,9 +494,9 @@ export default defineFacet(() => {
 			guideTitle.style.cssText = "font-weight:600;color:var(--text);";
 
 			const tips = [
-				"Use sqlite3 <durablePath> \".backup backup.sqlite\" for a consistent hot backup.",
+				"Use sqlite3 <durablePath> \".backup backup.sqlite\" for a consistent hot SQLite backup.",
 				"Preserve the plugins directory alongside the Durable SQLite file to restore custom Chord facets.",
-				"Exported session JSON captures the active transcript, workspace CWD, and session metadata locally.",
+				"JSON backups exported via /api/backup/export never include plaintext vault secrets.",
 			];
 			guideCard.append(guideTitle);
 			for (const tip of tips) {
@@ -411,11 +506,10 @@ export default defineFacet(() => {
 				guideCard.append(li);
 			}
 
-			wrap.append(title, storeCard, exportCard, guideCard);
+			wrap.append(title, storeCard, exportCard, importCard, guideCard);
 			el.append(wrap);
 
 			let disposed = false;
-			let runtimeSnapshot: any = null;
 
 			const fetchRuntime = async () => {
 				try {
@@ -423,7 +517,6 @@ export default defineFacet(() => {
 						? await sh.apiFetch("/api/runtime")
 						: await fetch("/api/runtime").then((r) => r.json());
 					if (disposed) return;
-					runtimeSnapshot = rt;
 					const active = Boolean(rt?.durableActive);
 					const count = Number(rt?.durableSessions ?? 0);
 					dbStatus.textContent =
@@ -439,34 +532,83 @@ export default defineFacet(() => {
 				}
 			};
 
-			exportBtn.onclick = () => {
+			exportBtn.onclick = async () => {
+				exportBtn.disabled = true;
+				exportMsg.textContent = "Exporting backup from /api/backup/export...";
+				exportMsg.style.color = "var(--warn)";
 				try {
-					const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
-					const payload = {
-						format: "piggy-session-snapshot/v1",
-						exportedAt: new Date().toISOString(),
-						durablePath: runtimeSnapshot?.durablePath || "",
-						sessionId: st?.activeSessionId || "unsaved",
-						sessionPath: st?.activeSessionPath || "",
-						harness: st?.activeHarness || "",
-						cwd: st?.cwd || "",
-						messages: Array.isArray(st?.messages) ? st.messages : [],
-					};
-					const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+					const res = await fetch("/api/backup/export", {
+						headers: { Accept: "application/json" },
+					});
+					if (!res.ok) {
+						const errText = await res.text().catch(() => "");
+						throw new Error(errText || ("HTTP " + res.status));
+					}
+					const text = await res.text();
+					if (disposed) return;
+					const blob = new Blob([text], { type: "application/json" });
 					const url = URL.createObjectURL(blob);
 					const link = document.createElement("a");
-					const safeId = String(payload.sessionId || "session").replace(/[^a-zA-Z0-9._-]+/g, "-");
 					link.href = url;
-					link.download = "piggy-session-" + safeId + ".json";
+					link.download = "piggy-backup.json";
 					document.body.append(link);
 					link.click();
 					link.remove();
 					URL.revokeObjectURL(url);
-					exportMsg.textContent = "Downloaded snapshot (" + payload.messages.length + " messages).";
+					exportMsg.textContent = "Downloaded piggy-backup.json (" + blob.size + " bytes).";
 					exportMsg.style.color = "var(--ok)";
 				} catch (err) {
-					exportMsg.textContent = "Export failed: " + String(err);
-					exportMsg.style.color = "var(--err)";
+					if (!disposed) {
+						exportMsg.textContent = "Export failed: " + String(err);
+						exportMsg.style.color = "var(--err)";
+					}
+				} finally {
+					if (!disposed) exportBtn.disabled = false;
+				}
+			};
+
+			importBtn.onclick = async () => {
+				const file = fileInput.files && fileInput.files[0];
+				if (!file) {
+					importMsg.textContent = "Choose a .json backup file first.";
+					importMsg.style.color = "var(--warn)";
+					return;
+				}
+				importBtn.disabled = true;
+				importMsg.textContent = "Importing " + file.name + "...";
+				importMsg.style.color = "var(--warn)";
+				try {
+					const raw = await file.text();
+					JSON.parse(raw);
+					const res = await fetch("/api/backup/import", {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							Accept: "application/json",
+						},
+						body: raw,
+					});
+					const text = await res.text();
+					let data: any = null;
+					try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+					if (!res.ok) {
+						throw new Error((data && data.error) || ("HTTP " + res.status));
+					}
+					if (disposed) return;
+					const importedKeys = Array.isArray(data?.importedKeys)
+						? data.importedKeys.length
+						: Number(data?.importedKeys ?? 0);
+					importMsg.textContent = "Import complete (" + importedKeys + " keys restored).";
+					importMsg.style.color = "var(--ok)";
+					fileInput.value = "";
+					void fetchRuntime();
+				} catch (err) {
+					if (!disposed) {
+						importMsg.textContent = "Import failed: " + String(err);
+						importMsg.style.color = "var(--err)";
+					}
+				} finally {
+					if (!disposed) importBtn.disabled = false;
 				}
 			};
 
@@ -518,6 +660,13 @@ export default defineFacet(() => {
 			const sh = getShell();
 			el.innerHTML = "";
 
+			const fetchJSON = async (path: string) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path, { headers: { Accept: "application/json" } });
+				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
+				return res.json();
+			};
+
 			const wrap = document.createElement("div");
 			wrap.style.cssText =
 				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
@@ -531,6 +680,35 @@ export default defineFacet(() => {
 				"padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
 				"font-size:11.5px;color:var(--text-muted);";
 
+			const rolloutCard = document.createElement("div");
+			rolloutCard.style.cssText =
+				"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
+
+			const rolloutHead = document.createElement("div");
+			rolloutHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+			const rolloutTitle = document.createElement("span");
+			rolloutTitle.textContent = "Rollout & Workers";
+			rolloutTitle.style.cssText = "font-weight:600;color:var(--text);";
+			const rolloutBadge = document.createElement("span");
+			rolloutBadge.textContent = "checking...";
+			rolloutBadge.style.cssText =
+				"font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;" +
+				"background:var(--bg);border:1px solid var(--border);color:var(--text-muted);";
+			rolloutHead.append(rolloutTitle, rolloutBadge);
+
+			const rolloutPipeline = document.createElement("div");
+			rolloutPipeline.style.cssText =
+				"font-size:11.5px;color:var(--text);padding:6px 8px;border-radius:7px;" +
+				"background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono,monospace);";
+			rolloutPipeline.textContent = "server → session → web";
+
+			const workersDetail = document.createElement("div");
+			workersDetail.style.cssText = "font-size:11px;color:var(--text-muted);";
+			workersDetail.textContent = "Loading /api/workers...";
+
+			rolloutCard.append(rolloutHead, rolloutPipeline, workersDetail);
+
 			const actions = document.createElement("div");
 			actions.style.cssText = "display:flex;flex-direction:column;gap:8px;";
 
@@ -539,7 +717,7 @@ export default defineFacet(() => {
 				btn.type = "button";
 				btn.textContent = label;
 				const bg = accent === "primary" ? "var(--accent)" : "var(--bg-elev)";
-				const fg = accent === "primary" ? "var(--bg)" : accent === "danger" ? "var(--err)" : "var(--text)";
+				const fg = accent === "primary" ? "var(--on-accent)" : accent === "danger" ? "var(--err)" : "var(--text)";
 				const border = accent === "primary" ? "var(--accent)" : accent === "danger" ? "var(--err)" : "var(--border)";
 				btn.style.cssText =
 					"width:100%;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;" +
@@ -559,7 +737,7 @@ export default defineFacet(() => {
 				"font-size:11.5px;color:var(--text-muted);min-height:20px;word-break:break-word;";
 			feedback.textContent = "Ready.";
 
-			wrap.append(title, summary, actions, feedback);
+			wrap.append(title, summary, rolloutCard, actions, feedback);
 			el.append(wrap);
 
 			let disposed = false;
@@ -575,6 +753,46 @@ export default defineFacet(() => {
 							: tone === "err"
 								? "var(--err)"
 								: "var(--text-muted)";
+			};
+
+			const formatIdle = (ms: number) => {
+				if (!Number.isFinite(ms) || ms <= 0) return "-";
+				if (ms >= 60000) return Math.round(ms / 60000) + "m";
+				if (ms >= 1000) return Math.round(ms / 1000) + "s";
+				return ms + "ms";
+			};
+
+			const syncRolloutStatus = async () => {
+				try {
+					const [rt, health, workers] = await Promise.all([
+						fetchJSON("/api/runtime"),
+						fetchJSON("/api/health"),
+						fetchJSON("/api/workers").catch(() => null),
+					]);
+					if (disposed) return;
+					const srvState = rt?.chordActive ? "live" : "offline";
+					const sessState = workers?.enabled ? "live" : "idle";
+					const webState = health?.ok ? "live" : "degraded";
+					rolloutPipeline.textContent =
+						"server (" + srvState + ") → session (" + sessState + ") → web (" + webState + ")";
+
+					const activeCount = Number(workers?.activeWorkers ?? 0);
+					const kinds = Array.isArray(workers?.kinds) && workers.kinds.length > 0 ? workers.kinds.join(", ") : "session";
+					const idleText = formatIdle(Number(workers?.idleMs ?? 0));
+					workersDetail.textContent =
+						"Workers: " + kinds + " · active: " + activeCount + " · idle timeout: " + idleText;
+
+					const allGood = Boolean(rt?.chordActive && health?.ok);
+					rolloutBadge.textContent = allGood ? "Synced" : "Degraded";
+					rolloutBadge.style.color = allGood ? "var(--ok)" : "var(--warn)";
+					rolloutBadge.style.borderColor = allGood ? "var(--ok)" : "var(--warn)";
+				} catch {
+					if (!disposed) {
+						workersDetail.textContent = "Unable to query /api/workers or /api/runtime.";
+						rolloutBadge.textContent = "Offline";
+						rolloutBadge.style.color = "var(--err)";
+					}
+				}
 			};
 
 			const syncSummary = () => {
@@ -604,6 +822,7 @@ export default defineFacet(() => {
 						setFeedback("Plugins applied (" + count + " reloaded).", "ok");
 					}
 					syncSummary();
+					void syncRolloutStatus();
 				} catch (err) {
 					setFeedback("Apply error: " + String(err), "err");
 				} finally {
@@ -627,6 +846,7 @@ export default defineFacet(() => {
 					if (disposed) return;
 					setFeedback("Fleet and sessions refreshed.", "ok");
 					syncSummary();
+					void syncRolloutStatus();
 				} catch (err) {
 					setFeedback("Refresh error: " + String(err), "err");
 				} finally {
@@ -659,6 +879,7 @@ export default defineFacet(() => {
 			};
 
 			syncSummary();
+			void syncRolloutStatus();
 			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncSummary()) : null;
 
 			return () => {

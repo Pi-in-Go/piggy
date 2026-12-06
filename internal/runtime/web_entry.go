@@ -1128,9 +1128,9 @@ function createPiggyShell(): PiggyShell & {
       layoutHost.className = "pg-layout-host";
       layoutHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
       renderSlotViews(layoutHost, "layout");
+      const sb = layoutHost.querySelector<HTMLElement>('[data-slot="sidebar"]');
       if (sb) renderSlotViews(sb, "sidebar");
       const mn = layoutHost.querySelector<HTMLElement>('[data-slot="main"]');
-      if (mn) renderMainSlots(mn, draftValue);
       const ins = layoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
       if (ins) renderTabbedInspector(ins);
       outer.appendChild(layoutHost);

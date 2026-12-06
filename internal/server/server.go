@@ -163,6 +163,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
 	s.mux.HandleFunc("/api/chat/stream", s.handleChatStream)
 	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
+	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
+	s.mux.HandleFunc("/api/durable/conversations/", s.handleDurableConversationSubroute)
+	s.mux.HandleFunc("/api/workers", s.handleWorkers)
 }
 
 func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
@@ -556,11 +559,12 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Harness     string `json:"harness"`
-		Prompt      string `json:"prompt"`
-		CWD         string `json:"cwd"`
-		SessionPath string `json:"sessionPath"`
-		Model       string `json:"model"`
+		Harness               string `json:"harness"`
+		Prompt                string `json:"prompt"`
+		CWD                   string `json:"cwd"`
+		SessionPath           string `json:"sessionPath"`
+		Model                 string `json:"model"`
+		DurableConversationID string `json:"durableConversationId"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid json request body")
@@ -594,6 +598,13 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	durableConvID := strings.TrimSpace(req.DurableConversationID)
+	if durableConvID != "" && s.cfg.Runtime != nil {
+		persistCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		_, _ = s.cfg.Runtime.AppendDurableMessage(persistCtx, durableConvID, "user", req.Prompt)
+		cancel()
+	}
+
 	runID := s.runner.NextRunID()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -602,6 +613,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	var assistantText strings.Builder
 	_ = s.runner.Run(r.Context(), harness.RunRequest{
 		RunID:       runID,
 		HarnessID:   h.ID,
@@ -611,6 +623,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		SessionPath: strings.TrimSpace(req.SessionPath),
 		Model:       strings.TrimSpace(req.Model),
 	}, func(ev harness.StreamEvent) {
+		if ev.Type == "text_delta" && ev.Text != "" {
+			assistantText.WriteString(ev.Text)
+		}
 		payload, err := json.Marshal(ev)
 		if err != nil {
 			return
@@ -618,6 +633,14 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, payload)
 		flusher.Flush()
 	})
+
+	if durableConvID != "" && s.cfg.Runtime != nil {
+		if reply := strings.TrimSpace(assistantText.String()); reply != "" {
+			persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _ = s.cfg.Runtime.AppendDurableMessage(persistCtx, durableConvID, "assistant", reply)
+			cancel()
+		}
+	}
 }
 
 func (s *Server) handleChatStop(w http.ResponseWriter, r *http.Request) {
@@ -633,6 +656,187 @@ func (s *Server) handleChatStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"stopped": stopped,
+	})
+}
+
+func (s *Server) handleWorkers(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSON(w, http.StatusOK, runtime.WorkerStatus{
+			Enabled:       false,
+			Kinds:         []string{},
+			ActiveWorkers: 0,
+			IdleMs:        runtime.DefaultWorkerIdleTimeout.Milliseconds(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.Runtime.WorkerStatus())
+}
+
+func (s *Server) handleDurableConversations(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "durable runtime not attached")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		conversations, err := s.cfg.Runtime.ListDurableConversations(ctx)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"conversations": conversations,
+			"count":         len(conversations),
+		})
+	case http.MethodPost:
+		var req struct {
+			Title string `json:"title"`
+			Model string `json:"model"`
+			CWD   string `json:"cwd"`
+		}
+		if r.Body != nil {
+			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		conv, err := s.cfg.Runtime.CreateDurableConversation(ctx, req.Title, s.resolveRequestCWD(req.CWD))
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"conversation": conv,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "durable runtime not attached")
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/durable/conversations/")
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" {
+		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+	convID := strings.TrimSpace(parts[0])
+	action := parts[1]
+
+	switch action {
+	case "entries":
+		s.handleDurableConversationEntries(w, r, convID)
+	case "fork":
+		s.handleDurableConversationFork(w, r, convID)
+	default:
+		writeJSONError(w, http.StatusNotFound, "not found")
+	}
+}
+
+func (s *Server) handleDurableConversationEntries(w http.ResponseWriter, r *http.Request, convID string) {
+	switch r.Method {
+	case http.MethodGet:
+		limit := 500
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		entries, err := s.cfg.Runtime.DurableConversationEntries(ctx, convID, limit)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "invalid conversation id") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"conversationId": convID,
+			"entries":        entries,
+			"count":          len(entries),
+		})
+	case http.MethodPost:
+		var req struct {
+			Role string `json:"role"`
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		if strings.TrimSpace(req.Text) == "" {
+			writeJSONError(w, http.StatusBadRequest, "text is required")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		entry, err := s.cfg.Runtime.AppendDurableMessage(ctx, convID, req.Role, req.Text)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "unsupported") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"conversationId": convID,
+			"entry":          entry,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleDurableConversationFork(w http.ResponseWriter, r *http.Request, convID string) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		EntryID string `json:"entryId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+		return
+	}
+	if strings.TrimSpace(req.EntryID) == "" {
+		writeJSONError(w, http.StatusBadRequest, "entryId is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	conv, err := s.cfg.Runtime.ForkDurableConversation(ctx, convID, req.EntryID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "invalid") {
+			status = http.StatusBadRequest
+		}
+		writeJSONError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"conversation": conv,
+		"parentId":     conv.ParentID,
+		"forkEntryId":  conv.ForkEntryID,
 	})
 }
 

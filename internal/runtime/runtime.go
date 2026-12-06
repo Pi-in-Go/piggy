@@ -148,6 +148,7 @@ type RuntimeStatus struct {
 	ChordError        string              `json:"chordError"`
 	WebBase           string              `json:"webBase,omitempty"`
 	WebScripts        *WebScriptsSnapshot `json:"webScripts,omitempty"`
+	Workers           *WorkerStatus       `json:"workers,omitempty"`
 	DurableActive     bool                `json:"durableActive"`
 	DurablePath       string              `json:"durablePath"`
 	DurableSessions   int                 `json:"durableSessions"`
@@ -459,6 +460,7 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 		},
 		Kinds: []chordapp.AppKindEntry{
 			{Name: "server", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
+			{Name: "worker", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
 			{Name: "web", Kind: chordapp.AppKind{
 				Platform: model.PlatformBrowser,
 				Packages: plugins.HostPackages{
@@ -467,6 +469,7 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 				},
 			}},
 		},
+		Workers: buildWorkerKinds(apiModulePath, webFiles.APIPath),
 		Web: &chordapp.AppWeb{
 			Entry:  webFiles.EntryPath,
 			Paths:  []string{"/", "/*"},
@@ -663,6 +666,8 @@ func (r *Runtime) Status() RuntimeStatus {
 		}
 		st.WebScripts = readWebScriptsSnapshot(chordApp)
 	}
+	workerStatus := r.WorkerStatus()
+	st.Workers = &workerStatus
 	st.DirtyPlugins = dirtyList
 	st.Plugins = discoverPluginsOnDisk(r.builtinPluginsDir, r.userPluginsDir, dirtySet, failedCopy)
 

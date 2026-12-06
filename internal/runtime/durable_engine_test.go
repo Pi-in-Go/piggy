@@ -103,3 +103,115 @@ func TestRuntimeDurableHistoryForkAndRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeDurableOpsAndRestartPersistence(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	opts := Options{
+		DataDir:      filepath.Join(t.TempDir(), "instance"),
+		DisableChord: true,
+	}
+	rt, err := Start(ctx, opts)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	created, err := rt.CreateDurableConversation(ctx, "Sprint planning", t.TempDir())
+	if err != nil {
+		t.Fatalf("CreateDurableConversation: %v", err)
+	}
+	if created.ID == "" || created.Title != "Sprint planning" {
+		t.Fatalf("unexpected created conversation: %+v", created)
+	}
+
+	u1, err := rt.AppendDurableMessage(ctx, created.ID, "user", "Design the durable worker API")
+	if err != nil {
+		t.Fatalf("AppendDurableMessage user: %v", err)
+	}
+	if u1.Role != "user" || u1.Text != "Design the durable worker API" || u1.ID == "" {
+		t.Fatalf("unexpected user entry: %+v", u1)
+	}
+
+	a1, err := rt.AppendDurableMessage(ctx, created.ID, "assistant", "Let's expose /api/durable/conversations and /fork.")
+	if err != nil {
+		t.Fatalf("AppendDurableMessage assistant: %v", err)
+	}
+	if a1.Role != "assistant" || a1.Text != "Let's expose /api/durable/conversations and /fork." {
+		t.Fatalf("unexpected assistant entry: %+v", a1)
+	}
+
+	// Fork at the first user entry so the branch inherits only u1 (not a1).
+	forked, err := rt.ForkDurableConversation(ctx, created.ID, u1.ID)
+	if err != nil {
+		t.Fatalf("ForkDurableConversation: %v", err)
+	}
+	if forked.ID == "" || forked.ID == created.ID {
+		t.Fatalf("expected distinct fork ID, got %+v", forked)
+	}
+	if forked.ParentID != created.ID || forked.ForkEntryID != u1.ID {
+		t.Fatalf("expected parentId=%s forkEntryId=%s, got %+v", created.ID, u1.ID, forked)
+	}
+
+	// Add a divergent reply on the fork.
+	if _, err := rt.AppendDurableMessage(ctx, forked.ID, "assistant", "Alternative fork reply"); err != nil {
+		t.Fatalf("AppendDurableMessage on fork: %v", err)
+	}
+
+	convs, err := rt.ListDurableConversations(ctx)
+	if err != nil {
+		t.Fatalf("ListDurableConversations: %v", err)
+	}
+	if len(convs) < 2 {
+		t.Fatalf("expected at least 2 durable conversations, got %d: %+v", len(convs), convs)
+	}
+
+	// Restart the runtime against the same DataDir and verify full persistence.
+	if err := rt.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	rt2, err := Start(ctx, opts)
+	if err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt2.Close(context.Background())
+	})
+
+	reloadedConvs, err := rt2.ListDurableConversations(ctx)
+	if err != nil {
+		t.Fatalf("ListDurableConversations after restart: %v", err)
+	}
+	var foundOrig, foundFork *DurableConversationSummary
+	for i := range reloadedConvs {
+		c := &reloadedConvs[i]
+		if c.ID == created.ID {
+			foundOrig = c
+		}
+		if c.ID == forked.ID {
+			foundFork = c
+		}
+	}
+	if foundOrig == nil || foundFork == nil {
+		t.Fatalf("expected both conversations after restart, got %+v", reloadedConvs)
+	}
+	if foundFork.ParentID != created.ID || foundFork.ForkEntryID != u1.ID {
+		t.Fatalf("fork ancestry lost after restart: %+v", foundFork)
+	}
+
+	origEntries, err := rt2.DurableConversationEntries(ctx, created.ID, 50)
+	if err != nil {
+		t.Fatalf("DurableConversationEntries orig: %v", err)
+	}
+	if len(origEntries) != 2 || origEntries[0].ID != u1.ID || origEntries[1].ID != a1.ID {
+		t.Fatalf("unexpected orig entries after restart: %+v", origEntries)
+	}
+
+	forkEntries, err := rt2.DurableConversationEntries(ctx, forked.ID, 50)
+	if err != nil {
+		t.Fatalf("DurableConversationEntries fork: %v", err)
+	}
+	if len(forkEntries) != 2 || forkEntries[0].ID != u1.ID || forkEntries[1].Text != "Alternative fork reply" {
+		t.Fatalf("unexpected fork entries after restart: %+v", forkEntries)
+	}
+}

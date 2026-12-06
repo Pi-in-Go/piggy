@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
 func TestValidateBind(t *testing.T) {
@@ -125,5 +129,158 @@ func TestServerEndpoints(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chat/stop", strings.NewReader(`{"runId":"run-999"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/chat/stop = %d", rec.Code)
+	}
+}
+
+func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	workDir := t.TempDir()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		DataDir:      filepath.Join(t.TempDir(), "instance"),
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt.Close(context.Background())
+	})
+
+	srv, err := New(Config{
+		Host:    "127.0.0.1",
+		Port:    0,
+		CWD:     workDir,
+		Runtime: rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	h := srv.Handler()
+
+	// GET /api/workers
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workers", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/workers = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var workersResp runtime.WorkerStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &workersResp); err != nil {
+		t.Fatalf("decode /api/workers: %v", err)
+	}
+	if workersResp.IdleMs <= 0 || workersResp.Kinds == nil {
+		t.Fatalf("unexpected /api/workers payload: %+v", workersResp)
+	}
+
+	// POST /api/durable/conversations
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations", strings.NewReader(`{"title":"API Design"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/durable/conversations = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var createResp struct {
+		Conversation runtime.DurableConversationSummary `json:"conversation"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	convID := createResp.Conversation.ID
+	if convID == "" || createResp.Conversation.Title != "API Design" {
+		t.Fatalf("unexpected created conversation: %+v", createResp.Conversation)
+	}
+
+	// POST /api/durable/conversations/{id}/entries (user + assistant)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"user","text":"Hello durable world"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST entries user = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var userEntryResp struct {
+		ConversationID string                   `json:"conversationId"`
+		Entry          runtime.DurableEntryView `json:"entry"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &userEntryResp); err != nil {
+		t.Fatalf("decode user entry response: %v", err)
+	}
+	if userEntryResp.Entry.ID == "" || userEntryResp.Entry.Role != "user" || userEntryResp.Entry.Text != "Hello durable world" {
+		t.Fatalf("unexpected user entry: %+v", userEntryResp.Entry)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"assistant","text":"Hi there!"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST entries assistant = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/durable/conversations/{id}/entries
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations/"+convID+"/entries", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET entries = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var entriesResp struct {
+		ConversationID string                     `json:"conversationId"`
+		Entries        []runtime.DurableEntryView `json:"entries"`
+		Count          int                        `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &entriesResp); err != nil {
+		t.Fatalf("decode entries response: %v", err)
+	}
+	if entriesResp.Count != 2 || len(entriesResp.Entries) != 2 || entriesResp.Entries[0].Text != "Hello durable world" || entriesResp.Entries[1].Text != "Hi there!" {
+		t.Fatalf("unexpected entries: %+v", entriesResp)
+	}
+
+	// POST /api/durable/conversations/{id}/fork
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/fork", strings.NewReader(`{"entryId":"`+userEntryResp.Entry.ID+`"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST fork = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var forkResp struct {
+		Conversation runtime.DurableConversationSummary `json:"conversation"`
+		ParentID     string                             `json:"parentId"`
+		ForkEntryID  string                             `json:"forkEntryId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &forkResp); err != nil {
+		t.Fatalf("decode fork response: %v", err)
+	}
+	if forkResp.Conversation.ID == "" || forkResp.ParentID != convID || forkResp.ForkEntryID != userEntryResp.Entry.ID {
+		t.Fatalf("unexpected fork response: %+v", forkResp)
+	}
+
+	// GET /api/durable/conversations/{forkId}/entries inherits only up to fork entry
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations/"+forkResp.Conversation.ID+"/entries", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET fork entries = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var forkEntriesResp struct {
+		Entries []runtime.DurableEntryView `json:"entries"`
+		Count   int                        `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &forkEntriesResp); err != nil {
+		t.Fatalf("decode fork entries response: %v", err)
+	}
+	if forkEntriesResp.Count != 1 || forkEntriesResp.Entries[0].ID != userEntryResp.Entry.ID {
+		t.Fatalf("expected 1 inherited entry on fork, got %+v", forkEntriesResp)
+	}
+
+	// GET /api/durable/conversations lists both original and forked conversations
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/durable/conversations = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Conversations []runtime.DurableConversationSummary `json:"conversations"`
+		Count         int                                  `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode list response: %v", err)
+	}
+	if listResp.Count < 2 {
+		t.Fatalf("expected at least 2 conversations in list, got %+v", listResp)
 	}
 }

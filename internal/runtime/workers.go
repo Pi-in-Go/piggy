@@ -1,0 +1,180 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/MichaelKinsy/PiG/chord/delta"
+	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/MichaelKinsy/PiG/chord/next/data"
+	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+)
+
+const (
+	// WorkerEnvVar signals that this piggy process was spawned as a Chord worker.
+	WorkerEnvVar = "PIGGY_CHORD_WORKER"
+	// WorkerAPIEnvVar passes the server's @piggy/app/v1 module path to spawned workers.
+	WorkerAPIEnvVar = "PIGGY_CHORD_API_MODULE"
+	// WorkerWebAPIEnvVar passes the server's @piggy/app/v1/web module path to spawned workers.
+	WorkerWebAPIEnvVar = "PIGGY_CHORD_WEB_API_MODULE"
+	// DefaultWorkerIdleTimeout is the idle shutdown duration for Chord session workers.
+	DefaultWorkerIdleTimeout = 5 * time.Minute
+)
+
+// SessionHostKind is Piggy's per-session Chord worker host kind.
+var SessionHostKind = mustSessionHostKind()
+
+func mustSessionHostKind() *contracts.HostKind {
+	kind, err := contracts.NewHostKind("session", contracts.Prop("id", contracts.Str()))
+	if err != nil {
+		panic(fmt.Sprintf("piggy: define session host kind: %v", err))
+	}
+	return kind
+}
+
+// WorkerStatus describes the runtime's Chord worker configuration and live worker count.
+type WorkerStatus struct {
+	Enabled       bool     `json:"enabled"`
+	Kinds         []string `json:"kinds"`
+	ActiveWorkers int      `json:"activeWorkers"`
+	IdleMs        int64    `json:"idleMs"`
+}
+
+func buildWorkerKinds(apiModulePath, webAPIModulePath string) []chordapp.AppWorkerKind {
+	exe, err := os.Executable()
+	if err != nil || strings.TrimSpace(exe) == "" {
+		return nil
+	}
+	env := map[string]string{
+		WorkerEnvVar:       "1",
+		WorkerAPIEnvVar:    apiModulePath,
+		WorkerWebAPIEnvVar: webAPIModulePath,
+	}
+	return []chordapp.AppWorkerKind{
+		{
+			Kind:     SessionHostKind,
+			Entry:    exe,
+			ExecArgv: []string{"_worker"},
+			Env:      env,
+			Facet:    "worker",
+			Start: func(address contracts.Address, _ context.Context) (delta.JsonValue, error) {
+				return delta.JsonObjectOf(
+					"kind", address.Kind,
+					"key", address.Key,
+				), nil
+			},
+			Authorize: func(data.Principal, contracts.Address) bool { return true },
+			IdleMs:    func() time.Duration { return DefaultWorkerIdleTimeout },
+		},
+	}
+}
+
+// RunWorkerProcess runs the current process as a Chord worker host.
+// It resolves the API module path from args (`--api-module PATH`) or PIGGY_CHORD_API_MODULE,
+// then hands off to chordapp.StartWorker (which blocks until the server stops this worker).
+func RunWorkerProcess(args []string) int {
+	apiModulePath := strings.TrimSpace(os.Getenv(WorkerAPIEnvVar))
+	webAPIModulePath := strings.TrimSpace(os.Getenv(WorkerWebAPIEnvVar))
+
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--api-module":
+			if i+1 < len(args) {
+				apiModulePath = args[i+1]
+				i++
+			}
+		case "--web-api-module":
+			if i+1 < len(args) {
+				webAPIModulePath = args[i+1]
+				i++
+			}
+		}
+	}
+
+	if apiModulePath == "" {
+		tmpDir, err := os.MkdirTemp("", "piggy-worker-api-*")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "piggy worker: create api temp dir: %v\n", err)
+			return 1
+		}
+		defer os.RemoveAll(tmpDir)
+		apiModulePath = tmpDir + string(os.PathSeparator) + "v1.mjs"
+		if err := os.WriteFile(apiModulePath, []byte(piggyAPIv1MJS), 0o644); err != nil {
+			fmt.Fprintf(os.Stderr, "piggy worker: write fallback api module: %v\n", err)
+			return 1
+		}
+	}
+
+	modules := plugins.HostPackages{
+		"@piggy/app/v1": apiModulePath,
+	}
+	if webAPIModulePath != "" {
+		modules["@piggy/app/v1/web"] = webAPIModulePath
+	}
+
+	chordapp.StartWorker(chordapp.WorkerOptions{
+		API: chordapp.AppAPI{
+			Name:     "@piggy/app",
+			Versions: []string{"v1"},
+			Modules:  modules,
+		},
+		Kinds: []chordapp.AppKindEntry{
+			{Name: "server", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
+			{Name: "worker", Kind: chordapp.AppKind{Platform: model.PlatformNode}},
+		},
+		WorkerKinds: []*contracts.HostKind{SessionHostKind},
+		OnError: func(err any) {
+			fmt.Fprintf(os.Stderr, "piggy worker error: %v\n", err)
+		},
+	})
+	return 0
+}
+
+// WorkerStatus returns the runtime's Chord worker status snapshot.
+func (r *Runtime) WorkerStatus() WorkerStatus {
+	r.mu.Lock()
+	chordApp := r.chordApp
+	chordActive := r.chordActive
+	r.mu.Unlock()
+
+	status := WorkerStatus{
+		Enabled:       false,
+		Kinds:         []string{},
+		ActiveWorkers: 0,
+		IdleMs:        DefaultWorkerIdleTimeout.Milliseconds(),
+	}
+	if !chordActive || chordApp == nil || len(chordApp.Workers) == 0 {
+		return status
+	}
+
+	status.Enabled = true
+	for kindName, component := range chordApp.Workers {
+		status.Kinds = append(status.Kinds, kindName)
+		if component == nil {
+			continue
+		}
+		stateObj, _ := component.State().Value().(*delta.JsonObject)
+		if stateObj == nil {
+			continue
+		}
+		for _, key := range stateObj.Keys() {
+			entry, _ := stateObj.Value(key).(*delta.JsonObject)
+			if entry == nil {
+				continue
+			}
+			st, _ := entry.Value("status").(string)
+			if st == string(workers.WorkerRunning) {
+				status.ActiveWorkers++
+			}
+		}
+	}
+	sort.Strings(status.Kinds)
+	return status
+}

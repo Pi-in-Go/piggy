@@ -23,6 +23,9 @@ import (
 // Run dispatches piggy CLI subcommands. If defaultDesktop is non-nil, bare `piggy`
 // (or `piggy desktop` / `piggy --cwd ...`) invokes defaultDesktop; otherwise it starts the web server.
 func Run(args []string, defaultDesktop func([]string) int) int {
+	if os.Getenv(runtime.WorkerEnvVar) == "1" {
+		return runtime.RunWorkerProcess(args)
+	}
 	if len(args) == 0 {
 		if defaultDesktop != nil {
 			return defaultDesktop(nil)
@@ -31,6 +34,8 @@ func Run(args []string, defaultDesktop func([]string) int) int {
 	}
 
 	switch args[0] {
+	case "_worker":
+		return runtime.RunWorkerProcess(args[1:])
 	case "desktop", "gui", "app":
 		if defaultDesktop != nil {
 			return defaultDesktop(args[1:])

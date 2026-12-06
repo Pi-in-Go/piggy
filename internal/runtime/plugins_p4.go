@@ -219,6 +219,7 @@ export default defineFacet(() => {
 				if (sh && typeof sh.setState === "function") {
 					sh.setState({
 						activeRoute: "home",
+						activeDurableId: null,
 						activeSessionId: null,
 						activeSessionPath: null,
 						activeSessionTitle: null,
@@ -248,11 +249,17 @@ export default defineFacet(() => {
 				"min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 			sessionBadge.textContent = "New session";
 
-			left.append(drawerBtn, brand, sessionBadge);
+			const workersBadge = document.createElement("span");
+			workersBadge.className = "piggy-workers-badge";
+			workersBadge.style.cssText =
+				"display:none;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);" +
+				"border:1px solid var(--accent);border-radius:999px;padding:2px 9px;flex-shrink:0;white-space:nowrap;";
+			workersBadge.textContent = "Workers: session";
+
+			left.append(drawerBtn, brand, sessionBadge, workersBadge);
 
 			const right = document.createElement("div");
 			right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
-			const harnessSelect = document.createElement("select");
 			harnessSelect.title = "Select backend harness";
 			harnessSelect.style.cssText =
 				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
@@ -348,7 +355,12 @@ export default defineFacet(() => {
 
 			const syncFromState = (st: Record<string, any> | undefined) => {
 				if (!st || disposed) return;
-				if (st.activeSessionId) {
+				if (st.activeDurableId) {
+					const rawTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
+						("Durable " + String(st.activeDurableId).slice(0, 8));
+					sessionBadge.textContent = "Durable · " + formatBadgeTitle(rawTitle);
+					sessionBadge.title = rawTitle + " (" + String(st.activeDurableId) + ")";
+				} else if (st.activeSessionId) {
 					const found = Array.isArray(st.sessions)
 						? st.sessions.find((s: any) => s.id === st.activeSessionId)
 						: null;
@@ -359,6 +371,16 @@ export default defineFacet(() => {
 				} else {
 					sessionBadge.textContent = "New session";
 					sessionBadge.title = "";
+				}
+				const workersEnabled = Boolean(st.runtime?.workers?.enabled);
+				if (workersEnabled) {
+					const kinds = Array.isArray(st.runtime?.workers?.kinds) && st.runtime.workers.kinds.length > 0
+						? st.runtime.workers.kinds.join(", ")
+						: "session";
+					workersBadge.textContent = "Workers: " + kinds;
+					workersBadge.style.display = "inline-flex";
+				} else {
+					workersBadge.style.display = "none";
 				}
 				const dirtyList = st.runtime && Array.isArray(st.runtime.dirtyPlugins)
 					? st.runtime.dirtyPlugins
@@ -755,6 +777,17 @@ interface SessionGroup {
 	sessions: SessionItem[];
 }
 
+interface DurableConvItem {
+	id: string;
+	parentId?: string;
+	forkEntryId?: string;
+	entryCount: number;
+	createdAt?: string;
+	updatedAt?: string;
+	title?: string;
+	active?: boolean;
+}
+
 const HARNESS_BADGES: Record<string, { label: string; color: string }> = {
 	pig: { label: "PiG", color: "#25c99b" },
 	codex: { label: "Codex", color: "#10b981" },
@@ -791,6 +824,7 @@ export default defineFacet(() => {
 			newBtn.onclick = () => {
 				if (sh && typeof sh.setState === "function") {
 					sh.setState({
+						activeDurableId: null,
 						activeSessionId: null,
 						activeSessionPath: null,
 						activeSessionTitle: null,
@@ -800,6 +834,7 @@ export default defineFacet(() => {
 				}
 				window.dispatchEvent(new CustomEvent("piggy:session-clear"));
 			};
+			header.append(heading, newBtn);
 
 			const searchWrap = document.createElement("div");
 			searchWrap.style.cssText = "padding:8px 10px;border-bottom:1px solid var(--border);";
@@ -817,7 +852,11 @@ export default defineFacet(() => {
 			el.append(header, searchWrap, list);
 
 			let groups: SessionGroup[] = [];
+			let durableConvs: DurableConvItem[] = (sh && typeof sh.getState === "function" && Array.isArray(sh.getState().durableConversations))
+				? sh.getState().durableConversations
+				: [];
 			let activeID = (sh && typeof sh.getState === "function" && sh.getState().activeSessionId) || "";
+			let activeDurableID = (sh && typeof sh.getState === "function" && sh.getState().activeDurableId) || "";
 			let disposed = false;
 
 			const formatSessionTitle = (s: SessionItem): string => {
@@ -828,12 +867,171 @@ export default defineFacet(() => {
 				return s.project ? (s.project + " · " + shortId) : ("Session " + shortId);
 			};
 
+			const formatDurableTitle = (c: DurableConvItem): string => {
+				const raw = (c.title || "").trim();
+				if (raw) return raw;
+				return "Durable " + (c.id || "").slice(0, 8);
+			};
+
+			const openDurable = async (c: DurableConvItem) => {
+				activeDurableID = c.id;
+				activeID = c.id;
+				renderList();
+				if (sh && typeof sh.selectDurableConversation === "function") {
+					await sh.selectDurableConversation(c);
+					return;
+				}
+				const title = formatDurableTitle(c);
+				if (sh && typeof sh.setState === "function") {
+					sh.setState({
+						activeDurableId: c.id,
+						activeSessionId: c.id,
+						activeSessionPath: null,
+						activeSessionTitle: title,
+						activeRoute: "coding",
+					});
+				}
+				try {
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/entries")
+						: await fetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/entries").then((r) => r.json());
+					const entries = Array.isArray(res?.entries) ? res.entries : [];
+					window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
+						detail: {
+							session: { id: c.id, harness: "pig", title, durable: true },
+							durableConversationId: c.id,
+							messages: entries.map((e: any) => ({ ...e, entryId: e.id })),
+						},
+					}));
+				} catch {}
+			};
+
+			const createDurable = async (btn: HTMLButtonElement) => {
+				btn.disabled = true;
+				const prevLabel = btn.textContent || "+ Durable";
+				btn.textContent = "Creating...";
+				try {
+					if (sh && typeof sh.createDurableConversation === "function") {
+						await sh.createDurableConversation();
+						const st = sh.getState();
+						if (Array.isArray(st?.durableConversations)) {
+							durableConvs = st.durableConversations;
+						}
+					} else {
+						const res = await fetch("/api/durable/conversations", {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({}),
+						}).then((r) => r.json());
+						await loadDurable();
+						const conv = res?.conversation || (res?.id ? res : null);
+						if (conv && conv.id) {
+							await openDurable(conv);
+						}
+					}
+				} finally {
+					btn.disabled = false;
+					btn.textContent = prevLabel;
+				}
+			};
+
 			const renderList = () => {
 				if (disposed) return;
 				const q = search.value.trim().toLowerCase();
 				list.innerHTML = "";
 				let shown = 0;
 
+				// Durable Conversations section at top of sidebar
+				const durSection = document.createElement("div");
+				durSection.style.cssText =
+					"margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);";
+
+				const durHeader = document.createElement("div");
+				durHeader.style.cssText =
+					"display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 6px 6px;";
+
+				const durTitle = document.createElement("span");
+				durTitle.textContent = "Durable";
+				durTitle.style.cssText =
+					"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--accent);";
+
+				const newDurBtn = document.createElement("button");
+				newDurBtn.type = "button";
+				newDurBtn.textContent = "+ Durable";
+				newDurBtn.title = "Create a new Durable SQLite conversation";
+				newDurBtn.style.cssText =
+					"background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);" +
+					"border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer;";
+				newDurBtn.onclick = () => {
+					void createDurable(newDurBtn);
+				};
+
+				durHeader.append(durTitle, newDurBtn);
+				durSection.append(durHeader);
+
+				const matchingDur = durableConvs.filter((c) => {
+					if (!q) return true;
+					return (
+						(c.title || "").toLowerCase().includes(q) ||
+						(c.id || "").toLowerCase().includes(q) ||
+						"durable".includes(q) ||
+						(c.parentId ? "fork".includes(q) : false)
+					);
+				});
+
+				if (matchingDur.length === 0) {
+					const emptyDur = document.createElement("div");
+					emptyDur.textContent = q ? "No matching durable conversations." : "No durable conversations yet.";
+					emptyDur.style.cssText = "padding:4px 8px;font-size:11.5px;color:var(--text-dim);";
+					durSection.append(emptyDur);
+				} else {
+					for (const c of matchingDur) {
+						shown++;
+						const row = document.createElement("button");
+						row.type = "button";
+						const isActive = activeDurableID !== "" && activeDurableID === c.id;
+						row.style.cssText =
+							"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
+							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
+							"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
+							"background:" + (isActive ? "var(--accent-soft)" : "transparent") + ";color:var(--text);";
+
+						const leftCol = document.createElement("span");
+						leftCol.style.cssText =
+							"display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden;";
+
+						if (c.parentId) {
+							const forkTag = document.createElement("span");
+							forkTag.textContent = "↳ fork";
+							forkTag.title = "Forked from " + c.parentId;
+							forkTag.style.cssText =
+								"font-size:10px;font-weight:600;color:var(--text-muted);flex-shrink:0;";
+							leftCol.append(forkTag);
+						}
+
+						const labelText = formatDurableTitle(c);
+						const titleSpan = document.createElement("span");
+						titleSpan.textContent = labelText;
+						titleSpan.title = labelText + " (" + c.id + ")";
+						titleSpan.style.cssText =
+							"font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" +
+							(isActive ? "font-weight:600;color:var(--accent);" : "");
+						leftCol.append(titleSpan);
+
+						const badge = document.createElement("span");
+						badge.textContent = "Durable";
+						badge.style.cssText =
+							"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
+							"border:1px solid #25c99b;color:#25c99b;background:rgba(37, 201, 155, 0.12);";
+
+						row.append(leftCol, badge);
+						row.onclick = () => {
+							void openDurable(c);
+						};
+						durSection.append(row);
+					}
+				}
+				list.append(durSection);
 				for (const g of groups) {
 					const matching = (g.sessions || []).filter((s) => {
 						if (!q) return true;
@@ -860,7 +1058,7 @@ export default defineFacet(() => {
 						shown++;
 						const row = document.createElement("button");
 						row.type = "button";
-						const isActive = activeID !== "" && activeID === s.id;
+						const isActive = activeDurableID === "" && activeID !== "" && activeID === s.id;
 						row.style.cssText =
 							"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
 							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
@@ -926,13 +1124,37 @@ export default defineFacet(() => {
 
 			search.oninput = renderList;
 
-			const loadSessions = async () => {
+			const loadDurable = async () => {
 				try {
 					const res = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/sessions")
-						: await fetch("/api/sessions").then((r) => r.json());
+						? await sh.apiFetch("/api/durable/conversations")
+						: await fetch("/api/durable/conversations").then((r) => r.json());
 					if (disposed || !res) return;
-					groups = Array.isArray(res.groups) ? res.groups : [];
+					durableConvs = Array.isArray(res.conversations) ? res.conversations : [];
+					if (sh && typeof sh.setState === "function") {
+						sh.setState({ durableConversations: durableConvs });
+					}
+					renderList();
+				} catch {}
+			};
+
+			const loadSessions = async () => {
+				try {
+					const [sessRes, durRes] = await Promise.all([
+						(sh && typeof sh.apiFetch === "function"
+							? sh.apiFetch("/api/sessions")
+							: fetch("/api/sessions").then((r) => r.json())).catch(() => null),
+						(sh && typeof sh.apiFetch === "function"
+							? sh.apiFetch("/api/durable/conversations")
+							: fetch("/api/durable/conversations").then((r) => r.json())).catch(() => null),
+					]);
+					if (disposed) return;
+					if (sessRes && Array.isArray(sessRes.groups)) {
+						groups = sessRes.groups;
+					}
+					if (durRes && Array.isArray(durRes.conversations)) {
+						durableConvs = durRes.conversations;
+					}
 					renderList();
 				} catch {
 					if (!disposed) {
@@ -944,8 +1166,22 @@ export default defineFacet(() => {
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
 					const nextId = st?.activeSessionId || "";
+					const nextDurId = st?.activeDurableId || "";
+					const nextDurList = Array.isArray(st?.durableConversations) ? st.durableConversations : null;
+					let changed = false;
 					if (nextId !== activeID) {
 						activeID = nextId;
+						changed = true;
+					}
+					if (nextDurId !== activeDurableID) {
+						activeDurableID = nextDurId;
+						changed = true;
+					}
+					if (nextDurList && nextDurList !== durableConvs) {
+						durableConvs = nextDurList;
+						changed = true;
+					}
+					if (changed) {
 						renderList();
 					}
 				})
@@ -1125,6 +1361,8 @@ export default defineFacet(() => {
 				body.append(pre);
 			};
 
+			let lastRolloutSteps: string[] = [];
+
 			const renderPlugins = async () => {
 				const [rt, pl] = await Promise.all([fetchJSON("/api/runtime"), fetchJSON("/api/plugins")]);
 				if (disposed) return;
@@ -1132,14 +1370,43 @@ export default defineFacet(() => {
 
 				const summary = document.createElement("div");
 				summary.style.cssText =
-					"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+					"display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;" +
 					"padding:8px 10px;margin-bottom:10px;background:var(--bg-panel);" +
 					"border:1px solid var(--border);border-radius:8px;";
+				const metaWrap = document.createElement("div");
+				metaWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;min-width:0;";
 				const meta = document.createElement("div");
 				meta.textContent =
 					(rt?.chordActive ? "Chord active" : "Chord inactive") +
 					" · " +
 					(rt?.durableActive ? "Durable active" : "Durable inactive");
+				metaWrap.append(meta);
+
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				const workersInfo = rt?.workers || st?.runtime?.workers;
+				if (workersInfo?.enabled) {
+					const wBadge = document.createElement("span");
+					const kinds = Array.isArray(workersInfo.kinds) && workersInfo.kinds.length > 0
+						? workersInfo.kinds.join(", ")
+						: "session";
+					wBadge.textContent = "Workers: " + kinds;
+					wBadge.style.cssText =
+						"display:inline-flex;align-self:flex-start;font-size:10.5px;font-weight:700;" +
+						"padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);" +
+						"border:1px solid var(--accent);";
+					metaWrap.append(wBadge);
+				}
+
+				const rolloutSteps = lastRolloutSteps.length > 0
+					? lastRolloutSteps
+					: (Array.isArray(st?.lastApplySteps) ? st.lastApplySteps : []);
+				const rolloutEl = document.createElement("div");
+				rolloutEl.style.cssText = "font-size:11px;font-family:var(--mono);color:var(--text-muted);";
+				if (rolloutSteps.length > 0) {
+					rolloutEl.textContent = "Rollout: " + rolloutSteps.join(" → ");
+					metaWrap.append(rolloutEl);
+				}
+
 				const applyBtn = document.createElement("button");
 				applyBtn.type = "button";
 				applyBtn.textContent = "Apply Changes";
@@ -1149,20 +1416,27 @@ export default defineFacet(() => {
 				applyBtn.onclick = async () => {
 					applyBtn.disabled = true;
 					applyBtn.textContent = "Applying...";
+					rolloutEl.textContent = "Rollout: server → session → web";
+					if (!rolloutEl.parentElement) metaWrap.append(rolloutEl);
 					try {
+						let res: any = null;
 						if (sh && typeof sh.applyPlugins === "function") {
-							await sh.applyPlugins();
+							res = await sh.applyPlugins();
 						} else {
-							await fetch("/api/plugins/apply", { method: "POST" });
+							res = await fetch("/api/plugins/apply", { method: "POST" }).then((r) => r.json());
+						}
+						if (Array.isArray(res?.steps) && res.steps.length > 0) {
+							lastRolloutSteps = res.steps.map(String);
+						} else {
+							lastRolloutSteps = ["server", "session", "web"];
 						}
 						await renderPlugins();
 					} finally {
 						applyBtn.disabled = false;
 					}
 				};
-				summary.append(meta, applyBtn);
+				summary.append(metaWrap, applyBtn);
 				body.append(summary);
-
 				const plugins = Array.isArray(pl?.plugins) ? pl.plugins : [];
 				for (const p of plugins) {
 					const card = document.createElement("div");
@@ -1299,6 +1573,7 @@ interface ToolCallItem {
 
 interface TurnItem {
 	id: string;
+	entryId?: string;
 	role: "user" | "assistant";
 	harness: string;
 	text: string;
@@ -1344,12 +1619,40 @@ function renderBasicMarkdown(text: string): string {
 		.replace(/\n/g, "<br>");
 }
 
+async function forkFromEntry(conversationId: string, entryId: string): Promise<void> {
+	const sh = getShell();
+	if (!conversationId || !entryId) return;
+	if (sh && typeof sh.forkDurableConversation === "function") {
+		await sh.forkDurableConversation(conversationId, entryId);
+		return;
+	}
+	const res = await fetch("/api/durable/conversations/" + encodeURIComponent(conversationId) + "/fork", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ entryId }),
+	}).then((r) => r.json());
+	const conv = res?.conversation || (res?.id ? res : null);
+	if (conv && conv.id && sh && typeof sh.selectDurableConversation === "function") {
+		await sh.selectDurableConversation(conv);
+	}
+}
+
 async function sendPromptSSE(prompt: string): Promise<void> {
 	const trimmed = prompt.trim();
 	if (!trimmed || transcriptState.streaming) return;
 
 	const sh = getShell();
 	const st = sh && typeof sh.getState === "function" ? sh.getState() : ({} as any);
+	const durableConversationId = (st && st.activeDurableId) ? String(st.activeDurableId) : "";
+
+	if (trimmed === "/fork") {
+		if (!durableConversationId) return;
+		const latestEntry = [...transcriptState.turns].reverse().find((t) => Boolean(t.entryId));
+		if (!latestEntry || !latestEntry.entryId) return;
+		await forkFromEntry(durableConversationId, latestEntry.entryId);
+		return;
+	}
+
 	const harness = (st && st.activeHarness) ? String(st.activeHarness) : "pig";
 	const cwd = (st && st.cwd) ? String(st.cwd) : "";
 	const sessionPath = (st && st.activeSessionPath) ? String(st.activeSessionPath) : "";
@@ -1390,7 +1693,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		const resp = await fetch("/api/chat/stream", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model }),
+			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model, durableConversationId }),
 		});
 		const runHeader = resp.headers.get("X-Piggy-Run-ID");
 		if (runHeader) {
@@ -1399,7 +1702,6 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 				sh.setState({ activeRunId: runHeader });
 			}
 		}
-
 		if (!resp.ok || !resp.body) {
 			assistantTurn.error = "Stream request failed (" + resp.status + ")";
 			return;
@@ -1464,6 +1766,9 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 			sh.setState({ streaming: false, activeRunId: null });
 		}
 		notifyTranscript();
+		if (durableConversationId && sh && typeof sh.selectDurableConversation === "function") {
+			void sh.selectDurableConversation(durableConversationId);
+		}
 	}
 }
 
@@ -1506,10 +1811,35 @@ export default defineFacet(() => {
 					const wrap = document.createElement("article");
 					wrap.style.cssText = "max-width:860px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px;";
 
+					const shNow = getShell();
+					const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
 					const head = document.createElement("div");
-					head.textContent = turn.role === "user" ? "You" : ("Assistant · " + turn.harness);
-					head.style.cssText = "font-size:11.5px;font-weight:700;color:var(--text-dim);";
-
+					head.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+						"font-size:11.5px;font-weight:700;color:var(--text-dim);";
+					const headLabel = document.createElement("span");
+					headLabel.textContent = turn.role === "user" ? "You" : ("Assistant · " + turn.harness);
+					head.append(headLabel);
+					if (activeDurId && turn.entryId) {
+						const forkBtn = document.createElement("button");
+						forkBtn.type = "button";
+						forkBtn.textContent = "Fork";
+						forkBtn.title = "Fork durable conversation from this turn";
+						forkBtn.style.cssText =
+							"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+							"border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:600;cursor:pointer;";
+						forkBtn.onclick = async () => {
+							forkBtn.disabled = true;
+							forkBtn.textContent = "Forking...";
+							try {
+								await forkFromEntry(activeDurId, turn.entryId!);
+							} catch {
+								forkBtn.disabled = false;
+								forkBtn.textContent = "Fork";
+							}
+						};
+						head.append(forkBtn);
+					}
 					const card = document.createElement("div");
 					card.style.cssText =
 						"padding:12px 14px;border-radius:10px;border:1px solid var(--border);" +
@@ -1574,6 +1904,7 @@ export default defineFacet(() => {
 					.filter((m: any) => m && (m.role === "user" || m.role === "assistant"))
 					.map((m: any, idx: number) => ({
 						id: String(m.id || ("hist-" + idx)),
+						entryId: m.entryId ? String(m.entryId) : undefined,
 						role: m.role === "user" ? "user" : "assistant",
 						harness: String(m.harness || harness || "pig"),
 						text: String(m.text ?? m.content ?? ""),

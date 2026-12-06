@@ -432,8 +432,20 @@ export interface ModelInfo {
   images?: boolean;
 }
 
+export interface DurableConversation {
+  id: string;
+  parentId?: string;
+  forkEntryId?: string;
+  entryCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+  title?: string;
+  active?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
+  entryId?: string;
   role: "user" | "assistant" | "system";
   content: string;
   harness?: string;
@@ -452,6 +464,8 @@ export interface ShellState {
   cwd: string;
   harnesses: HarnessInfo[];
   sessions: SessionInfo[];
+  durableConversations: DurableConversation[];
+  activeDurableId: string | null;
   activeSessionId: string | null;
   activeSessionPath: string | null;
   activeSessionTitle: string | null;
@@ -466,6 +480,7 @@ export interface ShellState {
   inspectorTab: "files" | "diff" | "plugins";
   applying: boolean;
   lastApplyMessage: string;
+  lastApplySteps: string[];
   hotReloadCount: number;
   loadedPlugins: string[];
 }
@@ -503,7 +518,11 @@ export interface PiggyShell {
   apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T>;
   applyPlugins(): Promise<any>;
   refreshData(): Promise<void>;
-  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string }): Promise<void>;
+  refreshDurableConversations(): Promise<DurableConversation[]>;
+  selectDurableConversation(conv: DurableConversation | string): Promise<void>;
+  createDurableConversation(opts?: { title?: string; model?: string; cwd?: string }): Promise<DurableConversation | null>;
+  forkDurableConversation(conversationId: string, entryId: string): Promise<DurableConversation | null>;
+  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string }): Promise<void>;
   stopRun(runId?: string): Promise<void>;
   selectSession(session: SessionInfo): Promise<void>;
   selectFile(relPath: string): Promise<void>;
@@ -567,6 +586,7 @@ const piggyWebEntryTS = `import "./tokens.css";
 import * as piggyWebAPI from "./piggy-web-api.ts";
 import type {
   ChatMessage,
+  DurableConversation,
   FacetHost,
   ModelInfo,
   PiggyShell,
@@ -616,6 +636,8 @@ function createPiggyShell(): PiggyShell & {
     cwd: "",
     harnesses: [],
     sessions: [],
+    durableConversations: [],
+    activeDurableId: null,
     activeSessionId: null,
     activeSessionPath: null,
     activeSessionTitle: null,
@@ -630,6 +652,7 @@ function createPiggyShell(): PiggyShell & {
     inspectorTab: "files",
     applying: false,
     lastApplyMessage: "",
+    lastApplySteps: [],
     hotReloadCount: 0,
     loadedPlugins: [],
   };
@@ -850,13 +873,26 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
+  async function refreshDurableConversations(): Promise<DurableConversation[]> {
+    try {
+      const res = await apiFetch<any>("/api/durable/conversations");
+      const list: DurableConversation[] = Array.isArray(res?.conversations) ? res.conversations : [];
+      setState({ durableConversations: list });
+      return list;
+    } catch (err) {
+      console.error("[piggy] refreshDurableConversations failed:", err);
+      return state.durableConversations;
+    }
+  }
+
   async function refreshData() {
     try {
-      const [rt, fl, sess, mdl] = await Promise.all([
+      const [rt, fl, sess, mdl, dur] = await Promise.all([
         apiFetch<any>("/api/runtime").catch(() => null),
         apiFetch<any>("/api/fleet").catch(() => null),
         apiFetch<any>("/api/sessions").catch(() => null),
         apiFetch<any>("/api/models").catch(() => null),
+        apiFetch<any>("/api/durable/conversations").catch(() => null),
       ]);
       const harnesses = Array.isArray(fl?.harnesses) ? fl.harnesses : state.harnesses;
       let activeHarness = state.activeHarness;
@@ -875,6 +911,9 @@ function createPiggyShell(): PiggyShell & {
         : Array.isArray(sess?.groups)
           ? sess.groups.flatMap((g: any) => Array.isArray(g?.sessions) ? g.sessions : [])
           : state.sessions;
+      const durableConversations: DurableConversation[] = Array.isArray(dur?.conversations)
+        ? dur.conversations
+        : state.durableConversations;
       setState({
         runtime: rt ?? state.runtime,
         harnesses,
@@ -883,6 +922,7 @@ function createPiggyShell(): PiggyShell & {
         activeModel,
         cwd,
         sessions: flatSessions,
+        durableConversations,
       });
       if (rt?.webScripts) {
         await syncWebScripts(rt.webScripts);
@@ -902,7 +942,7 @@ function createPiggyShell(): PiggyShell & {
   }
 
   async function applyPlugins() {
-    setState({ applying: true, lastApplyMessage: "Applying plugins..." });
+    setState({ applying: true, lastApplyMessage: "Applying plugins (server → session → web)..." });
     try {
       const res = await apiFetch<any>("/api/plugins/apply", { method: "POST" });
       if (res?.webScripts) {
@@ -912,10 +952,13 @@ function createPiggyShell(): PiggyShell & {
       if (rt?.webScripts) {
         await syncWebScripts(rt.webScripts);
       }
+      const steps: string[] = Array.isArray(res?.steps) ? res.steps.map(String) : [];
+      const stepSummary = steps.length > 0 ? (" (" + steps.join(" → ") + ")") : "";
       setState({
         applying: false,
         runtime: rt ?? state.runtime,
-        lastApplyMessage: res?.ok ? ("Applied #" + res.applyCount) : (res?.error || "Apply failed"),
+        lastApplySteps: steps,
+        lastApplyMessage: res?.ok ? ("Applied #" + res.applyCount + stepSummary) : (res?.error || "Apply failed"),
       });
       return res;
     } catch (err: any) {
@@ -924,11 +967,14 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
-  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string }) {
+  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string }) {
     const text = (prompt || "").trim();
     if (!text || state.streaming) return;
     const harness = opts?.harness || state.activeHarness || "pig";
     const model = opts?.model !== undefined ? opts.model : state.activeModel;
+    const durableConversationId = opts?.durableConversationId !== undefined
+      ? opts.durableConversationId
+      : (state.activeDurableId || "");
     const userMsg: ChatMessage = {
       id: "u-" + Date.now(),
       role: "user",
@@ -963,6 +1009,7 @@ function createPiggyShell(): PiggyShell & {
           cwd: opts?.cwd || state.cwd,
           sessionPath: opts?.sessionPath || state.activeSessionPath || "",
           model: model || "",
+          durableConversationId: durableConversationId || "",
         }),
       });
       const runId = res.headers.get("X-Piggy-Run-ID");
@@ -1025,10 +1072,92 @@ function createPiggyShell(): PiggyShell & {
     setState({ streaming: false, activeRunId: null });
   }
 
+  async function selectDurableConversation(convOrId: DurableConversation | string) {
+    const id = typeof convOrId === "string" ? convOrId : convOrId.id;
+    if (!id) return;
+    const existing = typeof convOrId === "string"
+      ? state.durableConversations.find((c) => c.id === id)
+      : convOrId;
+    const title = (existing?.title && existing.title.trim())
+      ? existing.title.trim()
+      : ("Durable " + id.slice(0, 8));
+    setState({
+      activeDurableId: id,
+      activeSessionId: id,
+      activeSessionPath: null,
+      activeSessionTitle: title,
+      activeRoute: "coding",
+    });
+    let entries: any[] = [];
+    try {
+      const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id) + "/entries");
+      if (Array.isArray(res?.entries)) {
+        entries = res.entries;
+      }
+    } catch (err) {
+      console.error("[piggy] failed to load durable entries:", err);
+    }
+    const normalized: ChatMessage[] = entries.map((e: any, idx: number) => ({
+      id: String(e.id || ("dur-" + idx)),
+      entryId: e.id ? String(e.id) : undefined,
+      role: (e.role === "user" || e.role === "system" ? e.role : "assistant"),
+      content: String(e.text ?? e.content ?? ""),
+      harness: state.activeHarness || "pig",
+      timestamp: String(e.timestamp || ""),
+    }));
+    setState({
+      activeDurableId: id,
+      messages: normalized,
+      activeRoute: "coding",
+    });
+    window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
+      detail: {
+        session: { id, harness: state.activeHarness || "pig", title, durable: true },
+        durableConversationId: id,
+        messages: entries.map((e: any) => ({ ...e, entryId: e.id })),
+      },
+    }));
+  }
+
+  async function createDurableConversation(opts?: { title?: string; model?: string; cwd?: string }): Promise<DurableConversation | null> {
+    const res = await apiFetch<any>("/api/durable/conversations", {
+      method: "POST",
+      body: JSON.stringify({
+        title: opts?.title || "",
+        model: opts?.model || state.activeModel || "",
+        cwd: opts?.cwd || state.cwd || "",
+      }),
+    });
+    const conv: DurableConversation | null = res?.conversation || (res?.id ? res : null);
+    await refreshDurableConversations();
+    if (conv && conv.id) {
+      await selectDurableConversation(conv);
+    }
+    return conv;
+  }
+
+  async function forkDurableConversation(conversationId: string, entryId: string): Promise<DurableConversation | null> {
+    if (!conversationId || !entryId) return null;
+    const res = await apiFetch<any>(
+      "/api/durable/conversations/" + encodeURIComponent(conversationId) + "/fork",
+      {
+        method: "POST",
+        body: JSON.stringify({ entryId }),
+      }
+    );
+    const conv: DurableConversation | null = res?.conversation || (res?.id ? res : null);
+    await refreshDurableConversations();
+    if (conv && conv.id) {
+      await selectDurableConversation(conv);
+    }
+    return conv;
+  }
+
   async function selectSession(session: SessionInfo) {
     const sessPath = session.path || session.filePath || "";
     const sessTitle = session.title || session.id;
     setState({
+      activeDurableId: null,
       activeSessionId: session.id,
       activeSessionPath: sessPath || null,
       activeSessionTitle: sessTitle,
@@ -1193,7 +1322,7 @@ function createPiggyShell(): PiggyShell & {
     mainEl.innerHTML = "";
     const mainScroll = document.createElement("div");
     mainScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px;";
-    const showHome = state.activeRoute === "home" && !state.activeSessionId && state.messages.length === 0 && getViews("home").length > 0;
+    const showHome = state.activeRoute === "home" && !state.activeSessionId && !state.activeDurableId && state.messages.length === 0 && getViews("home").length > 0;
     if (showHome) {
       renderSlotViews(mainScroll, "home");
       const homeView = mainScroll.firstElementChild as HTMLElement | null;
@@ -1442,6 +1571,10 @@ function createPiggyShell(): PiggyShell & {
     apiFetch,
     applyPlugins,
     refreshData,
+    refreshDurableConversations,
+    selectDurableConversation,
+    createDurableConversation,
+    forkDurableConversation,
     sendPrompt,
     stopRun,
     selectSession,

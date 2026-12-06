@@ -384,6 +384,49 @@ html, body {
   border-color: var(--pg-border);
 }
 .pg-muted { color: var(--pg-text-muted); font-size: 12px; }
+@keyframes pg-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+.pg-prose pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-family: var(--pg-font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+.pg-prose code {
+  font-family: var(--pg-font-mono);
+  font-size: 12.5px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.pg-prose pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.piggy-home-tile {
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.piggy-home-tile:hover {
+  border-color: var(--accent) !important;
+  background: var(--bg-hover) !important;
+  transform: translateY(-1px);
+}
+.piggy-recent-row {
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.piggy-recent-row:hover {
+  border-color: var(--border) !important;
+  background: var(--bg-hover) !important;
+}
 
 @media (max-width: 980px) {
   .pg-body { grid-template-columns: 1fr; }
@@ -457,7 +500,7 @@ export interface ChatMessage {
 
 export interface ShellState {
   theme: "dark" | "light";
-  activeRoute: "home" | "coding" | "sessions" | "plugins";
+  activeRoute: "home" | "coding" | "admin" | "sessions" | "plugins";
   activeHarness: string;
   models: ModelInfo[];
   activeModel: string;
@@ -629,7 +672,7 @@ function createPiggyShell(): PiggyShell & {
   })();
   let state: ShellState = {
     theme: (localStorage.getItem("piggy.theme") === "light" ? "light" : "dark"),
-    activeRoute: "home",
+    activeRoute: "coding",
     activeHarness: "pig",
     models: [],
     activeModel: savedModel,
@@ -1258,6 +1301,26 @@ function createPiggyShell(): PiggyShell & {
   }
 
   let activeInspectorId = "";
+  let activeAdminTab = "plugins";
+
+  window.addEventListener("piggy:open-inspector", (ev: Event) => {
+    const detail = (ev as CustomEvent).detail || {};
+    if (detail.viewId) {
+      activeInspectorId = String(detail.viewId);
+    }
+    if (detail.tab) {
+      (globalThis as any).__piggyCodingTab = String(detail.tab);
+      window.dispatchEvent(new CustomEvent("piggy:coding-tab", { detail: { tab: String(detail.tab) } }));
+    }
+    scheduleRender();
+  });
+  window.addEventListener("piggy:open-admin", (ev: Event) => {
+    const detail = (ev as CustomEvent).detail || {};
+    if (detail.tab) {
+      activeAdminTab = String(detail.tab);
+    }
+    setState({ activeRoute: "admin" });
+  });
 
   function renderTabbedInspector(container: HTMLElement) {
     const insViews = getViews("inspector");
@@ -1318,28 +1381,119 @@ function createPiggyShell(): PiggyShell & {
     return insViews.length;
   }
 
+  function renderAdminRoute(container: HTMLElement) {
+    container.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "max-width:920px;width:100%;margin:28px auto;padding:0 24px 48px;display:flex;flex-direction:column;gap:16px;";
+
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;";
+    const h1 = document.createElement("h1");
+    h1.textContent = "Admin & Settings";
+    h1.style.cssText = "margin:0;font-size:20px;font-weight:700;color:var(--text);letter-spacing:-0.01em;";
+    head.append(h1);
+
+    const tabsDef: Array<{ id: string; label: string; viewId: string; codingTab?: string }> = [
+      { id: "plugins", label: "Plugins & Reload", viewId: "piggy.coding.inspector", codingTab: "plugins" },
+      { id: "providers", label: "Providers & Models", viewId: "piggy.providers.inspector" },
+      { id: "secrets", label: "Secrets", viewId: "piggy.secrets.inspector" },
+      { id: "admin", label: "Runtime Admin", viewId: "piggy.admin.inspector" },
+      { id: "environments", label: "Environments", viewId: "piggy.environments.inspector" },
+    ];
+
+    const tabRow = document.createElement("div");
+    tabRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px;";
+    for (const t of tabsDef) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = t.label;
+      const on = activeAdminTab === t.id;
+      btn.style.cssText =
+        "padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;" +
+        "border:1px solid " + (on ? "var(--accent)" : "var(--border)") + ";" +
+        "background:" + (on ? "var(--accent-soft)" : "var(--bg-elev)") + ";" +
+        "color:" + (on ? "var(--accent)" : "var(--text-muted)") + ";";
+      btn.onclick = () => {
+        activeAdminTab = t.id;
+        if (t.codingTab) {
+          (globalThis as any).__piggyCodingTab = t.codingTab;
+        }
+        scheduleRender();
+      };
+      tabRow.append(btn);
+    }
+
+    const panelCard = document.createElement("div");
+    panelCard.style.cssText =
+      "background:var(--bg-elev);border:1px solid var(--border);border-radius:12px;overflow:hidden;min-height:360px;display:flex;flex-direction:column;";
+
+    const activeTabDef = tabsDef.find((t) => t.id === activeAdminTab) || tabsDef[0];
+    if (activeTabDef.codingTab) {
+      (globalThis as any).__piggyCodingTab = activeTabDef.codingTab;
+    }
+    const insViews = getViews("inspector");
+    const chosen = insViews.find((v) => v.id === activeTabDef.viewId) || insViews[0];
+    if (chosen) {
+      const key = "admin::" + chosen.id;
+      const oldCleanup = renderCleanups.get(key);
+      if (oldCleanup) {
+        renderCleanups.delete(key);
+        try { oldCleanup(); } catch (_) {}
+      }
+      const hostEl = document.createElement("div");
+      hostEl.className = "pg-slot-view";
+      hostEl.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;";
+      hostEl.dataset.viewId = chosen.id;
+      hostEl.dataset.plugin = chosen.pluginName;
+      panelCard.appendChild(hostEl);
+      try {
+        const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
+        if (typeof cleanup === "function") renderCleanups.set(key, cleanup);
+      } catch (err) {
+        hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
+      }
+    } else {
+      panelCard.style.padding = "18px";
+      panelCard.textContent = "Admin views loading...";
+    }
+
+    wrap.append(head, tabRow, panelCard);
+    container.appendChild(wrap);
+  }
+
   function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
     mainEl.innerHTML = "";
-    const mainScroll = document.createElement("div");
-    mainScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px;";
-    const showHome = state.activeRoute === "home" && !state.activeSessionId && !state.activeDurableId && state.messages.length === 0 && getViews("home").length > 0;
-    if (showHome) {
-      renderSlotViews(mainScroll, "home");
-      const homeView = mainScroll.firstElementChild as HTMLElement | null;
+    if (state.activeRoute === "home" && getViews("home").length > 0) {
+      const homeScroll = document.createElement("div");
+      homeScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+      renderSlotViews(homeScroll, "home");
+      const homeView = homeScroll.firstElementChild as HTMLElement | null;
       if (homeView) {
-        homeView.style.cssText = "flex:1;min-height:100%;display:flex;align-items:center;justify-content:center;";
+        homeView.style.cssText = "flex:1;min-height:100%;display:flex;flex-direction:column;";
       }
-    } else if (renderSlotViews(mainScroll, "transcript") > 0) {
+      mainEl.appendChild(homeScroll);
+      return;
+    }
+    if (state.activeRoute === "admin" || state.activeRoute === "plugins") {
+      const adminScroll = document.createElement("div");
+      adminScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+      renderAdminRoute(adminScroll);
+      mainEl.appendChild(adminScroll);
+      return;
+    }
+    const mainScroll = document.createElement("div");
+    mainScroll.style.cssText = "flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;";
+    if (renderSlotViews(mainScroll, "transcript") > 0) {
       const trView = mainScroll.firstElementChild as HTMLElement | null;
       if (trView) {
-        trView.style.cssText = "flex:1;min-height:100%;display:flex;flex-direction:column;";
+        trView.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
       }
     } else {
       renderSlotViews(mainScroll, "home");
     }
     mainEl.appendChild(mainScroll);
     const composerWrap = document.createElement("div");
-    composerWrap.style.cssText = "flex-shrink:0;border-top:1px solid var(--border);background:var(--bg-elev);";
+    composerWrap.style.cssText = "flex-shrink:0;background:var(--bg);";
     renderSlotViews(composerWrap, "composer");
     const ta = composerWrap.querySelector<HTMLTextAreaElement>("textarea");
     if (ta && draftValue && !ta.value) ta.value = draftValue;

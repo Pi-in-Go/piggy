@@ -202,89 +202,156 @@ export default defineFacet(() => {
 
 			const left = document.createElement("div");
 			left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;-webkit-app-region:no-drag;";
+
 			const drawerBtn = document.createElement("button");
 			drawerBtn.type = "button";
 			drawerBtn.className = "piggy-btn piggy-mobile-toggle";
 			drawerBtn.textContent = "☰";
 			drawerBtn.title = "Toggle sessions sidebar";
 			drawerBtn.style.cssText =
-				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:8px;padding:4px 8px;cursor:pointer;font-size:13px;flex-shrink:0;";
+				"background:transparent;color:var(--text-muted);border:1px solid transparent;" +
+				"border-radius:7px;padding:3px 7px;cursor:pointer;font-size:13px;line-height:1;flex-shrink:0;";
 			drawerBtn.onclick = () => {
 				window.dispatchEvent(new CustomEvent("piggy:toggle-sidebar"));
 			};
 
-			const brand = document.createElement("div");
-			brand.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;flex-shrink:0;";
+			const brand = document.createElement("button");
+			brand.type = "button";
+			brand.title = "Go to Home";
+			brand.style.cssText =
+				"display:inline-flex;align-items:center;gap:7px;cursor:pointer;flex-shrink:0;" +
+				"background:transparent;border:0;padding:2px 4px;border-radius:7px;color:var(--text);";
 			brand.onclick = () => {
-				if (sh && typeof sh.setState === "function") {
-					sh.setState({
-						activeRoute: "home",
-						activeDurableId: null,
-						activeSessionId: null,
-						activeSessionPath: null,
-						activeSessionTitle: null,
-						messages: [],
-					});
-				} else if (sh && typeof sh.setRoute === "function") {
+				if (sh && typeof sh.setRoute === "function") {
 					sh.setRoute("home");
+				} else if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeRoute: "home" });
 				}
-				window.dispatchEvent(new CustomEvent("piggy:session-clear"));
 			};
 			const logo = document.createElement("img");
 			logo.src = "/logo.png";
 			logo.alt = "Piggy";
-			logo.width = 24;
-			logo.height = 24;
+			logo.width = 22;
+			logo.height = 22;
 			logo.style.cssText = "image-rendering:pixelated;border-radius:5px;display:block;";
 			const title = document.createElement("span");
 			title.textContent = "Piggy";
-			title.style.cssText = "font-weight:700;font-size:15px;letter-spacing:-0.01em;color:var(--text);";
+			title.style.cssText = "font-weight:700;font-size:14.5px;letter-spacing:-0.015em;color:var(--text);";
 			brand.append(logo, title);
 
-			const sessionBadge = document.createElement("span");
-			sessionBadge.className = "piggy-session-badge";
-			sessionBadge.style.cssText =
-				"font-size:12px;color:var(--text-muted);background:var(--bg-panel);" +
-				"border:1px solid var(--border);border-radius:999px;padding:2px 10px;" +
-				"min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-			sessionBadge.textContent = "New session";
+			// App Switcher (WorkspaceSwitcher parity: Home / Coding / Admin)
+			const switcher = document.createElement("nav");
+			switcher.setAttribute("aria-label", "App switcher");
+			switcher.style.cssText =
+				"display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;" +
+				"background:var(--bg);border:1px solid var(--border);flex-shrink:0;";
+			const routes: Array<{ id: "home" | "coding" | "admin"; label: string }> = [
+				{ id: "home", label: "Home" },
+				{ id: "coding", label: "Coding" },
+				{ id: "admin", label: "Admin" },
+			];
+			const routeBtns = new Map<string, HTMLButtonElement>();
+			for (const r of routes) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.textContent = r.label;
+				btn.style.cssText =
+					"border:0;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;cursor:pointer;" +
+					"background:transparent;color:var(--text-muted);line-height:1.3;";
+				btn.onclick = () => {
+					if (sh && typeof sh.setRoute === "function") {
+						sh.setRoute(r.id);
+					} else if (sh && typeof sh.setState === "function") {
+						sh.setState({ activeRoute: r.id });
+					}
+				};
+				routeBtns.set(r.id, btn);
+				switcher.append(btn);
+			}
 
-			const workersBadge = document.createElement("span");
-			workersBadge.className = "piggy-workers-badge";
-			workersBadge.style.cssText =
-				"display:none;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);" +
-				"border:1px solid var(--accent);border-radius:999px;padding:2px 9px;flex-shrink:0;white-space:nowrap;";
-			workersBadge.textContent = "Workers: session";
+			// Breadcrumb (hidden on Home)
+			const breadcrumb = document.createElement("div");
+			breadcrumb.className = "piggy-breadcrumb";
+			breadcrumb.style.cssText =
+				"display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;" +
+				"font-size:12px;color:var(--text-muted);white-space:nowrap;";
+			const crumbSep1 = document.createElement("span");
+			crumbSep1.textContent = "/";
+			crumbSep1.style.color = "var(--text-dim)";
+			const crumbApp = document.createElement("span");
+			crumbApp.textContent = "Coding";
+			crumbApp.style.cssText = "color:var(--text-muted);font-weight:500;flex-shrink:0;";
+			const crumbSep2 = document.createElement("span");
+			crumbSep2.textContent = "/";
+			crumbSep2.style.color = "var(--text-dim)";
+			const crumbTitle = document.createElement("span");
+			crumbTitle.className = "piggy-session-badge";
+			crumbTitle.textContent = "New session";
+			crumbTitle.style.cssText =
+				"color:var(--text);font-weight:500;min-width:0;max-width:260px;" +
+				"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+			breadcrumb.append(crumbSep1, crumbApp, crumbSep2, crumbTitle);
 
-			left.append(drawerBtn, brand, sessionBadge, workersBadge);
+			left.append(drawerBtn, brand, switcher, breadcrumb);
 
 			const right = document.createElement("div");
 			right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;-webkit-app-region:no-drag;";
-			const harnessSelect = document.createElement("select");
-			harnessSelect.title = "Select backend harness";
-			harnessSelect.style.cssText =
-				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;";
-			const defaultOpt = document.createElement("option");
-			defaultOpt.value = "pig";
-			defaultOpt.textContent = "pig";
-			harnessSelect.append(defaultOpt);
-			harnessSelect.onchange = () => {
-				const val = harnessSelect.value || "pig";
-				if (sh && typeof sh.setHarness === "function") {
-					sh.setHarness(val);
-				} else if (sh && typeof sh.setState === "function") {
-					sh.setState({ activeHarness: val });
+
+			// Plugins / Apply chip (keeps "Live Reload" in title for test contract & clarity)
+			const reloadBtn = document.createElement("button");
+			reloadBtn.type = "button";
+			reloadBtn.title = "Live Reload — Run piggy apply to hot-reload Chord plugins";
+			reloadBtn.style.cssText =
+				"display:inline-flex;align-items:center;gap:6px;background:var(--bg);color:var(--text);" +
+				"border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:11.5px;" +
+				"font-weight:600;cursor:pointer;line-height:1.3;";
+			const reloadDot = document.createElement("span");
+			reloadDot.style.cssText =
+				"width:7px;height:7px;border-radius:999px;background:var(--accent);flex-shrink:0;";
+			const reloadLabel = document.createElement("span");
+			reloadLabel.textContent = "Plugins · Apply";
+			reloadBtn.append(reloadDot, reloadLabel);
+			reloadBtn.onclick = async () => {
+				reloadBtn.disabled = true;
+				reloadLabel.textContent = "Applying...";
+				try {
+					if (sh && typeof sh.applyPlugins === "function") {
+						await sh.applyPlugins();
+					} else {
+						await fetch("/api/plugins/apply", { method: "POST" });
+					}
+					reloadLabel.textContent = "Applied";
+					setTimeout(() => {
+						if (!disposed) syncFromState(sh && typeof sh.getState === "function" ? sh.getState() : undefined);
+					}, 1400);
+				} catch {
+					reloadLabel.textContent = "Apply Failed";
+					setTimeout(() => {
+						if (!disposed) syncFromState(sh && typeof sh.getState === "function" ? sh.getState() : undefined);
+					}, 2000);
+				} finally {
+					reloadBtn.disabled = false;
 				}
-				window.dispatchEvent(new CustomEvent("piggy:harness-change", { detail: { harness: val } }));
 			};
+
+			// Connection indicator
+			const connChip = document.createElement("span");
+			connChip.title = "Connected to local Piggy Chord runtime";
+			connChip.style.cssText =
+				"display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;" +
+				"font-size:11.5px;color:var(--text-muted);background:transparent;";
+			const connDot = document.createElement("span");
+			connDot.style.cssText =
+				"width:7px;height:7px;border-radius:999px;background:var(--accent);flex-shrink:0;";
+			const connText = document.createElement("span");
+			connText.textContent = "Connected";
+			connChip.append(connDot, connText);
 
 			const themeBtn = document.createElement("button");
 			themeBtn.type = "button";
 			themeBtn.style.cssText =
-				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;";
+				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
 			const syncThemeLabel = () => {
 				themeBtn.textContent = theme === "dark" ? "Light" : "Dark";
 				themeBtn.title = theme === "dark" ? "Switch to pig.light" : "Switch to pig.dark";
@@ -299,48 +366,18 @@ export default defineFacet(() => {
 				syncThemeLabel();
 			};
 
-			const reloadBtn = document.createElement("button");
-			reloadBtn.type = "button";
-			reloadBtn.textContent = "Live Reload";
-			reloadBtn.title = "Run piggy apply to hot-reload Chord plugins";
-			reloadBtn.style.cssText =
-				"background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);" +
-				"border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;cursor:pointer;";
-			reloadBtn.onclick = async () => {
-				reloadBtn.disabled = true;
-				reloadBtn.textContent = "Applying...";
-				try {
-					if (sh && typeof sh.applyPlugins === "function") {
-						await sh.applyPlugins();
-					} else {
-						await fetch("/api/plugins/apply", { method: "POST" });
-					}
-					reloadBtn.textContent = "Applied";
-					setTimeout(() => {
-						reloadBtn.textContent = "Live Reload";
-					}, 1500);
-				} catch {
-					reloadBtn.textContent = "Apply Failed";
-					setTimeout(() => {
-						reloadBtn.textContent = "Live Reload";
-					}, 2000);
-				} finally {
-					reloadBtn.disabled = false;
-				}
-			};
-
 			const inspectorBtn = document.createElement("button");
 			inspectorBtn.type = "button";
 			inspectorBtn.textContent = "Inspector";
 			inspectorBtn.title = "Toggle right workspace inspector";
 			inspectorBtn.style.cssText =
-				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;";
+				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
 			inspectorBtn.onclick = () => {
 				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
 			};
 
-			right.append(harnessSelect, themeBtn, reloadBtn, inspectorBtn);
+			right.append(reloadBtn, connChip, themeBtn, inspectorBtn);
 			bar.append(left, right);
 			el.append(bar);
 
@@ -357,75 +394,73 @@ export default defineFacet(() => {
 
 			const syncFromState = (st: Record<string, any> | undefined) => {
 				if (!st || disposed) return;
-				if (st.activeDurableId) {
-					const rawTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
-						("Durable " + String(st.activeDurableId).slice(0, 8));
-					sessionBadge.textContent = "Durable · " + formatBadgeTitle(rawTitle);
-					sessionBadge.title = rawTitle + " (" + String(st.activeDurableId) + ")";
-				} else if (st.activeSessionId) {
-					const found = Array.isArray(st.sessions)
-						? st.sessions.find((s: any) => s.id === st.activeSessionId)
-						: null;
-					const rawTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
-						(found && found.title ? String(found.title) : String(st.activeSessionId));
-					sessionBadge.textContent = formatBadgeTitle(rawTitle);
-					sessionBadge.title = rawTitle;
-				} else {
-					sessionBadge.textContent = "New session";
-					sessionBadge.title = "";
+				const route = String(st.activeRoute || "coding");
+				const isHome = route === "home";
+				const isAdmin = route === "admin" || route === "plugins";
+				const activeTabKey = isHome ? "home" : (isAdmin ? "admin" : "coding");
+
+				drawerBtn.style.display = isHome || isAdmin ? "none" : "inline-flex";
+				inspectorBtn.style.display = isHome ? "none" : "inline-flex";
+				breadcrumb.style.display = isHome ? "none" : "flex";
+
+				for (const [id, btn] of routeBtns.entries()) {
+					const on = id === activeTabKey;
+					btn.style.background = on ? "var(--bg-hover)" : "transparent";
+					btn.style.color = on ? "var(--accent)" : "var(--text-muted)";
 				}
-				const workersEnabled = Boolean(st.runtime?.workers?.enabled);
-				if (workersEnabled) {
-					const kinds = Array.isArray(st.runtime?.workers?.kinds) && st.runtime.workers.kinds.length > 0
-						? st.runtime.workers.kinds.join(", ")
-						: "session";
-					workersBadge.textContent = "Workers: " + kinds;
-					workersBadge.style.display = "inline-flex";
+
+				if (isAdmin) {
+					crumbApp.textContent = "Admin";
+					crumbSep2.style.display = "none";
+					crumbTitle.style.display = "none";
 				} else {
-					workersBadge.style.display = "none";
+					crumbApp.textContent = "Coding";
+					crumbSep2.style.display = "inline";
+					crumbTitle.style.display = "inline";
+					if (st.activeDurableId) {
+						const rawTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
+							("Durable " + String(st.activeDurableId).slice(0, 8));
+						crumbTitle.textContent = "Durable · " + formatBadgeTitle(rawTitle);
+						crumbTitle.title = rawTitle + " (" + String(st.activeDurableId) + ")";
+					} else if (st.activeSessionId) {
+						const found = Array.isArray(st.sessions)
+							? st.sessions.find((s: any) => s.id === st.activeSessionId)
+							: null;
+						const rawTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
+							(found && found.title ? String(found.title) : String(st.activeSessionId));
+						crumbTitle.textContent = formatBadgeTitle(rawTitle);
+						crumbTitle.title = rawTitle;
+					} else {
+						crumbTitle.textContent = "Start";
+						crumbTitle.title = "";
+					}
 				}
+
+				const pluginCount = Array.isArray(st.runtime?.plugins)
+					? st.runtime.plugins.length
+					: (Array.isArray(st.loadedPlugins) ? st.loadedPlugins.length : 0);
+				const chordActive = st.runtime ? Boolean(st.runtime.chordActive) : true;
 				const dirtyList = st.runtime && Array.isArray(st.runtime.dirtyPlugins)
 					? st.runtime.dirtyPlugins
 					: [];
+				reloadDot.style.background = dirtyList.length > 0
+					? "var(--warn, #f0c674)"
+					: (chordActive ? "var(--accent)" : "var(--text-dim)");
+				connDot.style.background = chordActive ? "var(--accent)" : "var(--text-dim)";
+				connText.textContent = chordActive ? "Connected" : "Offline";
 				if (!reloadBtn.disabled) {
-					reloadBtn.textContent = dirtyList.length > 0
-						? "Live Reload (" + dirtyList.length + ")"
-						: "Live Reload";
-				}
-				if (st.activeHarness && harnessSelect.value !== st.activeHarness) {
-					harnessSelect.value = String(st.activeHarness);
+					if (dirtyList.length > 0) {
+						reloadLabel.textContent = "Apply (" + dirtyList.length + ")";
+						reloadBtn.style.borderColor = "var(--accent)";
+						reloadBtn.style.color = "var(--accent)";
+					} else {
+						reloadLabel.textContent = (pluginCount > 0 ? pluginCount + " plugins" : "Plugins") + " · Apply";
+						reloadBtn.style.borderColor = "var(--border)";
+						reloadBtn.style.color = "var(--text)";
+					}
 				}
 			};
 
-			const loadFleet = async () => {
-				try {
-					const res = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/fleet")
-						: await fetch("/api/fleet").then((r) => r.json());
-					if (disposed || !res || !Array.isArray(res.harnesses)) return;
-					const prev = harnessSelect.value || "pig";
-					harnessSelect.innerHTML = "";
-					let hasPig = false;
-					for (const h of res.harnesses) {
-						const opt = document.createElement("option");
-						opt.value = h.id;
-						opt.textContent = h.name ? h.id + " (" + h.name + ")" : h.id;
-						if (h.id === "pig") hasPig = true;
-						harnessSelect.append(opt);
-					}
-					if (!hasPig) {
-						const opt = document.createElement("option");
-						opt.value = "pig";
-						opt.textContent = "pig (PiG Core)";
-						harnessSelect.prepend(opt);
-					}
-					harnessSelect.value = Array.from(harnessSelect.options).some((o) => o.value === prev)
-						? prev
-						: "pig";
-				} catch {}
-			};
-
-			void loadFleet();
 			if (sh && typeof sh.getState === "function") {
 				syncFromState(sh.getState());
 			}
@@ -445,7 +480,7 @@ export default defineFacet(() => {
 // 2. @piggy/layout (upstream apps/p4/plugins/layout)
 // ---------------------------------------------------------------------------
 
-const p4LayoutWebTS = `import { defineFacet, registerView } from "@piggy/app/v1/web";
+const p4LayoutWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
 
 const GRID_KEY = "piggy.layout.grid";
 
@@ -457,11 +492,11 @@ interface GridState {
 }
 
 function loadGrid(): GridState {
-	// Match upstream apps/p4 Coding 2-pane default (left rail + main session view; right inspector opens on demand).
+	// Match upstream apps/p4 Coding 2-pane default (18rem/280px left rail + main session view; right inspector opens on demand).
 	const defaults: GridState = {
 		sidebarOpen: true,
 		inspectorOpen: false,
-		sidebarWidth: 270,
+		sidebarWidth: 280,
 		inspectorWidth: 340,
 	};
 	try {
@@ -495,6 +530,7 @@ export default defineFacet(() => {
 		title: "Piggy AppFrame",
 		order: 10,
 		render(el: HTMLElement) {
+			const sh = getShell();
 			const state = loadGrid();
 			let mobileDrawerOpen = false;
 
@@ -538,7 +574,21 @@ export default defineFacet(() => {
 			frame.append(sidebar, main, inspector);
 			el.append(frame);
 
+			const getRoute = (): string => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				return st && st.activeRoute ? String(st.activeRoute) : "coding";
+			};
+
 			const applyGrid = () => {
+				const route = getRoute();
+				const isHome = route === "home";
+				const isAdmin = route === "admin" || route === "plugins";
+				if (isHome) {
+					frame.style.gridTemplateColumns = "minmax(0, 1fr)";
+					sidebar.style.display = "none";
+					inspector.style.display = "none";
+					return;
+				}
 				const narrow = window.innerWidth < 900;
 				if (narrow) {
 					frame.style.gridTemplateColumns = "minmax(0, 1fr)";
@@ -548,7 +598,7 @@ export default defineFacet(() => {
 					sidebar.style.left = "0";
 					sidebar.style.width = "min(85vw, 300px)";
 					sidebar.style.zIndex = "30";
-					sidebar.style.display = mobileDrawerOpen ? "flex" : "none";
+					sidebar.style.display = !isAdmin && mobileDrawerOpen ? "flex" : "none";
 					inspector.style.display = "none";
 				} else {
 					sidebar.style.position = "";
@@ -557,10 +607,11 @@ export default defineFacet(() => {
 					sidebar.style.left = "";
 					sidebar.style.width = "";
 					sidebar.style.zIndex = "";
-					const leftCol = state.sidebarOpen ? state.sidebarWidth + "px" : "0px";
+					const showLeft = !isAdmin && state.sidebarOpen;
+					const leftCol = showLeft ? state.sidebarWidth + "px" : "0px";
 					const rightCol = state.inspectorOpen ? state.inspectorWidth + "px" : "0px";
 					frame.style.gridTemplateColumns = leftCol + " minmax(0, 1fr) " + rightCol;
-					sidebar.style.display = state.sidebarOpen ? "flex" : "none";
+					sidebar.style.display = showLeft ? "flex" : "none";
 					inspector.style.display = state.inspectorOpen ? "flex" : "none";
 				}
 				saveGrid(state);
@@ -568,6 +619,10 @@ export default defineFacet(() => {
 
 			const onToggleInspector = () => {
 				state.inspectorOpen = !state.inspectorOpen;
+				applyGrid();
+			};
+			const onOpenInspector = () => {
+				state.inspectorOpen = true;
 				applyGrid();
 			};
 			const onToggleSidebar = () => {
@@ -581,14 +636,18 @@ export default defineFacet(() => {
 			const onResize = () => applyGrid();
 
 			window.addEventListener("piggy:toggle-inspector", onToggleInspector);
+			window.addEventListener("piggy:open-inspector", onOpenInspector);
 			window.addEventListener("piggy:toggle-sidebar", onToggleSidebar);
 			window.addEventListener("resize", onResize);
+			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => applyGrid()) : undefined;
 			applyGrid();
 
 			return () => {
 				window.removeEventListener("piggy:toggle-inspector", onToggleInspector);
+				window.removeEventListener("piggy:open-inspector", onOpenInspector);
 				window.removeEventListener("piggy:toggle-sidebar", onToggleSidebar);
 				window.removeEventListener("resize", onResize);
+				if (typeof unsub === "function") unsub();
 				el.innerHTML = "";
 			};
 		},
@@ -625,24 +684,13 @@ export default defineFacet((host) => {
 
 const p4HomeWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
 
-const QUICK_PROMPTS = [
-	{
-		title: "Inspect workspace",
-		prompt: "Summarize this repository structure and recent git status.",
-	},
-	{
-		title: "Run tests",
-		prompt: "Run the unit tests in this repo and report any failures.",
-	},
-	{
-		title: "Explain architecture",
-		prompt: "Walk through the main entrypoints and key modules in this codebase.",
-	},
-	{
-		title: "Review uncommitted diff",
-		prompt: "Review the current git diff for bugs, edge cases, and style issues.",
-	},
-];
+interface AppTile {
+	id: string;
+	title: string;
+	subtitle: string;
+	icon: string;
+	action: () => void;
+}
 
 export default defineFacet(() => {
 	return registerView({
@@ -653,79 +701,263 @@ export default defineFacet(() => {
 		render(el: HTMLElement) {
 			const sh = getShell();
 			el.innerHTML = "";
-			el.style.cssText = "width:100%;min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px;";
+			el.style.cssText = "width:100%;min-height:100%;display:flex;flex-direction:column;background:var(--bg);";
 
-			const wrap = document.createElement("div");
-			wrap.style.cssText =
-				"width:100%;max-width:640px;margin:auto;padding:28px 24px;text-align:center;" +
-				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;";
+			const container = document.createElement("div");
+			container.className = "piggy-home-container";
+			container.style.cssText =
+				"width:100%;max-width:760px;margin:48px auto;padding:0 24px 48px;display:flex;flex-direction:column;gap:28px;";
+
+			// Clean header with 44x44 /logo.png, Piggy heading, concise subtitle
+			const header = document.createElement("div");
+			header.style.cssText = "display:flex;align-items:center;gap:14px;";
 
 			const logo = document.createElement("img");
 			logo.src = "/logo.png";
 			logo.alt = "Piggy";
-			logo.width = 56;
-			logo.height = 56;
-			logo.style.cssText = "image-rendering:pixelated;border-radius:10px;margin:0 auto 12px;display:block;";
+			logo.width = 44;
+			logo.height = 44;
+			logo.style.cssText = "image-rendering:pixelated;border-radius:10px;display:block;flex-shrink:0;";
+
+			const headText = document.createElement("div");
+			headText.style.cssText = "display:flex;flex-direction:column;gap:3px;min-width:0;";
 
 			const h1 = document.createElement("h1");
 			h1.textContent = "Piggy";
-			h1.style.cssText = "margin:0 0 6px;font-size:22px;font-weight:700;color:var(--text);";
+			h1.style.cssText = "margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em;color:var(--text);line-height:1.2;";
 
 			const statusEl = document.createElement("p");
-			statusEl.textContent = "Connecting to Chord + Durable runtime...";
-			statusEl.style.cssText = "margin:0 0 20px;font-size:13px;color:var(--text-muted);";
+			statusEl.textContent = "PiG · Chord live · Durable SQLite · 20 plugins";
+			statusEl.style.cssText = "margin:0;font-size:13px;color:var(--text-muted);";
 
-			const cards = document.createElement("div");
-			cards.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;text-align:left;";
+			headText.append(h1, statusEl);
+			header.append(logo, headText);
 
-			for (const item of QUICK_PROMPTS) {
-				const btn = document.createElement("button");
-				btn.type = "button";
-				btn.style.cssText =
-					"background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;" +
-					"padding:12px;cursor:pointer;text-align:left;color:var(--text);";
-				const heading = document.createElement("div");
-				heading.textContent = item.title;
-				heading.style.cssText = "font-weight:600;font-size:13px;margin-bottom:4px;color:var(--accent);";
-				const desc = document.createElement("div");
-				desc.textContent = item.prompt;
-				desc.style.cssText = "font-size:12px;color:var(--text-muted);line-height:1.4;";
-				btn.append(heading, desc);
-				btn.onclick = () => {
-					if (sh && typeof sh.setRoute === "function") {
-						sh.setRoute("coding");
-					}
-					// Allow transcript view to mount before dispatching prompt
-					setTimeout(() => {
-						window.dispatchEvent(new CustomEvent("piggy:send-prompt", { detail: { prompt: item.prompt } }));
-					}, 0);
-				};
-				cards.append(btn);
+			// Apps section (AppTiles 3-column responsive grid)
+			const appsSection = document.createElement("section");
+			appsSection.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+
+			const appsHeading = document.createElement("h2");
+			appsHeading.textContent = "Apps";
+			appsHeading.style.cssText =
+				"margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);";
+
+			const grid = document.createElement("div");
+			grid.className = "piggy-app-tiles";
+			grid.style.cssText =
+				"display:grid;grid-template-columns:repeat(auto-fill,minmax(216px,1fr));gap:12px;";
+
+			const openCodingWithInspector = (viewId: string, tab?: string) => {
+				if (sh && typeof sh.setRoute === "function") {
+					sh.setRoute("coding");
+				}
+				setTimeout(() => {
+					window.dispatchEvent(new CustomEvent("piggy:open-inspector", { detail: { viewId, tab } }));
+				}, 0);
+			};
+
+			const openAdminTab = (tab: string) => {
+				window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab } }));
+			};
+
+			const tiles: AppTile[] = [
+				{
+					id: "coding",
+					title: "Coding",
+					subtitle: "Code & sessions",
+					icon: "⌘",
+					action: () => {
+						if (sh && typeof sh.setRoute === "function") sh.setRoute("coding");
+					},
+				},
+				{
+					id: "durable",
+					title: "Durable Sessions",
+					subtitle: "24/7 resumable & /fork",
+					icon: "◈",
+					action: () => {
+						if (sh && typeof sh.createDurableConversation === "function") {
+							void sh.createDurableConversation();
+						} else if (sh && typeof sh.setRoute === "function") {
+							sh.setRoute("coding");
+						}
+					},
+				},
+				{
+					id: "notes",
+					title: "Notes",
+					subtitle: "Workspace scratchpad",
+					icon: "✎",
+					action: () => openCodingWithInspector("piggy.notes.scratchpad"),
+				},
+				{
+					id: "plugins",
+					title: "Plugins & Live Reload",
+					subtitle: "20 Chord plugins · piggy apply",
+					icon: "⚡",
+					action: () => openAdminTab("plugins"),
+				},
+				{
+					id: "files",
+					title: "Workspace Files & Diff",
+					subtitle: "Browse files & git diff",
+					icon: "▤",
+					action: () => openCodingWithInspector("piggy.coding.inspector", "files"),
+				},
+				{
+					id: "settings",
+					title: "Settings & Providers",
+					subtitle: "Models, secrets, backends",
+					icon: "⚙",
+					action: () => openAdminTab("providers"),
+				},
+			];
+
+			for (const tile of tiles) {
+				const card = document.createElement("button");
+				card.type = "button";
+				card.className = "piggy-home-tile";
+				card.style.cssText =
+					"display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;" +
+					"padding:16px;border-radius:12px;cursor:pointer;" +
+					"background:var(--bg-elev);border:1px solid var(--border);color:var(--text);";
+
+				const iconEl = document.createElement("span");
+				iconEl.textContent = tile.icon;
+				iconEl.style.cssText =
+					"display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;" +
+					"border-radius:8px;background:var(--accent-soft);color:var(--accent);font-size:15px;font-weight:700;";
+
+				const titleEl = document.createElement("div");
+				titleEl.textContent = tile.title;
+				titleEl.style.cssText = "font-size:14px;font-weight:600;color:var(--text);line-height:1.3;";
+
+				const subEl = document.createElement("div");
+				subEl.textContent = tile.subtitle;
+				subEl.style.cssText = "font-size:12px;color:var(--text-muted);line-height:1.4;";
+
+				card.append(iconEl, titleEl, subEl);
+				card.onclick = tile.action;
+				grid.append(card);
 			}
 
-			wrap.append(logo, h1, statusEl, cards);
-			el.append(wrap);
+			appsSection.append(appsHeading, grid);
+
+			// Subtle Recent sessions section underneath (top 4)
+			const recentSection = document.createElement("section");
+			recentSection.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+
+			const recentHeading = document.createElement("h2");
+			recentHeading.textContent = "Recent sessions";
+			recentHeading.style.cssText =
+				"margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);";
+
+			const recentList = document.createElement("div");
+			recentList.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px;";
+
+			recentSection.append(recentHeading, recentList);
+
+			container.append(header, appsSection, recentSection);
+			el.append(container);
+
 			let disposed = false;
+
+			const formatSessionLabel = (s: any): string => {
+				const raw = String(s.title || "").trim();
+				const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+				if (raw && !isUUID.test(raw)) return raw;
+				const shortId = String(s.id || raw || "session").slice(0, 8);
+				return s.project ? (s.project + " · " + shortId) : ("Session " + shortId);
+			};
+
+			const renderRecent = (st: any) => {
+				if (disposed) return;
+				recentList.innerHTML = "";
+				const items: Array<{ label: string; meta: string; onClick: () => void }> = [];
+				const dur = Array.isArray(st?.durableConversations) ? st.durableConversations : [];
+				for (const c of dur.slice(0, 2)) {
+					items.push({
+						label: (c.title && String(c.title).trim()) || ("Durable " + String(c.id || "").slice(0, 8)),
+						meta: "Durable · " + (c.entryCount || 0) + " entries",
+						onClick: () => {
+							if (sh && typeof sh.selectDurableConversation === "function") {
+								void sh.selectDurableConversation(c);
+							}
+						},
+					});
+				}
+				const sess = Array.isArray(st?.sessions) ? st.sessions : [];
+				for (const s of sess) {
+					if (items.length >= 4) break;
+					items.push({
+						label: formatSessionLabel(s),
+						meta: (s.harness || "pig") + (s.project ? " · " + s.project : ""),
+						onClick: () => {
+							if (sh && typeof sh.selectSession === "function") {
+								void sh.selectSession(s);
+							}
+						},
+					});
+				}
+				if (items.length === 0) {
+					recentSection.style.display = "none";
+					return;
+				}
+				recentSection.style.display = "flex";
+				for (const item of items.slice(0, 4)) {
+					const row = document.createElement("button");
+					row.type = "button";
+					row.className = "piggy-recent-row";
+					row.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;" +
+						"padding:10px 12px;border-radius:10px;cursor:pointer;" +
+						"background:var(--bg-elev);border:1px solid transparent;color:var(--text);min-width:0;";
+					const titleSpan = document.createElement("span");
+					titleSpan.textContent = item.label;
+					titleSpan.style.cssText =
+						"font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+					const metaSpan = document.createElement("span");
+					metaSpan.textContent = item.meta;
+					metaSpan.style.cssText = "font-size:11.5px;color:var(--text-muted);flex-shrink:0;";
+					row.append(titleSpan, metaSpan);
+					row.onclick = item.onClick;
+					recentList.append(row);
+				}
+			};
+
+			const syncRuntime = (rt: any) => {
+				if (disposed || !rt) return;
+				const chordTxt = rt.chordActive ? "Chord live" : "Chord offline";
+				const durTxt = rt.durableActive ? "Durable SQLite" : "Durable offline";
+				const pluginCount = Array.isArray(rt.plugins) ? rt.plugins.length : 20;
+				statusEl.textContent = "PiG · " + chordTxt + " · " + durTxt + " · " + pluginCount + " plugins";
+			};
+
+			if (sh && typeof sh.getState === "function") {
+				const st = sh.getState();
+				syncRuntime(st.runtime);
+				renderRecent(st);
+			}
+			const unsub = sh && typeof sh.subscribe === "function"
+				? sh.subscribe((st: any) => {
+					syncRuntime(st.runtime);
+					renderRecent(st);
+				})
+				: undefined;
+
 			const loadRuntime = async () => {
 				try {
 					const rt = sh && typeof sh.apiFetch === "function"
 						? await sh.apiFetch("/api/runtime")
 						: await fetch("/api/runtime").then((r) => r.json());
-					if (disposed || !rt) return;
-					const chordTxt = rt.chordActive ? "Chord live" : "Chord offline";
-					const durTxt = rt.durableActive
-						? "Durable SQLite (" + (rt.durableSessions || 0) + " sessions)"
-						: "Durable offline";
-					const pluginCount = Array.isArray(rt.plugins) ? rt.plugins.length : 0;
-					statusEl.textContent = chordTxt + " · " + durTxt + " · " + pluginCount + " plugins";
-				} catch {
-					if (!disposed) statusEl.textContent = "Local Piggy workspace ready";
-				}
+					syncRuntime(rt);
+				} catch {}
 			};
 			void loadRuntime();
 
 			return () => {
 				disposed = true;
+				if (typeof unsub === "function") unsub();
 				el.innerHTML = "";
 			};
 		},
@@ -1247,9 +1479,11 @@ export default defineFacet(() => {
 
 			el.append(tabBar, body);
 
-			let activeTab: TabID = "files";
+			const initialTab = (globalThis as any).__piggyCodingTab as TabID | undefined;
+			let activeTab: TabID = (initialTab && ["files", "diff", "plugins", "backends"].includes(initialTab))
+				? initialTab
+				: "files";
 			let disposed = false;
-
 			const tabs: Array<{ id: TabID; label: string }> = [
 				{ id: "files", label: "Files" },
 				{ id: "diff", label: "Git Diff" },
@@ -1497,11 +1731,22 @@ export default defineFacet(() => {
 				}
 			};
 
+			const onCodingTab = (ev: Event) => {
+				const detail = (ev as CustomEvent).detail || {};
+				if (detail.tab && ["files", "diff", "plugins", "backends"].includes(detail.tab)) {
+					activeTab = detail.tab as TabID;
+					syncTabs();
+					void renderTab();
+				}
+			};
+			window.addEventListener("piggy:coding-tab", onCodingTab);
+
 			syncTabs();
 			void renderTab();
 
 			return () => {
 				disposed = true;
+				window.removeEventListener("piggy:coding-tab", onCodingTab);
 				el.innerHTML = "";
 			};
 		},
@@ -1582,6 +1827,7 @@ interface TurnItem {
 	thinking: string;
 	tools: ToolCallItem[];
 	error: string;
+	timestamp?: string;
 }
 
 const transcriptState: {
@@ -1672,6 +1918,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		thinking: "",
 		tools: [],
 		error: "",
+		timestamp: new Date().toISOString(),
 	});
 
 	const assistantTurn: TurnItem = {
@@ -1682,6 +1929,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		thinking: "",
 		tools: [],
 		error: "",
+		timestamp: new Date().toISOString(),
 	};
 	transcriptState.turns.push(assistantTurn);
 	transcriptState.streaming = true;
@@ -1792,36 +2040,182 @@ export default defineFacet(() => {
 		title: "Transcript",
 		order: 10,
 		render(el: HTMLElement) {
+			const sh = getShell();
 			el.innerHTML = "";
+			el.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
+
+			// Minimal SessionHeader (upstream session-header.tsx)
+			const sessionHeader = document.createElement("div");
+			sessionHeader.className = "piggy-session-header";
+			sessionHeader.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:10px;" +
+				"padding:9px 20px;border-bottom:1px solid var(--border);background:var(--bg);flex-shrink:0;";
+
+			const shLeft = document.createElement("div");
+			shLeft.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;";
+
+			const statusDot = document.createElement("span");
+			statusDot.style.cssText =
+				"width:8px;height:8px;border-radius:999px;background:var(--accent);flex-shrink:0;";
+
+			const shTitle = document.createElement("span");
+			shTitle.textContent = "New session";
+			shTitle.style.cssText =
+				"font-size:13.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
+			const shPill = document.createElement("span");
+			shPill.style.cssText =
+				"display:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;flex-shrink:0;" +
+				"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
+
+			shLeft.append(statusDot, shTitle, shPill);
+
+			const shRight = document.createElement("div");
+			shRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+
+			const shInspectorBtn = document.createElement("button");
+			shInspectorBtn.type = "button";
+			shInspectorBtn.textContent = "Workspace";
+			shInspectorBtn.title = "Toggle workspace inspector";
+			shInspectorBtn.style.cssText =
+				"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+			shInspectorBtn.onclick = () => {
+				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
+			};
+			shRight.append(shInspectorBtn);
+
+			sessionHeader.append(shLeft, shRight);
+
 			const timeline = document.createElement("div");
 			timeline.style.cssText =
-				"flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px;";
-			el.append(timeline);
+				"flex:1;min-height:0;overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;gap:20px;";
+			el.append(sessionHeader, timeline);
+
+			const formatShortTime = (raw?: string): string => {
+				if (!raw) return "";
+				try {
+					const d = new Date(raw);
+					if (isNaN(d.getTime())) return "";
+					return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+				} catch {
+					return "";
+				}
+			};
+
+			const syncHeader = () => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				const isStreaming = Boolean(transcriptState.streaming || (st && st.streaming));
+				statusDot.style.animation = isStreaming ? "pg-pulse 1.1s ease-in-out infinite" : "none";
+				statusDot.title = isStreaming ? "Streaming response" : "Ready";
+
+				const hasActive = Boolean(st?.activeDurableId || st?.activeSessionId || transcriptState.turns.length > 0);
+				sessionHeader.style.display = hasActive ? "flex" : "none";
+				if (!hasActive) return;
+
+				if (st?.activeDurableId) {
+					const conv = Array.isArray(st.durableConversations)
+						? st.durableConversations.find((c: any) => c.id === st.activeDurableId)
+						: null;
+					shTitle.textContent = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
+						("Durable " + String(st.activeDurableId).slice(0, 8));
+					shPill.textContent = conv?.parentId ? "Durable · ↳ fork" : "Durable";
+					shPill.style.display = "inline-flex";
+				} else if (st?.activeSessionId) {
+					shTitle.textContent = (st.activeSessionTitle && String(st.activeSessionTitle)) || String(st.activeSessionId);
+					shPill.style.display = "none";
+				} else {
+					shTitle.textContent = "New session";
+					shPill.style.display = "none";
+				}
+			};
 
 			const renderTurns = () => {
+				syncHeader();
 				timeline.innerHTML = "";
 				if (transcriptState.turns.length === 0) {
+					// Upstream apps/p4 clean Start screen
 					const empty = document.createElement("div");
 					empty.style.cssText =
-						"margin:auto;max-width:480px;text-align:center;color:var(--text-muted);font-size:13px;";
-					empty.textContent = "Start a conversation below or select a session from the sidebar.";
+						"margin:auto;max-width:440px;width:100%;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 12px;";
+
+					const logo = document.createElement("img");
+					logo.src = "/logo.png";
+					logo.alt = "Piggy";
+					logo.width = 40;
+					logo.height = 40;
+					logo.style.cssText = "image-rendering:pixelated;border-radius:9px;opacity:0.95;";
+
+					const heading = document.createElement("h2");
+					heading.textContent = "Pick a session or start a new one";
+					heading.style.cssText = "margin:0;font-size:16px;font-weight:600;color:var(--text);letter-spacing:-0.01em;";
+
+					const sub = document.createElement("p");
+					sub.textContent = "Select a conversation from the left rail, or type below to start coding.";
+					sub.style.cssText = "margin:0;font-size:13px;color:var(--text-muted);line-height:1.5;";
+
+					const actions = document.createElement("div");
+					actions.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;justify-content:center;";
+
+					const newSessionBtn = document.createElement("button");
+					newSessionBtn.type = "button";
+					newSessionBtn.textContent = "+ New Session";
+					newSessionBtn.style.cssText =
+						"background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;" +
+						"padding:7px 14px;font-size:12.5px;font-weight:600;cursor:pointer;";
+					newSessionBtn.onclick = () => {
+						const ta = document.querySelector<HTMLTextAreaElement>("textarea");
+						if (ta) ta.focus();
+					};
+
+					const newDurableBtn = document.createElement("button");
+					newDurableBtn.type = "button";
+					newDurableBtn.textContent = "+ Durable";
+					newDurableBtn.style.cssText =
+						"background:var(--bg-elev);color:var(--accent);border:1px solid var(--accent);" +
+						"border-radius:8px;padding:7px 14px;font-size:12.5px;font-weight:600;cursor:pointer;";
+					newDurableBtn.onclick = () => {
+						if (sh && typeof sh.createDurableConversation === "function") {
+							void sh.createDurableConversation();
+						}
+					};
+
+					actions.append(newSessionBtn, newDurableBtn);
+					empty.append(logo, heading, sub, actions);
 					timeline.append(empty);
 					return;
 				}
 
-				for (const turn of transcriptState.turns) {
-					const wrap = document.createElement("article");
-					wrap.style.cssText = "max-width:860px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px;";
+				const col = document.createElement("div");
+				col.style.cssText = "max-width:780px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;";
 
-					const shNow = getShell();
-					const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
+				const shNow = getShell();
+				const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
+
+				for (const turn of transcriptState.turns) {
+					const isUser = turn.role === "user";
+					const wrap = document.createElement("article");
+					wrap.style.cssText = isUser
+						? "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:5px;"
+						: "align-self:flex-start;width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px;";
+
 					const head = document.createElement("div");
 					head.style.cssText =
-						"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-						"font-size:11.5px;font-weight:700;color:var(--text-dim);";
+						"display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-dim);";
+
 					const headLabel = document.createElement("span");
-					headLabel.textContent = turn.role === "user" ? "You" : ("Assistant · " + turn.harness);
+					headLabel.textContent = isUser ? "You" : ("Assistant · " + turn.harness);
+					headLabel.style.fontWeight = "600";
 					head.append(headLabel);
+
+					const timeText = formatShortTime(turn.timestamp);
+					if (timeText) {
+						const timeSpan = document.createElement("span");
+						timeSpan.textContent = timeText;
+						timeSpan.style.fontSize = "11px";
+						head.append(timeSpan);
+					}
+
 					if (activeDurId && turn.entryId) {
 						const forkBtn = document.createElement("button");
 						forkBtn.type = "button";
@@ -1842,62 +2236,91 @@ export default defineFacet(() => {
 						};
 						head.append(forkBtn);
 					}
-					const card = document.createElement("div");
-					card.style.cssText =
-						"padding:12px 14px;border-radius:10px;border:1px solid var(--border);" +
-						"background:" + (turn.role === "user" ? "var(--accent-soft)" : "var(--bg-elev)") + ";";
 
-					if (turn.thinking) {
-						const details = document.createElement("details");
-						details.style.cssText =
-							"margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);" +
-							"border-radius:8px;background:var(--bg-panel);font-size:12px;";
-						const summary = document.createElement("summary");
-						summary.textContent = "Thinking";
-						summary.style.cursor = "pointer";
-						const pre = document.createElement("pre");
-						pre.textContent = turn.thinking;
-						pre.style.cssText = "white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:11.5px;";
-						details.append(summary, pre);
-						card.append(details);
-					}
+					wrap.append(head);
 
-					for (const tc of turn.tools) {
-						const tcEl = document.createElement("div");
-						tcEl.style.cssText =
-							"margin:6px 0;padding:7px 10px;border:1px solid var(--border);" +
-							"border-radius:8px;background:var(--bg-panel);font-size:12px;";
-						const tcHead = document.createElement("div");
-						tcHead.textContent = tc.name + " [" + tc.status + "]";
-						tcHead.style.cssText = "font-family:var(--mono);font-weight:600;";
-						tcEl.append(tcHead);
-						if (tc.result) {
-							const resPre = document.createElement("pre");
-							resPre.textContent = tc.result;
-							resPre.style.cssText =
-								"margin:5px 0 0;padding:6px;background:var(--bg);border-radius:6px;" +
-								"max-height:160px;overflow:auto;font-size:11.5px;white-space:pre-wrap;";
-							tcEl.append(resPre);
+					if (isUser) {
+						// Right-aligned user message bubble (upstream rows/user-row.tsx)
+						const bubble = document.createElement("div");
+						bubble.style.cssText =
+							"padding:10px 14px;border-radius:14px 14px 4px 14px;" +
+							"background:var(--bg-hover);border:1px solid var(--border);" +
+							"color:var(--text);font-size:14px;line-height:1.55;word-break:break-word;";
+						bubble.innerHTML = renderBasicMarkdown(turn.text);
+						wrap.append(bubble);
+					} else {
+						// Clean left-aligned open prose assistant answer (upstream rows/answer-row.tsx)
+						if (turn.thinking) {
+							const details = document.createElement("details");
+							details.style.cssText =
+								"align-self:flex-start;max-width:100%;padding:5px 10px;border:1px solid var(--border);" +
+								"border-radius:9px;background:var(--bg-elev);font-size:12px;color:var(--text-muted);";
+							const summary = document.createElement("summary");
+							summary.textContent = "Thinking";
+							summary.style.cssText = "cursor:pointer;font-weight:600;user-select:none;";
+							const pre = document.createElement("pre");
+							pre.textContent = turn.thinking;
+							pre.style.cssText =
+								"white-space:pre-wrap;margin:8px 0 2px;font-family:var(--pg-font-mono, monospace);font-size:11.5px;color:var(--text-muted);";
+							details.append(summary, pre);
+							wrap.append(details);
 						}
-						card.append(tcEl);
+
+						if (turn.tools.length > 0) {
+							const toolsRow = document.createElement("div");
+							toolsRow.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+							for (const tc of turn.tools) {
+								const tcDetails = document.createElement("details");
+								tcDetails.style.cssText =
+									"padding:5px 10px;border:1px solid var(--border);border-radius:9px;" +
+									"background:var(--bg-elev);font-size:12px;";
+								const tcSummary = document.createElement("summary");
+								tcSummary.textContent = tc.name + " · " + tc.status;
+								tcSummary.style.cssText =
+									"cursor:pointer;font-family:var(--pg-font-mono, monospace);font-size:11.5px;font-weight:600;color:" +
+									(tc.status === "err" ? "var(--err, #f4948c)" : "var(--text-muted)") + ";";
+								tcDetails.append(tcSummary);
+								if (tc.args) {
+									const argsPre = document.createElement("pre");
+									argsPre.textContent = tc.args;
+									argsPre.style.cssText =
+										"margin:6px 0 0;padding:6px 8px;background:var(--bg);border-radius:6px;" +
+										"max-height:120px;overflow:auto;font-size:11px;white-space:pre-wrap;color:var(--text-muted);";
+									tcDetails.append(argsPre);
+								}
+								if (tc.result) {
+									const resPre = document.createElement("pre");
+									resPre.textContent = tc.result;
+									resPre.style.cssText =
+										"margin:6px 0 0;padding:6px 8px;background:var(--bg);border-radius:6px;" +
+										"max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;";
+									tcDetails.append(resPre);
+								}
+								toolsRow.append(tcDetails);
+							}
+							wrap.append(toolsRow);
+						}
+
+						const prose = document.createElement("div");
+						prose.className = "pg-prose";
+						prose.style.cssText =
+							"color:var(--text);font-size:14px;line-height:1.6;word-break:break-word;";
+						prose.innerHTML = renderBasicMarkdown(turn.text || (transcriptState.streaming ? "..." : ""));
+						wrap.append(prose);
+
+						if (turn.error) {
+							const errBox = document.createElement("div");
+							errBox.textContent = turn.error;
+							errBox.style.cssText =
+								"padding:8px 12px;border-radius:8px;border:1px solid var(--err, #f4948c);" +
+								"background:rgba(244,148,140,0.12);color:var(--err, #f4948c);font-size:12.5px;";
+							wrap.append(errBox);
+						}
 					}
 
-					const body = document.createElement("div");
-					body.innerHTML = renderBasicMarkdown(turn.text || (transcriptState.streaming && turn.role === "assistant" ? "..." : ""));
-					card.append(body);
-
-					if (turn.error) {
-						const errBox = document.createElement("div");
-						errBox.textContent = turn.error;
-						errBox.style.cssText =
-							"margin-top:8px;padding:7px 10px;border-radius:8px;" +
-							"background:rgba(244,148,140,0.14);color:var(--err, #f4948c);font-size:12px;";
-						card.append(errBox);
-					}
-
-					wrap.append(head, card);
-					timeline.append(wrap);
+					col.append(wrap);
 				}
+				timeline.append(col);
 				timeline.scrollTop = timeline.scrollHeight;
 			};
 
@@ -1911,6 +2334,7 @@ export default defineFacet(() => {
 						harness: String(m.harness || harness || "pig"),
 						text: String(m.text ?? m.content ?? ""),
 						thinking: m.thinking ? String(m.thinking) : "",
+						timestamp: m.timestamp ? String(m.timestamp) : "",
 						tools: Array.isArray(m.tools || m.toolCalls)
 							? (m.tools || m.toolCalls).map((t: any, ti: number) => ({
 								id: String(t.id || ("tool-" + idx + "-" + ti)),
@@ -1926,7 +2350,6 @@ export default defineFacet(() => {
 					}));
 			};
 
-			const sh = getShell();
 			if (sh && typeof sh.getState === "function") {
 				const st = sh.getState();
 				if (transcriptState.turns.length === 0 && Array.isArray(st.messages) && st.messages.length > 0) {
@@ -1952,6 +2375,7 @@ export default defineFacet(() => {
 				notifyTranscript();
 			};
 
+			const unsubShell = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncHeader()) : undefined;
 			transcriptState.listeners.add(renderTurns);
 			window.addEventListener("piggy:send-prompt", onSendPrompt);
 			window.addEventListener("piggy:session-clear", onClear);
@@ -1959,6 +2383,7 @@ export default defineFacet(() => {
 			renderTurns();
 
 			return () => {
+				if (typeof unsubShell === "function") unsubShell();
 				transcriptState.listeners.delete(renderTurns);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
 				window.removeEventListener("piggy:session-clear", onClear);
@@ -1978,41 +2403,51 @@ export default defineFacet(() => {
 			el.innerHTML = "";
 
 			const wrap = document.createElement("div");
-			wrap.style.cssText = "background:var(--bg-elev);padding:10px 14px;";
+			wrap.style.cssText = "background:var(--bg);padding:8px 20px 14px;";
 
 			const inner = document.createElement("div");
-			inner.style.cssText = "max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:8px;";
+			inner.style.cssText = "max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:8px;";
 
+			// Floating rounded SessionComposer box
 			const box = document.createElement("div");
 			box.style.cssText =
 				"display:flex;align-items:center;gap:8px;" +
-				"background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;";
+				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;padding:10px 12px;";
 
 			const textarea = document.createElement("textarea");
 			textarea.rows = 1;
 			textarea.placeholder = "Ask Piggy anything... (Enter to send, Shift+Enter for newline)";
 			textarea.style.cssText =
 				"flex:1;border:0;background:transparent;color:var(--text);font-family:var(--pg-font-sans, sans-serif);" +
-				"font-size:14px;line-height:22px;padding:2px 4px;margin:0;min-height:28px;max-height:160px;resize:none;outline:none;overflow-y:auto;";
+				"font-size:14px;line-height:24px;height:28px;padding:2px 4px;margin:0;box-sizing:border-box;max-height:180px;resize:none;outline:none;overflow-y:auto;";
+			textarea.oninput = () => {
+				textarea.style.height = "28px";
+				textarea.style.height = Math.min(180, Math.max(28, textarea.scrollHeight)) + "px";
+			};
 			const sendBtn = document.createElement("button");
 			sendBtn.type = "button";
 			sendBtn.textContent = "Send";
 			sendBtn.style.cssText =
-				"background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;" +
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:9px;" +
 				"padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
 
 			const stopBtn = document.createElement("button");
 			stopBtn.type = "button";
 			stopBtn.textContent = "Stop";
 			stopBtn.style.cssText =
-				"display:none;background:var(--err, #f4948c);color:#101c1a;border:0;border-radius:8px;" +
+				"display:none;background:var(--err, #f4948c);color:#101c1a;border:0;border-radius:9px;" +
 				"padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
 
+			// Subtle footer row: Model + Backend pickers (upstream rule: composer is the one place for model/backend)
 			const toolbar = document.createElement("div");
-			toolbar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+			toolbar.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 4px;";
+
+			const pickers = document.createElement("div");
+			pickers.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0;";
 
 			const modelWrap = document.createElement("div");
-			modelWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;";
+			modelWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;";
 
 			const modelLabel = document.createElement("span");
 			modelLabel.textContent = "Model:";
@@ -2021,8 +2456,21 @@ export default defineFacet(() => {
 			const modelSelect = document.createElement("select");
 			modelSelect.title = "Select model";
 			modelSelect.style.cssText =
-				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:340px;outline:none;";
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:300px;outline:none;";
+
+			const harnessWrap = document.createElement("div");
+			harnessWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;";
+
+			const harnessLabel = document.createElement("span");
+			harnessLabel.textContent = "Backend:";
+			harnessLabel.style.cssText = "font-size:11.5px;color:var(--text-muted);font-weight:600;flex-shrink:0;";
+
+			const harnessSelect = document.createElement("select");
+			harnessSelect.title = "Select backend harness";
+			harnessSelect.style.cssText =
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:200px;outline:none;";
 
 			const syncModels = (st: any) => {
 				const list = Array.isArray(st?.models) ? st.models : [];
@@ -2048,6 +2496,30 @@ export default defineFacet(() => {
 				modelSelect.value = active;
 			};
 
+			const syncHarnesses = (st: any) => {
+				const list = Array.isArray(st?.harnesses) ? st.harnesses : [];
+				const active = (st && st.activeHarness) ? String(st.activeHarness) : "pig";
+				harnessSelect.innerHTML = "";
+				let hasPig = false;
+				for (const h of list) {
+					if (!h || !h.id) continue;
+					const opt = document.createElement("option");
+					opt.value = String(h.id);
+					opt.textContent = h.name ? (h.id + " (" + h.name + ")") : String(h.id);
+					if (h.id === "pig") hasPig = true;
+					harnessSelect.append(opt);
+				}
+				if (!hasPig) {
+					const opt = document.createElement("option");
+					opt.value = "pig";
+					opt.textContent = "pig";
+					harnessSelect.prepend(opt);
+				}
+				harnessSelect.value = Array.from(harnessSelect.options).some((o) => o.value === active)
+					? active
+					: "pig";
+			};
+
 			modelSelect.onchange = () => {
 				const val = modelSelect.value;
 				if (sh && typeof sh.setModel === "function") {
@@ -2060,13 +2532,26 @@ export default defineFacet(() => {
 				}
 			};
 
+			harnessSelect.onchange = () => {
+				const val = harnessSelect.value || "pig";
+				if (sh && typeof sh.setHarness === "function") {
+					sh.setHarness(val);
+				} else if (sh && typeof sh.setState === "function") {
+					sh.setState({ activeHarness: val });
+				}
+				window.dispatchEvent(new CustomEvent("piggy:harness-change", { detail: { harness: val } }));
+			};
+
 			modelWrap.append(modelLabel, modelSelect);
-			toolbar.append(modelWrap);
+			harnessWrap.append(harnessLabel, harnessSelect);
+			pickers.append(modelWrap, harnessWrap);
+			toolbar.append(pickers);
 
 			const submit = () => {
 				const val = textarea.value;
 				if (!val.trim() || transcriptState.streaming) return;
 				textarea.value = "";
+				textarea.style.height = "auto";
 				void sendPromptSSE(val);
 			};
 
@@ -2090,11 +2575,14 @@ export default defineFacet(() => {
 			};
 
 			if (sh && typeof sh.getState === "function") {
-				syncModels(sh.getState());
+				const st = sh.getState();
+				syncModels(st);
+				syncHarnesses(st);
 			}
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
 					syncModels(st);
+					syncHarnesses(st);
 					syncControls();
 				})
 				: undefined;

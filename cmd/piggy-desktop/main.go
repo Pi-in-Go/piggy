@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Pi-in-Go/piggy/internal/cli"
 	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/server"
 	"github.com/egoist/mygo"
@@ -21,11 +22,18 @@ var appIconPNG []byte
 const windowTitle = "Piggy"
 
 func main() {
-	name := flag.String("name", piggyrt.DefaultInstanceName, "piggy instance name")
-	dataDir := flag.String("data-dir", "", "explicit data directory override")
-	cwd := flag.String("cwd", ".", "workspace directory")
-	devTools := flag.Bool("devtools", false, "enable browser DevTools in desktop WebView")
-	flag.Parse()
+	os.Exit(cli.Run(os.Args[1:], runDesktop))
+}
+
+func runDesktop(args []string) int {
+	fs := flag.NewFlagSet("piggy", flag.ContinueOnError)
+	name := fs.String("name", piggyrt.DefaultInstanceName, "piggy instance name")
+	dataDir := fs.String("data-dir", "", "explicit data directory override")
+	cwd := fs.String("cwd", ".", "workspace directory")
+	devTools := fs.Bool("devtools", false, "enable browser DevTools in desktop WebView")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 
 	rt, err := piggyrt.Start(context.Background(), piggyrt.Options{
 		Name:    *name,
@@ -33,8 +41,8 @@ func main() {
 		CWD:     *cwd,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "piggy-desktop: runtime start failed: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "piggy: runtime start failed: %v\n", err)
+		return 1
 	}
 
 	srv, err := server.New(server.Config{
@@ -48,15 +56,15 @@ func main() {
 	})
 	if err != nil {
 		_ = rt.Close(context.Background())
-		fmt.Fprintf(os.Stderr, "piggy-desktop: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "piggy: %v\n", err)
+		return 1
 	}
 
 	ln, baseURL, err := srv.Listen()
 	if err != nil {
 		_ = rt.Close(context.Background())
-		fmt.Fprintf(os.Stderr, "piggy-desktop: listen failed: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "piggy: listen failed: %v\n", err)
+		return 1
 	}
 	_ = rt.SetURL(baseURL)
 
@@ -126,9 +134,10 @@ func main() {
 		openMainWindow()
 	})
 	if err := mygo.App.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "piggy-desktop: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "piggy: %v\n", err)
+		return 1
 	}
+	return 0
 }
 
 func originOf(raw string) string {

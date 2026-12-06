@@ -292,7 +292,249 @@ export default defineFacet(() => {
 				"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 			breadcrumb.append(crumbSep1, crumbApp, crumbSep2, crumbTitle);
 
-			left.append(drawerBtn, brand, switcher, breadcrumb);
+			// Workspace Switcher Pill (next to Breadcrumb)
+			const basenameOf = (p: string): string => {
+				const clean = (p || "").replace(/[\\/]+$/, "");
+				if (!clean) return "Workspace";
+				const parts = clean.split(/[\\/]/);
+				return parts[parts.length - 1] || clean;
+			};
+
+			const wsBtn = document.createElement("button");
+			wsBtn.type = "button";
+			wsBtn.className = "piggy-workspace-chip";
+			wsBtn.title = "Switch workspace";
+			wsBtn.style.cssText =
+				"display:inline-flex;align-items:center;gap:5px;max-width:190px;flex-shrink:0;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:600;" +
+				"cursor:pointer;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+			const wsIcon = document.createElement("span");
+			wsIcon.textContent = "📁";
+			wsIcon.style.flexShrink = "0";
+			const wsLabel = document.createElement("span");
+			wsLabel.textContent = "Workspace";
+			wsLabel.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+			wsBtn.append(wsIcon, wsLabel);
+
+			let currentWorkspaceCwd = "";
+			const syncWorkspaceChip = (cwdVal: string) => {
+				const next = (cwdVal || "").trim();
+				if (next) currentWorkspaceCwd = next;
+				wsLabel.textContent = currentWorkspaceCwd ? basenameOf(currentWorkspaceCwd) : "Workspace";
+				wsBtn.title = currentWorkspaceCwd ? ("Workspace: " + currentWorkspaceCwd) : "Switch workspace";
+			};
+
+			let wsPopover: HTMLDivElement | null = null;
+			const closeWsPopover = () => {
+				if (wsPopover) {
+					wsPopover.remove();
+					wsPopover = null;
+				}
+				document.removeEventListener("mousedown", onOutsideWsClick, true);
+				document.removeEventListener("keydown", onWsKeyDown, true);
+			};
+			const onOutsideWsClick = (ev: MouseEvent) => {
+				const target = ev.target as Node | null;
+				if (!target) return;
+				if (wsPopover && wsPopover.contains(target)) return;
+				if (wsBtn.contains(target)) return;
+				closeWsPopover();
+			};
+			const onWsKeyDown = (ev: KeyboardEvent) => {
+				if (ev.key === "Escape") {
+					ev.preventDefault();
+					closeWsPopover();
+				}
+			};
+
+			const openWsPopover = async () => {
+				if (wsPopover) {
+					closeWsPopover();
+					return;
+				}
+				const rect = wsBtn.getBoundingClientRect();
+				const pop = document.createElement("div");
+				pop.className = "piggy-workspace-popover";
+				pop.style.cssText =
+					"position:fixed;z-index:1200;top:" + Math.round(rect.bottom + 6) + "px;" +
+					"left:" + Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - 348)) + "px;" +
+					"width:340px;max-width:calc(100vw - 16px);background:var(--bg-elev);color:var(--text);" +
+					"border:1px solid var(--border-strong, var(--border));border-radius:12px;" +
+					"box-shadow:0 12px 32px rgba(0,0,0,0.34);padding:10px;display:flex;flex-direction:column;gap:8px;";
+
+				const popHeader = document.createElement("div");
+				popHeader.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+				const popTitle = document.createElement("span");
+				popTitle.textContent = "Workspace";
+				popTitle.style.cssText = "font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);";
+				popHeader.append(popTitle);
+
+				const inputRow = document.createElement("div");
+				inputRow.style.cssText = "display:flex;align-items:center;gap:6px;";
+				const pathInput = document.createElement("input");
+				pathInput.type = "text";
+				pathInput.placeholder = "/path/to/workspace";
+				pathInput.value = currentWorkspaceCwd;
+				pathInput.style.cssText =
+					"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+					"border-radius:7px;padding:5px 8px;font-family:var(--mono, monospace);font-size:11.5px;outline:none;";
+				const goBtn = document.createElement("button");
+				goBtn.type = "button";
+				goBtn.textContent = "Switch";
+				goBtn.style.cssText =
+					"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;" +
+					"padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+				inputRow.append(pathInput, goBtn);
+
+				const errBox = document.createElement("div");
+				errBox.style.cssText = "display:none;font-size:11.5px;color:var(--err, #f4948c);padding:2px 2px;";
+
+				const recentWrap = document.createElement("div");
+				recentWrap.style.cssText = "display:flex;flex-direction:column;gap:3px;max-height:220px;overflow-y:auto;";
+				const loadingEl = document.createElement("div");
+				loadingEl.textContent = "Loading recent workspaces...";
+				loadingEl.style.cssText = "font-size:11.5px;color:var(--text-muted);padding:4px 6px;";
+				recentWrap.append(loadingEl);
+
+				pop.append(popHeader, inputRow, errBox, recentWrap);
+				document.body.append(pop);
+				wsPopover = pop;
+				document.addEventListener("mousedown", onOutsideWsClick, true);
+				document.addEventListener("keydown", onWsKeyDown, true);
+
+				const selectWorkspace = async (targetPath: string) => {
+					const trimmedPath = (targetPath || "").trim();
+					if (!trimmedPath) return;
+					errBox.style.display = "none";
+					goBtn.disabled = true;
+					try {
+						const resp = await fetch("/api/workspace/select", {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ path: trimmedPath }),
+						});
+						const data = await resp.json().catch(() => ({}));
+						if (!resp.ok || data.error) {
+							errBox.textContent = String(data.error || ("Failed to switch workspace (" + resp.status + ")"));
+							errBox.style.display = "block";
+							return;
+						}
+						const nextCwd = String(data.cwd || trimmedPath);
+						syncWorkspaceChip(nextCwd);
+						if (sh && typeof sh.setState === "function") {
+							sh.setState({ cwd: nextCwd, workspaceFiles: [] });
+						}
+						window.dispatchEvent(new CustomEvent("piggy:workspace-changed", {
+							detail: { cwd: nextCwd, recent: Array.isArray(data.recent) ? data.recent : [] },
+						}));
+						closeWsPopover();
+					} catch (err) {
+						errBox.textContent = String(err);
+						errBox.style.display = "block";
+					} finally {
+						goBtn.disabled = false;
+					}
+				};
+
+				const renderRecentList = (activeCwd: string, items: Array<{ path: string; name?: string; lastUsed?: string }>) => {
+					recentWrap.innerHTML = "";
+					if (!items || items.length === 0) {
+						const empty = document.createElement("div");
+						empty.textContent = "No recent workspaces yet.";
+						empty.style.cssText = "font-size:11.5px;color:var(--text-muted);padding:4px 6px;";
+						recentWrap.append(empty);
+						return;
+					}
+					for (const item of items) {
+						if (!item || !item.path) continue;
+						const isCurrent = item.path === activeCwd;
+						const row = document.createElement("div");
+						row.style.cssText =
+							"display:flex;align-items:center;gap:6px;border-radius:8px;padding:5px 7px;" +
+							"background:" + (isCurrent ? "var(--accent-soft)" : "transparent") + ";";
+						const pickBtn = document.createElement("button");
+						pickBtn.type = "button";
+						pickBtn.title = item.path;
+						pickBtn.style.cssText =
+							"flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:0;" +
+							"cursor:pointer;display:flex;flex-direction:column;gap:1px;";
+						const nameLine = document.createElement("span");
+						nameLine.textContent = (isCurrent ? "● " : "") + (item.name || basenameOf(item.path));
+						nameLine.style.cssText =
+							"font-size:12px;font-weight:600;color:" + (isCurrent ? "var(--accent)" : "var(--text)") + ";" +
+							"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+						const pathLine = document.createElement("span");
+						pathLine.textContent = item.path;
+						pathLine.style.cssText =
+							"font-size:10.5px;font-family:var(--mono, monospace);color:var(--text-dim);" +
+							"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+						pickBtn.append(nameLine, pathLine);
+						pickBtn.onclick = () => {
+							void selectWorkspace(item.path);
+						};
+						row.append(pickBtn);
+						if (!isCurrent) {
+							const rmBtn = document.createElement("button");
+							rmBtn.type = "button";
+							rmBtn.textContent = "×";
+							rmBtn.title = "Remove from recent";
+							rmBtn.style.cssText =
+								"background:transparent;border:0;color:var(--text-dim);cursor:pointer;" +
+								"font-size:14px;line-height:1;padding:2px 5px;border-radius:5px;flex-shrink:0;";
+							rmBtn.onclick = async (ev) => {
+								ev.stopPropagation();
+								try {
+									const r = await fetch("/api/workspace/recent?path=" + encodeURIComponent(item.path), { method: "DELETE" });
+									const d = await r.json().catch(() => ({}));
+									if (r.ok) {
+										renderRecentList(String(d.cwd || activeCwd), Array.isArray(d.recent) ? d.recent : []);
+									}
+								} catch {}
+							};
+							row.append(rmBtn);
+						}
+						recentWrap.append(row);
+					}
+				};
+
+				goBtn.onclick = () => {
+					void selectWorkspace(pathInput.value);
+				};
+				pathInput.onkeydown = (ev: KeyboardEvent) => {
+					if (ev.key === "Enter") {
+						ev.preventDefault();
+						void selectWorkspace(pathInput.value);
+					}
+				};
+
+				try {
+					const data = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/workspace/recent")
+						: await fetch("/api/workspace/recent").then((r) => r.json());
+					if (!wsPopover || disposed) return;
+					const activeCwd = String(data?.cwd || currentWorkspaceCwd || "");
+					if (activeCwd) {
+						syncWorkspaceChip(activeCwd);
+						if (!pathInput.value) pathInput.value = activeCwd;
+					}
+					renderRecentList(activeCwd, Array.isArray(data?.recent) ? data.recent : []);
+				} catch {
+					if (wsPopover && !disposed) {
+						recentWrap.innerHTML = "";
+						const fail = document.createElement("div");
+						fail.textContent = "Unable to load recent workspaces.";
+						fail.style.cssText = "font-size:11.5px;color:var(--text-muted);padding:4px 6px;";
+						recentWrap.append(fail);
+					}
+				}
+			};
+
+			wsBtn.onclick = () => {
+				void openWsPopover();
+			};
+
+			left.append(drawerBtn, brand, switcher, wsBtn, breadcrumb);
 
 			const right = document.createElement("div");
 			right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;-webkit-app-region:no-drag;";
@@ -410,6 +652,9 @@ export default defineFacet(() => {
 				drawerBtn.style.display = isHome || isAdmin ? "none" : "inline-flex";
 				inspectorBtn.style.display = isHome ? "none" : "inline-flex";
 				breadcrumb.style.display = isHome ? "none" : "flex";
+				if (typeof st.cwd === "string" && st.cwd) {
+					syncWorkspaceChip(st.cwd);
+				}
 
 				for (const [id, btn] of routeBtns.entries()) {
 					const on = id === activeTabKey;
@@ -472,9 +717,31 @@ export default defineFacet(() => {
 				syncFromState(sh.getState());
 			}
 			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(syncFromState) : undefined;
+			const onWorkspaceChanged = (ev: Event) => {
+				const detail = (ev as CustomEvent).detail || {};
+				if (detail && typeof detail.cwd === "string" && detail.cwd) {
+					syncWorkspaceChip(detail.cwd);
+				} else if (sh && typeof sh.getState === "function") {
+					const s = sh.getState();
+					if (s && s.cwd) syncWorkspaceChip(String(s.cwd));
+				}
+			};
+			window.addEventListener("piggy:workspace-changed", onWorkspaceChanged);
+			if (!currentWorkspaceCwd) {
+				(sh && typeof sh.apiFetch === "function"
+					? sh.apiFetch("/api/workspace/recent")
+					: fetch("/api/workspace/recent").then((r) => r.json())
+				).then((data: any) => {
+					if (!disposed && data && typeof data.cwd === "string" && data.cwd) {
+						syncWorkspaceChip(data.cwd);
+					}
+				}).catch(() => {});
+			}
 
 			return () => {
 				disposed = true;
+				closeWsPopover();
+				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
 				if (typeof unsub === "function") unsub();
 				el.innerHTML = "";
 			};
@@ -1656,11 +1923,16 @@ export default defineFacet(() => {
 				void loadDurable();
 			};
 			window.addEventListener("piggy:durable-updated", onDurableUpdated);
+			const onWorkspaceChanged = () => {
+				void loadSessions();
+			};
+			window.addEventListener("piggy:workspace-changed", onWorkspaceChanged);
 
 			return () => {
 				disposed = true;
 				if (typeof unsub === "function") unsub();
 				window.removeEventListener("piggy:durable-updated", onDurableUpdated);
+				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
 				el.innerHTML = "";
 			};
 		},
@@ -2188,6 +2460,10 @@ export default defineFacet(() => {
 				}
 			};
 			window.addEventListener("piggy:coding-tab", onCodingTab);
+			const onWorkspaceChanged = () => {
+				void renderTab();
+			};
+			window.addEventListener("piggy:workspace-changed", onWorkspaceChanged);
 
 			syncTabs();
 			void renderTab();
@@ -2195,6 +2471,7 @@ export default defineFacet(() => {
 			return () => {
 				disposed = true;
 				window.removeEventListener("piggy:coding-tab", onCodingTab);
+				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
 				el.innerHTML = "";
 			};
 		},
@@ -3886,12 +4163,22 @@ export default defineFacet(() => {
 			const inner = document.createElement("div");
 			inner.style.cssText = "max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:8px;";
 
-			// Floating rounded SessionComposer box
+			// Floating rounded SessionComposer box + autocomplete wrapper
+			const boxWrap = document.createElement("div");
+			boxWrap.style.cssText = "position:relative;";
+
+			const acPopup = document.createElement("div");
+			acPopup.className = "pg-composer-ac";
+			acPopup.style.cssText =
+				"display:none;position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:60;" +
+				"background:var(--bg-elev);border:1px solid var(--border-strong, var(--border));" +
+				"border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,0.32);max-height:240px;" +
+				"overflow-y:auto;padding:4px;";
+
 			const box = document.createElement("div");
 			box.style.cssText =
 				"display:flex;align-items:center;gap:8px;" +
 				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;padding:10px 12px;";
-
 			const textarea = document.createElement("textarea");
 			textarea.rows = 1;
 			textarea.placeholder = "Ask Piggy anything... (Enter to send, Shift+Enter for newline)";
@@ -3932,9 +4219,350 @@ export default defineFacet(() => {
 			};
 
 			loadDraft(currentDraftKey);
+			// Prompt history recall (last 50 sent prompts in localStorage["piggy.promptHistory"])
+			const PROMPT_HISTORY_KEY = "piggy.promptHistory";
+			const PROMPT_HISTORY_MAX = 50;
+			const loadPromptHistory = (): string[] => {
+				try {
+					const raw = localStorage.getItem(PROMPT_HISTORY_KEY);
+					if (!raw) return [];
+					const parsed = JSON.parse(raw);
+					if (Array.isArray(parsed)) {
+						return parsed.filter((x) => typeof x === "string" && x.trim().length > 0).slice(-PROMPT_HISTORY_MAX);
+					}
+				} catch {}
+				return [];
+			};
+			const savePromptHistory = (list: string[]) => {
+				try {
+					localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(list.slice(-PROMPT_HISTORY_MAX)));
+				} catch {}
+			};
+			let promptHistory: string[] = loadPromptHistory();
+			let historyIdx = -1;
+			let historyDraft = "";
+
+			const recordPromptHistory = (text: string) => {
+				const trimmed = text.trim();
+				if (!trimmed) return;
+				if (promptHistory.length === 0 || promptHistory[promptHistory.length - 1] !== trimmed) {
+					promptHistory.push(trimmed);
+					if (promptHistory.length > PROMPT_HISTORY_MAX) {
+						promptHistory = promptHistory.slice(-PROMPT_HISTORY_MAX);
+					}
+					savePromptHistory(promptHistory);
+				}
+				historyIdx = -1;
+				historyDraft = "";
+			};
+
+			// Slash-command & @file autocomplete popup state
+			interface AcItem {
+				kind: "slash" | "file";
+				label: string;
+				detail: string;
+				instant?: boolean;
+				run?: () => void;
+				insertText?: string;
+			}
+
+			const executeSlashAction = (cmd: string) => {
+				if (draftTimer !== null) {
+					window.clearTimeout(draftTimer);
+					draftTimer = null;
+				}
+				saveDraftNow(currentDraftKey, "");
+				textarea.value = "";
+				textarea.style.height = "28px";
+				historyIdx = -1;
+				historyDraft = "";
+				closeAc();
+				if (cmd === "/new") {
+					if (sh && typeof sh.setState === "function") {
+						sh.setState({
+							activeDurableId: null,
+							activeSessionId: null,
+							activeSessionPath: null,
+							activeSessionTitle: null,
+							messages: [],
+							activeRoute: "coding",
+						});
+					}
+					window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+				} else if (cmd === "/durable") {
+					if (sh && typeof sh.createDurableConversation === "function") {
+						void sh.createDurableConversation();
+					} else if (sh && typeof sh.setRoute === "function") {
+						sh.setRoute("coding");
+					}
+				} else if (cmd === "/home") {
+					if (sh && typeof sh.setRoute === "function") {
+						sh.setRoute("home");
+					} else if (sh && typeof sh.setState === "function") {
+						sh.setState({ activeRoute: "home" });
+					}
+				} else if (cmd === "/admin") {
+					window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab: "plugins" } }));
+				} else if (cmd === "/secrets") {
+					window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab: "secrets" } }));
+				} else if (cmd === "/providers") {
+					window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab: "providers" } }));
+				} else if (cmd === "/notes") {
+					window.dispatchEvent(new CustomEvent("piggy:open-inspector", { detail: { viewId: "piggy.notes.scratchpad" } }));
+				} else if (cmd === "/theme") {
+					const cur = sh && typeof sh.getState === "function" ? sh.getState()?.theme : null;
+					const isLight = cur === "light" || document.documentElement.getAttribute("data-theme") === "light";
+					const nextTheme = isLight ? "dark" : "light";
+					if (sh && typeof sh.setState === "function") {
+						sh.setState({ theme: nextTheme });
+					}
+				} else if (cmd === "/inspector") {
+					window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
+				} else if (cmd === "/apply") {
+					if (sh && typeof sh.applyPlugins === "function") {
+						void sh.applyPlugins();
+					} else {
+						void fetch("/api/plugins/apply", { method: "POST" });
+					}
+				}
+			};
+
+			const SLASH_COMMANDS: AcItem[] = [
+				{ kind: "slash", label: "/new", detail: "Start a new session", instant: true, run: () => executeSlashAction("/new") },
+				{ kind: "slash", label: "/durable", detail: "Create a new durable session", instant: true, run: () => executeSlashAction("/durable") },
+				{ kind: "slash", label: "/fork", detail: "Fork the current durable session", instant: false, insertText: "/fork" },
+				{ kind: "slash", label: "/clear", detail: "Clear conversation context", instant: false, insertText: "/clear" },
+				{ kind: "slash", label: "/home", detail: "Navigate to Home", instant: true, run: () => executeSlashAction("/home") },
+				{ kind: "slash", label: "/admin", detail: "Open Admin & Plugins", instant: true, run: () => executeSlashAction("/admin") },
+				{ kind: "slash", label: "/secrets", detail: "Open Secrets manager", instant: true, run: () => executeSlashAction("/secrets") },
+				{ kind: "slash", label: "/providers", detail: "Open Providers & Models", instant: true, run: () => executeSlashAction("/providers") },
+				{ kind: "slash", label: "/notes", detail: "Open Workspace Notes scratchpad", instant: true, run: () => executeSlashAction("/notes") },
+				{ kind: "slash", label: "/theme", detail: "Toggle dark / light theme", instant: true, run: () => executeSlashAction("/theme") },
+				{ kind: "slash", label: "/inspector", detail: "Toggle right workspace inspector", instant: true, run: () => executeSlashAction("/inspector") },
+				{ kind: "slash", label: "/apply", detail: "Hot-reload Chord plugins", instant: true, run: () => executeSlashAction("/apply") },
+			];
+
+			let acOpen = false;
+			let acItems: AcItem[] = [];
+			let acIndex = 0;
+			let acAtStart = -1;
+			let acAtEnd = -1;
+			let cachedFilesCwd = "";
+			let cachedFiles: string[] = [];
+			let fetchingFiles = false;
+			let composerDisposed = false;
+
+			const closeAc = () => {
+				acOpen = false;
+				acItems = [];
+				acIndex = 0;
+				acAtStart = -1;
+				acAtEnd = -1;
+				acPopup.style.display = "none";
+				acPopup.innerHTML = "";
+			};
+
+			const normalizeFilePaths = (rawList: any[]): string[] => {
+				const out: string[] = [];
+				for (const entry of rawList) {
+					if (typeof entry === "string" && entry) {
+						out.push(entry);
+					} else if (entry && typeof entry.path === "string" && entry.path && !entry.isDir) {
+						out.push(entry.path);
+					}
+				}
+				return out;
+			};
+
+			const ensureWorkspaceFiles = (): string[] => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				const cwd = st && st.cwd ? String(st.cwd) : "";
+				if (st && Array.isArray(st.workspaceFiles) && st.workspaceFiles.length > 0) {
+					const normalized = normalizeFilePaths(st.workspaceFiles);
+					if (normalized.length > 0) {
+						cachedFilesCwd = cwd;
+						cachedFiles = normalized;
+						return cachedFiles;
+					}
+				}
+				if (cachedFiles.length > 0 && cachedFilesCwd === cwd) {
+					return cachedFiles;
+				}
+				if (!fetchingFiles) {
+					fetchingFiles = true;
+					const q = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
+					const req = sh && typeof sh.apiFetch === "function"
+						? sh.apiFetch("/api/workspace/files" + q)
+						: fetch("/api/workspace/files" + q).then((r) => r.json());
+					req.then((data: any) => {
+						fetchingFiles = false;
+						if (composerDisposed) return;
+						const files = Array.isArray(data?.files) ? normalizeFilePaths(data.files) : [];
+						cachedFilesCwd = cwd;
+						cachedFiles = files;
+						if (sh && typeof sh.setState === "function" && files.length > 0) {
+							sh.setState({ workspaceFiles: files });
+						}
+						updateAc();
+					}).catch(() => {
+						fetchingFiles = false;
+					});
+				}
+				return cachedFiles;
+			};
+
+			const acceptAcItem = (item: AcItem) => {
+				if (!item) return;
+				if (item.kind === "slash") {
+					if (item.instant && typeof item.run === "function") {
+						item.run();
+						return;
+					}
+					const text = item.insertText || item.label;
+					textarea.value = text;
+					textarea.selectionStart = text.length;
+					textarea.selectionEnd = text.length;
+					resizeTextarea();
+					saveDraftNow(currentDraftKey, textarea.value);
+					closeAc();
+					textarea.focus();
+					return;
+				}
+				const before = textarea.value.slice(0, acAtStart >= 0 ? acAtStart : textarea.selectionStart);
+				const after = textarea.value.slice(acAtEnd >= 0 ? acAtEnd : textarea.selectionStart);
+				const insertion = "@" + item.label + " ";
+				textarea.value = before + insertion + after;
+				const nextPos = before.length + insertion.length;
+				textarea.selectionStart = nextPos;
+				textarea.selectionEnd = nextPos;
+				resizeTextarea();
+				saveDraftNow(currentDraftKey, textarea.value);
+				closeAc();
+				textarea.focus();
+			};
+
+			const renderAcPopup = () => {
+				if (!acOpen || acItems.length === 0) {
+					acPopup.style.display = "none";
+					acPopup.innerHTML = "";
+					return;
+				}
+				acPopup.innerHTML = "";
+				acPopup.style.display = "block";
+				const head = document.createElement("div");
+				head.style.cssText =
+					"display:flex;align-items:center;justify-content:space-between;padding:4px 8px 5px;" +
+					"font-size:10.5px;color:var(--text-dim);border-bottom:1px solid var(--border);margin-bottom:3px;";
+				const headLeft = document.createElement("span");
+				headLeft.textContent = acItems[0].kind === "slash" ? "Slash commands" : "Workspace files";
+				headLeft.style.fontWeight = "600";
+				const headRight = document.createElement("span");
+				headRight.textContent = "↑↓ · Tab/Enter · Esc";
+				head.append(headLeft, headRight);
+				acPopup.append(head);
+
+				acItems.forEach((item, idx) => {
+					const row = document.createElement("button");
+					row.type = "button";
+					const active = idx === acIndex;
+					row.style.cssText =
+						"width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;" +
+						"text-align:left;border:0;border-radius:8px;padding:6px 8px;cursor:pointer;" +
+						"background:" + (active ? "var(--accent-soft)" : "transparent") + ";" +
+						"color:" + (active ? "var(--accent)" : "var(--text)") + ";";
+					const leftSpan = document.createElement("span");
+					leftSpan.textContent = item.kind === "file" ? ("@" + item.label) : item.label;
+					leftSpan.style.cssText =
+						"font-family:var(--mono, monospace);font-size:12px;font-weight:600;" +
+						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+					const rightSpan = document.createElement("span");
+					rightSpan.textContent = item.detail;
+					rightSpan.style.cssText =
+						"font-size:11px;color:var(--text-muted);flex-shrink:0;white-space:nowrap;";
+					row.append(leftSpan, rightSpan);
+					row.onmouseenter = () => {
+						if (acIndex !== idx) {
+							acIndex = idx;
+							renderAcPopup();
+						}
+					};
+					row.onmousedown = (ev) => {
+						ev.preventDefault();
+						acceptAcItem(item);
+					};
+					acPopup.append(row);
+					if (active) {
+						try { row.scrollIntoView({ block: "nearest" }); } catch {}
+					}
+				});
+			};
+
+			const updateAc = () => {
+				const val = textarea.value;
+				const cursor = typeof textarea.selectionStart === "number" ? textarea.selectionStart : val.length;
+
+				// 1. Slash command mode when input starts with "/" and has no whitespace yet
+				if (val.startsWith("/") && !/\s/.test(val)) {
+					const needle = val.toLowerCase();
+					const matched = SLASH_COMMANDS.filter((c) => c.label.toLowerCase().startsWith(needle));
+					if (matched.length > 0) {
+						acOpen = true;
+						acItems = matched;
+						if (acIndex >= acItems.length) acIndex = 0;
+						acAtStart = 0;
+						acAtEnd = val.length;
+						renderAcPopup();
+						return;
+					}
+					closeAc();
+					return;
+				}
+
+				// 2. @file mode anywhere in the prompt at cursor
+				const before = val.slice(0, cursor);
+				const atMatch = /(?:^|\s)@([^\s@]*)$/.exec(before);
+				if (atMatch) {
+					const prefix = (atMatch[1] || "").toLowerCase();
+					const files = ensureWorkspaceFiles();
+					const starts: string[] = [];
+					const contains: string[] = [];
+					for (const p of files) {
+						const lower = p.toLowerCase();
+						if (!prefix || lower.startsWith(prefix)) {
+							starts.push(p);
+						} else if (lower.includes(prefix)) {
+							contains.push(p);
+						}
+					}
+					const combined = starts.concat(contains).slice(0, 14);
+					if (combined.length > 0) {
+						acOpen = true;
+						acItems = combined.map((p) => ({
+							kind: "file",
+							label: p,
+							detail: "file",
+						}));
+						if (acIndex >= acItems.length) acIndex = 0;
+						acAtStart = cursor - (atMatch[1] || "").length - 1;
+						acAtEnd = cursor;
+						renderAcPopup();
+						return;
+					}
+				}
+
+				closeAc();
+			};
+
+			const onWorkspaceChanged = () => {
+				cachedFiles = [];
+				cachedFilesCwd = "";
+			};
+			window.addEventListener("piggy:workspace-changed", onWorkspaceChanged);
 
 			textarea.oninput = () => {
+				historyIdx = -1;
 				resizeTextarea();
+				updateAc();
 				if (draftTimer !== null) window.clearTimeout(draftTimer);
 				const keySnap = currentDraftKey;
 				const valSnap = textarea.value;
@@ -4109,6 +4737,8 @@ export default defineFacet(() => {
 			const submit = () => {
 				const val = textarea.value;
 				if (!val.trim() || transcriptState.streaming) return;
+				recordPromptHistory(val);
+				closeAc();
 				if (draftTimer !== null) {
 					window.clearTimeout(draftTimer);
 					draftTimer = null;
@@ -4125,6 +4755,70 @@ export default defineFacet(() => {
 			};
 			textarea.onkeydown = (e: KeyboardEvent) => {
 				if (e.isComposing) return;
+				if (acOpen && acItems.length > 0) {
+					if (e.key === "ArrowDown") {
+						e.preventDefault();
+						acIndex = (acIndex + 1) % acItems.length;
+						renderAcPopup();
+						return;
+					}
+					if (e.key === "ArrowUp") {
+						e.preventDefault();
+						acIndex = (acIndex - 1 + acItems.length) % acItems.length;
+						renderAcPopup();
+						return;
+					}
+					if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+						e.preventDefault();
+						acceptAcItem(acItems[acIndex]);
+						return;
+					}
+					if (e.key === "Escape") {
+						e.preventDefault();
+						closeAc();
+						return;
+					}
+				}
+				if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+					const pos = typeof textarea.selectionStart === "number" ? textarea.selectionStart : 0;
+					const onFirstLine = textarea.value === "" || !textarea.value.slice(0, pos).includes("\n");
+					const recalling = historyIdx !== -1 && textarea.value === promptHistory[historyIdx];
+					if ((onFirstLine || recalling) && promptHistory.length > 0) {
+						e.preventDefault();
+						if (historyIdx === -1) {
+							historyDraft = textarea.value;
+							historyIdx = promptHistory.length - 1;
+						} else if (historyIdx > 0) {
+							historyIdx--;
+						}
+						textarea.value = promptHistory[historyIdx];
+						resizeTextarea();
+						const nextPos = textarea.value.includes("\n") ? 0 : textarea.value.length;
+						textarea.selectionStart = nextPos;
+						textarea.selectionEnd = nextPos;
+						return;
+					}
+				}
+				if (e.key === "ArrowDown" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && historyIdx !== -1) {
+					const endPos = typeof textarea.selectionEnd === "number" ? textarea.selectionEnd : textarea.value.length;
+					const onLastLine = !textarea.value.slice(endPos).includes("\n");
+					const recalling = textarea.value === promptHistory[historyIdx];
+					if (onLastLine || recalling) {
+						e.preventDefault();
+						if (historyIdx < promptHistory.length - 1) {
+							historyIdx++;
+							textarea.value = promptHistory[historyIdx];
+						} else {
+							historyIdx = -1;
+							textarea.value = historyDraft;
+							historyDraft = "";
+						}
+						resizeTextarea();
+						textarea.selectionStart = textarea.value.length;
+						textarea.selectionEnd = textarea.value.length;
+						return;
+					}
+				}
 				if (e.key === "Enter" && !e.shiftKey) {
 					e.preventDefault();
 					submit();
@@ -4168,11 +4862,15 @@ export default defineFacet(() => {
 			syncControls();
 
 			box.append(textarea, stopBtn, sendBtn);
-			inner.append(box, toolbar);
+			boxWrap.append(acPopup, box);
+			inner.append(boxWrap, toolbar);
 			wrap.append(inner);
 			el.append(wrap);
 
 			return () => {
+				composerDisposed = true;
+				closeAc();
+				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
 				if (draftTimer !== null) {
 					window.clearTimeout(draftTimer);
 					draftTimer = null;

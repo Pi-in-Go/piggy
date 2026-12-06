@@ -797,3 +797,154 @@ func TestM3ThingsAndToolsPolicyAPI(t *testing.T) {
 		t.Fatalf("unexpected updated tools policy: %+v", toolsResp.Ticks)
 	}
 }
+
+func TestM5WorkspaceSwitchAndRecentPersistence(t *testing.T) {
+	ts, rt, workDir := startM3TestServer(t, "m5-workspace-recent", true)
+	client := ts.Client()
+
+	type workspaceResp struct {
+		CWD    string                    `json:"cwd"`
+		Recent []runtime.RecentWorkspace `json:"recent"`
+	}
+
+	// 1. Initial GET /api/workspace/recent includes active CWD
+	resp, raw := doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/workspace/recent", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/recent = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var got workspaceResp
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode recent: %v", err)
+	}
+	if got.CWD != workDir {
+		t.Fatalf("initial cwd = %q, want %q", got.CWD, workDir)
+	}
+	if len(got.Recent) == 0 || got.Recent[0].Path != workDir {
+		t.Fatalf("expected initial workDir in recent list, got %+v", got.Recent)
+	}
+
+	// 2. POST /api/workspace/select with non-existent path and regular file returns 400
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/workspace/select", map[string]string{
+		"path": missingDir,
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("POST /api/workspace/select missing dir = %d, want 400 (body=%s)", resp.StatusCode, string(raw))
+	}
+
+	regularFile := filepath.Join(workDir, "plain.txt")
+	if err := os.WriteFile(regularFile, []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/workspace/select", map[string]string{
+		"path": regularFile,
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("POST /api/workspace/select file = %d, want 400 (body=%s)", resp.StatusCode, string(raw))
+	}
+
+	// 3. POST /api/workspace/select with valid directories updates active CWD & MRU persistence
+	wsA := filepath.Join(t.TempDir(), "alpha-repo")
+	wsB := filepath.Join(t.TempDir(), "beta-repo")
+	if err := os.MkdirAll(wsA, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(wsB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsB, "beta_marker.txt"), []byte("beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/workspace/select", map[string]string{
+		"path": wsA,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/workspace/select wsA = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode select wsA: %v", err)
+	}
+	if got.CWD != wsA || len(got.Recent) == 0 || got.Recent[0].Path != wsA || got.Recent[0].Name != "alpha-repo" {
+		t.Fatalf("unexpected select wsA response: %+v", got)
+	}
+
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/workspace/select", map[string]string{
+		"path": wsB,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/workspace/select wsB = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode select wsB: %v", err)
+	}
+	if got.CWD != wsB || len(got.Recent) < 2 || got.Recent[0].Path != wsB || got.Recent[1].Path != wsA {
+		t.Fatalf("expected MRU order [wsB, wsA], got %+v", got)
+	}
+
+	// Verify /api/health, /api/runtime, /api/sessions, and /api/workspace/files reflect new active CWD
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/health", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/health = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var healthResp struct {
+		CWD string `json:"cwd"`
+	}
+	if err := json.Unmarshal(raw, &healthResp); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	if healthResp.CWD != wsB {
+		t.Fatalf("/api/health cwd = %q, want %q", healthResp.CWD, wsB)
+	}
+
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/runtime", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/runtime = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var runtimeResp runtime.RuntimeStatus
+	if err := json.Unmarshal(raw, &runtimeResp); err != nil {
+		t.Fatalf("decode runtime: %v", err)
+	}
+	if runtimeResp.CWD != wsB {
+		t.Fatalf("/api/runtime cwd = %q, want %q", runtimeResp.CWD, wsB)
+	}
+
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/workspace/files", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/files = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var filesResp struct {
+		CWD   string            `json:"cwd"`
+		Files []fleet.FileEntry `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &filesResp); err != nil {
+		t.Fatalf("decode files: %v", err)
+	}
+	if filesResp.CWD != wsB || len(filesResp.Files) == 0 {
+		t.Fatalf("/api/workspace/files cwd = %q, files = %+v, want cwd=%q", filesResp.CWD, filesResp.Files, wsB)
+	}
+
+	// Verify persistence file exists in dataDir
+	recentFile := filepath.Join(rt.Status().DataDir, "recent_workspaces.json")
+	if _, err := os.Stat(recentFile); err != nil {
+		t.Fatalf("expected persisted recent_workspaces.json at %s: %v", recentFile, err)
+	}
+
+	// 4. DELETE /api/workspace/recent?path=... removes entry from MRU
+	delURL := ts.URL + "/api/workspace/recent?path=" + url.QueryEscape(wsA)
+	resp, raw = doJSONRequest(t, client, http.MethodDelete, delURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE /api/workspace/recent = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode delete recent: %v", err)
+	}
+	if got.CWD != wsB {
+		t.Fatalf("cwd after delete = %q, want %q", got.CWD, wsB)
+	}
+	for _, item := range got.Recent {
+		if item.Path == wsA {
+			t.Fatalf("expected %q to be removed from recent list, got %+v", wsA, got.Recent)
+		}
+	}
+}

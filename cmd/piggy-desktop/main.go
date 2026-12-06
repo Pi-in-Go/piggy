@@ -1,22 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/Pi-in-Go/piggy/internal/cli"
+	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
+	"github.com/Pi-in-Go/piggy/internal/server"
+	"github.com/egoist/mygo"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/Pi-in-Go/piggy/internal/cli"
-	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
-	"github.com/Pi-in-Go/piggy/internal/server"
-	"github.com/egoist/mygo"
 )
 
 //go:embed logo.png
@@ -232,6 +234,44 @@ func runDesktop(args []string) int {
 		return openMainWindow()
 	}
 
+	openWorkspaceDialog := func(preferred *mygo.Window) {
+		target := ensureMainWindow(preferred)
+		go func() {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:    target,
+				Title:     "Open Workspace Folder",
+				Directory: true,
+			})
+			if err != nil || len(paths) == 0 {
+				return
+			}
+			chosen := strings.TrimSpace(paths[0])
+			if chosen == "" {
+				return
+			}
+			detail := map[string]any{"cwd": chosen}
+			if payload, err := json.Marshal(map[string]string{"path": chosen}); err == nil {
+				client := &http.Client{Timeout: 5 * time.Second}
+				resp, err := client.Post(baseURL+"/api/workspace/select", "application/json", bytes.NewReader(payload))
+				if err == nil {
+					defer resp.Body.Close()
+					if body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)); err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+						var parsed map[string]any
+						if json.Unmarshal(body, &parsed) == nil {
+							if c, ok := parsed["cwd"].(string); ok && strings.TrimSpace(c) != "" {
+								detail["cwd"] = c
+							}
+							if recent, ok := parsed["recent"]; ok {
+								detail["recent"] = recent
+							}
+						}
+					}
+				}
+			}
+			dispatchCustomEvent(ensureMainWindow(target), "piggy:workspace-changed", detail)
+		}()
+	}
+
 	handleDeepLink := func(rawURL string) {
 		link, ok := parsePigDeepLink(rawURL)
 		if !ok {
@@ -295,6 +335,13 @@ func runDesktop(args []string) int {
 						},
 					},
 					{
+						Label:       "Open Workspace...",
+						Accelerator: "CmdOrCtrl+O",
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+							openWorkspaceDialog(win)
+						},
+					},
+					{
 						Label:       "Open Home",
 						Accelerator: "CmdOrCtrl+1",
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
@@ -355,6 +402,12 @@ func runDesktop(args []string) int {
 				Label: "Show Piggy",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					ensureMainWindow(nil)
+				},
+			},
+			{
+				Label: "Open Workspace...",
+				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+					openWorkspaceDialog(nil)
 				},
 			},
 			{

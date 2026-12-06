@@ -9,6 +9,7 @@ import (
 	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -45,6 +46,9 @@ type Server struct {
 	runner *harness.Runner
 	mux    *http.ServeMux
 	http   *http.Server
+
+	cwdMu     sync.RWMutex
+	activeCWD string
 
 	proxyMu    sync.Mutex
 	proxyURL   string
@@ -91,9 +95,10 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	s := &Server{
-		cfg:    cfg,
-		runner: harness.NewRunner(),
-		mux:    http.NewServeMux(),
+		cfg:       cfg,
+		activeCWD: cfg.CWD,
+		runner:    harness.NewRunner(),
+		mux:       http.NewServeMux(),
 	}
 	s.registerRoutes()
 	s.http = &http.Server{
@@ -106,6 +111,46 @@ func New(cfg Config) (*Server, error) {
 // Handler returns the HTTP handler for testing or embedding.
 func (s *Server) Handler() http.Handler {
 	return s.mux
+}
+
+func (s *Server) currentCWD() string {
+	s.cwdMu.RLock()
+	cwd := s.activeCWD
+	s.cwdMu.RUnlock()
+	if cwd != "" {
+		return cwd
+	}
+	return s.cfg.CWD
+}
+
+// SetCWD validates that dir is an existing directory, updates the server's active CWD,
+// and records it in the runtime's MRU recent workspaces list when a runtime is attached.
+func (s *Server) SetCWD(dir string) (string, error) {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return "", errors.New("workspace path is required")
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace path: %w", err)
+	}
+	abs = filepath.Clean(abs)
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("workspace directory unavailable: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("workspace path is not a directory: %s", abs)
+	}
+	if s.cfg.Runtime != nil {
+		if _, err := s.cfg.Runtime.RecordWorkspace(abs); err != nil {
+			return "", err
+		}
+	}
+	s.cwdMu.Lock()
+	s.activeCWD = abs
+	s.cwdMu.Unlock()
+	return abs, nil
 }
 
 // Listen binds the server socket and returns the listener and resolved http:// URL.
@@ -163,6 +208,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
 	s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
 	s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
+	s.mux.HandleFunc("/api/workspace/recent", s.handleWorkspaceRecent)
+	s.mux.HandleFunc("/api/workspace/select", s.handleWorkspaceSelect)
 	s.mux.HandleFunc("/api/chat/stream", s.handleChatStream)
 	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
 	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
@@ -310,7 +357,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok":           true,
 		"service":      "piggy",
 		"version":      Version,
-		"cwd":          s.cfg.CWD,
+		"cwd":          s.currentCWD(),
 		"harnessCount": len(harnesses),
 		"activeRuns":   s.runner.ActiveCount(),
 	}
@@ -333,6 +380,7 @@ func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, runtime.RuntimeStatus{
 			Name:         runtime.DefaultInstanceName,
 			PID:          os.Getpid(),
+			CWD:          s.currentCWD(),
 			ChordError:   "runtime not attached",
 			DurableError: "runtime not attached",
 			Plugins:      []runtime.PluginInfo{},
@@ -340,7 +388,9 @@ func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.cfg.Runtime.Status())
+	st := s.cfg.Runtime.Status()
+	st.CWD = s.currentCWD()
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
@@ -429,6 +479,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	})
 	groups := fleet.GroupSessionsByProject(sessions)
 	writeJSON(w, http.StatusOK, map[string]any{
+		"cwd":      s.currentCWD(),
 		"sessions": sessions,
 		"groups":   groups,
 		"count":    len(sessions),
@@ -491,19 +542,95 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resolveRequestCWD(raw string) string {
+	fallback := s.currentCWD()
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return s.cfg.CWD
+		return fallback
 	}
 	abs, err := filepath.Abs(raw)
 	if err != nil {
-		return s.cfg.CWD
+		return fallback
 	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
-		return s.cfg.CWD
+		return fallback
 	}
-	return abs
+	return filepath.Clean(abs)
+}
+
+func (s *Server) listRecentWorkspaces(current string) []runtime.RecentWorkspace {
+	if s.cfg.Runtime != nil {
+		return s.cfg.Runtime.ListRecentWorkspaces(current)
+	}
+	if current == "" {
+		return []runtime.RecentWorkspace{}
+	}
+	base := filepath.Base(current)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		base = current
+	}
+	return []runtime.RecentWorkspace{{
+		Path:     current,
+		Name:     base,
+		LastUsed: time.Now().UTC().Format(time.RFC3339),
+	}}
+}
+
+func (s *Server) handleWorkspaceRecent(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		cwd := s.currentCWD()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cwd":    cwd,
+			"recent": s.listRecentWorkspaces(cwd),
+		})
+	case http.MethodDelete:
+		target := strings.TrimSpace(r.URL.Query().Get("path"))
+		if target == "" {
+			writeJSONError(w, http.StatusBadRequest, "missing path query parameter")
+			return
+		}
+		var recent []runtime.RecentWorkspace
+		if s.cfg.Runtime != nil {
+			list, err := s.cfg.Runtime.RemoveRecentWorkspace(target)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			recent = list
+		} else {
+			recent = []runtime.RecentWorkspace{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cwd":    s.currentCWD(),
+			"recent": recent,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleWorkspaceSelect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload: "+err.Error())
+		return
+	}
+	cwd, err := s.SetCWD(req.Path)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cwd":    cwd,
+		"recent": s.listRecentWorkspaces(cwd),
+	})
 }
 
 func (s *Server) handleWorkspaceFiles(w http.ResponseWriter, r *http.Request) {

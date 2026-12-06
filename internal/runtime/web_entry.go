@@ -1682,6 +1682,81 @@ function createPiggyShell(): PiggyShell & {
     const h = window.location.hash.replace(/^#\/?/, "");
     if (h) handleDeepLink("https://pig.local/" + h);
   });
+  async function switchWorkspacePath(targetPath: string) {
+    const trimmed = String(targetPath || "").trim();
+    if (!trimmed) return;
+    try {
+      const res = await apiFetch<any>("/api/workspace/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: trimmed }),
+      });
+      const nextCwd = typeof res?.cwd === "string" && res.cwd ? res.cwd : trimmed;
+      window.dispatchEvent(new CustomEvent("piggy:workspace-changed", {
+        detail: { cwd: nextCwd, recent: Array.isArray(res?.recent) ? res.recent : undefined },
+      }));
+    } catch (err) {
+      console.error("[piggy] workspace select failed:", err);
+    }
+  }
+
+  async function openSwitchWorkspacePrompt() {
+    let recentList: Array<{ path?: string; name?: string }> = [];
+    try {
+      const res = await apiFetch<any>("/api/workspace/recent");
+      if (Array.isArray(res?.recent)) recentList = res.recent;
+    } catch (_) {}
+    const recentHint = recentList.length > 0
+      ? "\n\nRecent workspaces:\n" + recentList.slice(0, 8).map((r, i) => String(i + 1) + ". " + (r.path || r.name || "")).join("\n") + "\n\nEnter a folder path or recent number:"
+      : "\n\nEnter a workspace folder path:";
+    const raw = window.prompt("Switch Workspace" + recentHint, state.cwd || "");
+    if (raw === null) return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const idx = Number(trimmed);
+    if (Number.isInteger(idx) && idx >= 1 && idx <= recentList.length && recentList[idx - 1]?.path) {
+      await switchWorkspacePath(String(recentList[idx - 1].path));
+      return;
+    }
+    await switchWorkspacePath(trimmed);
+  }
+
+  function exportCurrentDurableMarkdown() {
+    const convId = state.activeDurableId;
+    if (!convId) {
+      setState({ lastApplyMessage: "No active durable conversation to export." });
+      return;
+    }
+    const url = "/api/durable/conversations/" + encodeURIComponent(convId) + "/export?format=md";
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "conversation-" + convId + ".md";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  window.addEventListener("piggy:workspace-changed", (ev: Event) => {
+    const detail = (ev as CustomEvent).detail || {};
+    const nextCwd = typeof detail.cwd === "string" ? detail.cwd.trim() : "";
+    if (!nextCwd) return;
+    setState({
+      cwd: nextCwd,
+      selectedFilePath: null,
+      selectedFileContent: "",
+    });
+    void Promise.all([
+      apiFetch<any>("/api/workspace/files?cwd=" + encodeURIComponent(nextCwd)).catch(() => null),
+      apiFetch<any>("/api/workspace/diff?cwd=" + encodeURIComponent(nextCwd)).catch(() => null),
+    ]).then(([filesRes, diffRes]) => {
+      setState({
+        cwd: typeof filesRes?.cwd === "string" && filesRes.cwd ? filesRes.cwd : nextCwd,
+        workspaceFiles: Array.isArray(filesRes?.files) ? filesRes.files : [],
+        gitDiff: typeof diffRes?.diff === "string" ? diffRes.diff : "",
+      });
+    });
+  });
 
   type CmdKAction = {
     id: string;
@@ -1739,6 +1814,21 @@ function createPiggyShell(): PiggyShell & {
         category: "Session",
         keywords: "sqlite conversation durable",
         run: () => { void createDurableConversation(); },
+      },
+      {
+        id: "switch-workspace",
+        label: "Switch Workspace...",
+        category: "Workspace",
+        shortcut: "Cmd+O",
+        keywords: "folder directory cwd project recent open",
+        run: () => { void openSwitchWorkspacePrompt(); },
+      },
+      {
+        id: "export-durable-md",
+        label: "Export Current Durable (.md)",
+        category: "Session",
+        keywords: "markdown download conversation save durable export",
+        run: () => { exportCurrentDurableMarkdown(); },
       },
       {
         id: "toggle-inspector",

@@ -471,40 +471,120 @@ export default defineFacet((host) => {
 
 const p4NotesWebTS = `import { defineFacet, registerView } from "@piggy/app/v1/web";
 
-const NOTES_STORAGE_KEY = "piggy.notes.v1";
+const NOTES_STORAGE_KEY = "piggy.notes.v2";
+const LEGACY_V1_KEY = "piggy.notes.v1";
+const LEGACY_SCRATCHPAD_KEY = "piggy.notes.scratchpad";
 
-interface NoteEntry {
+interface NoteDoc {
 	id: string;
-	text: string;
+	title: string;
+	body: string;
 	updatedAt: number;
 }
 
-function loadNotes(): NoteEntry[] {
-	try {
-		const raw = localStorage.getItem(NOTES_STORAGE_KEY);
-		if (!raw) return [];
-		const parsed = JSON.parse(raw);
-		if (!Array.isArray(parsed)) return [];
-		return parsed
-			.filter((n): n is NoteEntry => Boolean(n && typeof n.id === "string" && typeof n.text === "string"))
-			.map((n) => ({
-				id: n.id,
-				text: n.text,
-				updatedAt: typeof n.updatedAt === "number" ? n.updatedAt : Date.now(),
-			}));
-	} catch {
-		return [];
-	}
-}
-
-function saveNotes(notes: NoteEntry[]): void {
-	try {
-		localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
-	} catch {}
+interface NotesState {
+	activeId: string;
+	notes: NoteDoc[];
 }
 
 function makeNoteId(): string {
 	return "note_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+}
+
+function createDefaultNote(title = "Scratchpad", body = ""): NoteDoc {
+	return {
+		id: makeNoteId(),
+		title,
+		body,
+		updatedAt: Date.now(),
+	};
+}
+
+function loadNotesState(): NotesState {
+	try {
+		const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw);
+			const list: NoteDoc[] = Array.isArray(parsed?.notes)
+				? parsed.notes
+						.filter((n: unknown): n is Record<string, unknown> => Boolean(n && typeof n === "object"))
+						.map((n: Record<string, unknown>, idx: number) => ({
+							id: typeof n.id === "string" && n.id ? n.id : makeNoteId(),
+							title: typeof n.title === "string" && n.title.trim() ? n.title.trim() : "Note " + (idx + 1),
+							body: typeof n.body === "string" ? n.body : typeof n.text === "string" ? n.text : "",
+							updatedAt: typeof n.updatedAt === "number" ? n.updatedAt : Date.now(),
+						}))
+				: [];
+			if (list.length > 0) {
+				const activeId =
+					typeof parsed?.activeId === "string" && list.some((n) => n.id === parsed.activeId)
+						? parsed.activeId
+						: list[0].id;
+				return { activeId, notes: list };
+			}
+		}
+	} catch {}
+
+	const migrated: NoteDoc[] = [];
+
+	// Auto-migrate legacy scratchpad string into a "Scratchpad" note.
+	try {
+		const legacyScratch = localStorage.getItem(LEGACY_SCRATCHPAD_KEY);
+		if (legacyScratch && legacyScratch.trim()) {
+			migrated.push(createDefaultNote("Scratchpad", legacyScratch));
+		}
+	} catch {}
+
+	// Auto-migrate legacy piggy.notes.v1 array entries.
+	try {
+		const legacyV1 = localStorage.getItem(LEGACY_V1_KEY);
+		if (legacyV1) {
+			const parsed = JSON.parse(legacyV1);
+			if (Array.isArray(parsed)) {
+				let idx = 1;
+				for (const item of parsed) {
+					if (!item || typeof item.text !== "string") continue;
+					const firstLine = item.text.split(/\r?\n/)[0]?.trim() || "";
+					const title = firstLine ? firstLine.slice(0, 32) : "Note " + idx;
+					migrated.push({
+						id: typeof item.id === "string" && item.id ? item.id : makeNoteId(),
+						title,
+						body: item.text,
+						updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : Date.now(),
+					});
+					idx++;
+				}
+			}
+		}
+	} catch {}
+
+	if (migrated.length === 0) {
+		migrated.push(createDefaultNote("Scratchpad", ""));
+	}
+
+	const state: NotesState = { activeId: migrated[0].id, notes: migrated };
+	saveNotesState(state);
+	return state;
+}
+
+function saveNotesState(state: NotesState): void {
+	try {
+		localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(state));
+	} catch {}
+}
+
+function slugifyFilename(title: string): string {
+	const clean = title
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+	return (clean || "note") + ".md";
+}
+
+function countWords(text: string): number {
+	const trimmed = text.trim();
+	if (!trimmed) return 0;
+	return trimmed.split(/\s+/).length;
 }
 
 export default defineFacet(() => {
@@ -516,202 +596,282 @@ export default defineFacet(() => {
 		render(el: HTMLElement) {
 			el.innerHTML = "";
 
-			let notes: NoteEntry[] = loadNotes();
-			let editingId: string | null = null;
-			let order: "newest" | "oldest" = "newest";
+			let state: NotesState = loadNotesState();
 
 			const wrap = document.createElement("div");
-			wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12.5px;color:var(--text);";
+			wrap.style.cssText =
+				"display:flex;flex-direction:column;gap:8px;padding:10px;font-size:12.5px;color:var(--text);height:100%;box-sizing:border-box;";
 
+			// Top header + New Note
 			const header = document.createElement("div");
 			header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
 			const titleEl = document.createElement("div");
 			titleEl.textContent = "Workspace Notes";
-			titleEl.style.cssText = "font-weight:600;color:var(--text);";
-			const orderBtn = document.createElement("button");
-			orderBtn.type = "button";
-			orderBtn.style.cssText =
-				"background:var(--bg-elev);color:var(--text-muted);border:1px solid var(--border);" +
-				"border-radius:7px;padding:3px 8px;font-size:11px;cursor:pointer;";
-			header.append(titleEl, orderBtn);
+			titleEl.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
 
-			const composer = document.createElement("div");
-			composer.style.cssText =
-				"display:flex;flex-direction:column;gap:6px;padding:8px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
-
-			const input = document.createElement("textarea");
-			input.rows = 3;
-			input.placeholder = "Write a quick workspace note...";
-			input.style.cssText =
-				"width:100%;box-sizing:border-box;resize:vertical;padding:7px 8px;border-radius:6px;" +
-				"border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;";
-
-			const addRow = document.createElement("div");
-			addRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
-			const hint = document.createElement("span");
-			hint.textContent = "Saved locally in browser";
-			hint.style.cssText = "font-size:11px;color:var(--text-muted);";
-			const addBtn = document.createElement("button");
-			addBtn.type = "button";
-			addBtn.textContent = "Add Note";
-			addBtn.style.cssText =
+			const newBtn = document.createElement("button");
+			newBtn.type = "button";
+			newBtn.textContent = "+ New Note";
+			newBtn.style.cssText =
 				"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;" +
-				"padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;";
-			addRow.append(hint, addBtn);
-			composer.append(input, addRow);
+				"padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;flex-shrink:0;";
 
-			const list = document.createElement("div");
-			list.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+			header.append(titleEl, newBtn);
 
-			wrap.append(header, composer, list);
+			// Switcher row (dropdown + chips)
+			const switcherRow = document.createElement("div");
+			switcherRow.style.cssText = "display:flex;align-items:center;gap:6px;";
+
+			const noteSelect = document.createElement("select");
+			noteSelect.setAttribute("aria-label", "Select note");
+			noteSelect.style.cssText =
+				"flex:1;min-width:0;padding:5px 8px;border-radius:7px;font-size:12px;font-weight:600;" +
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);cursor:pointer;";
+
+			const renameBtn = document.createElement("button");
+			renameBtn.type = "button";
+			renameBtn.textContent = "Rename";
+			renameBtn.style.cssText =
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:5px 8px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+
+			const deleteBtn = document.createElement("button");
+			deleteBtn.type = "button";
+			deleteBtn.textContent = "Delete";
+			deleteBtn.style.cssText =
+				"background:var(--bg-elev);color:var(--err);border:1px solid var(--border);" +
+				"border-radius:7px;padding:5px 8px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+
+			switcherRow.append(noteSelect, renameBtn, deleteBtn);
+
+			// Inline rename bar (hidden by default)
+			const renameRow = document.createElement("div");
+			renameRow.style.cssText =
+				"display:none;align-items:center;gap:6px;padding:6px 8px;border-radius:7px;" +
+				"background:var(--bg-elev);border:1px solid var(--accent);";
+
+			const renameInput = document.createElement("input");
+			renameInput.type = "text";
+			renameInput.placeholder = "Note title...";
+			renameInput.style.cssText =
+				"flex:1;min-width:0;padding:4px 7px;border-radius:6px;font-size:12px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);";
+
+			const renameSaveBtn = document.createElement("button");
+			renameSaveBtn.type = "button";
+			renameSaveBtn.textContent = "Save";
+			renameSaveBtn.style.cssText =
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:6px;" +
+				"padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;";
+
+			const renameCancelBtn = document.createElement("button");
+			renameCancelBtn.type = "button";
+			renameCancelBtn.textContent = "Cancel";
+			renameCancelBtn.style.cssText =
+				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;";
+
+			renameRow.append(renameInput, renameSaveBtn, renameCancelBtn);
+
+			// Sidebar chips strip for quick switching
+			const chipsRow = document.createElement("div");
+			chipsRow.style.cssText =
+				"display:flex;flex-wrap:wrap;gap:5px;max-height:76px;overflow-y:auto;";
+
+			// Editor textarea
+			const editor = document.createElement("textarea");
+			editor.rows = 12;
+			editor.placeholder = "Write markdown notes for this workspace...";
+			editor.style.cssText =
+				"width:100%;flex:1;min-height:180px;box-sizing:border-box;resize:vertical;padding:9px 10px;" +
+				"border-radius:8px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);" +
+				"font-family:var(--mono,monospace);font-size:12px;line-height:1.5;";
+
+			// Footer: live word/char count + timestamp + Download .md
+			const footer = document.createElement("div");
+			footer.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+
+			const statsEl = document.createElement("div");
+			statsEl.style.cssText = "font-size:11px;color:var(--text-muted);";
+
+			const downloadBtn = document.createElement("button");
+			downloadBtn.type = "button";
+			downloadBtn.textContent = "Download .md";
+			downloadBtn.style.cssText =
+				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+
+			footer.append(statsEl, downloadBtn);
+
+			wrap.append(header, switcherRow, renameRow, chipsRow, editor, footer);
 			el.append(wrap);
 
-			const commit = () => {
-				saveNotes(notes);
-				renderList();
+			const getActiveNote = (): NoteDoc => {
+				const found = state.notes.find((n) => n.id === state.activeId);
+				if (found) return found;
+				if (state.notes.length === 0) {
+					const fresh = createDefaultNote("Scratchpad", "");
+					state.notes.push(fresh);
+				}
+				state.activeId = state.notes[0].id;
+				return state.notes[0];
 			};
 
-			const createNote = () => {
-				const text = input.value.trim();
-				if (!text) return;
-				notes.push({ id: makeNoteId(), text, updatedAt: Date.now() });
-				input.value = "";
-				commit();
+			const updateStats = (note: NoteDoc) => {
+				const words = countWords(note.body);
+				const chars = note.body.length;
+				const ts = new Date(note.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+				statsEl.textContent =
+					words + (words === 1 ? " word" : " words") + " · " +
+					chars + (chars === 1 ? " char" : " chars") + " · saved " + ts;
 			};
 
-			addBtn.onclick = createNote;
-			input.onkeydown = (ev: KeyboardEvent) => {
-				if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+			const closeRename = () => {
+				renameRow.style.display = "none";
+			};
+
+			const openRename = () => {
+				const active = getActiveNote();
+				renameInput.value = active.title;
+				renameRow.style.display = "flex";
+				renameInput.focus();
+				renameInput.select();
+			};
+
+			const renderAll = () => {
+				const active = getActiveNote();
+
+				// Populate select dropdown
+				noteSelect.innerHTML = "";
+				for (const note of state.notes) {
+					const opt = document.createElement("option");
+					opt.value = note.id;
+					opt.textContent = note.title;
+					if (note.id === active.id) opt.selected = true;
+					noteSelect.append(opt);
+				}
+
+				// Populate quick-switch chips
+				chipsRow.innerHTML = "";
+				for (const note of state.notes) {
+					const chip = document.createElement("button");
+					chip.type = "button";
+					chip.textContent = note.title;
+					const isActive = note.id === active.id;
+					chip.style.cssText =
+						"padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;cursor:pointer;" +
+						"max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
+						(isActive
+							? "background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);"
+							: "background:var(--bg-elev);color:var(--text-muted);border:1px solid var(--border);");
+					chip.onclick = () => {
+						closeRename();
+						state.activeId = note.id;
+						saveNotesState(state);
+						renderAll();
+					};
+					chipsRow.append(chip);
+				}
+
+				if (editor.value !== active.body) {
+					editor.value = active.body;
+				}
+				deleteBtn.disabled = state.notes.length <= 1;
+				deleteBtn.style.opacity = state.notes.length <= 1 ? "0.45" : "1";
+				updateStats(active);
+			};
+
+			const commitRename = () => {
+				const nextTitle = renameInput.value.trim();
+				if (nextTitle) {
+					const active = getActiveNote();
+					active.title = nextTitle;
+					active.updatedAt = Date.now();
+					saveNotesState(state);
+				}
+				closeRename();
+				renderAll();
+			};
+
+			noteSelect.onchange = () => {
+				closeRename();
+				state.activeId = noteSelect.value;
+				saveNotesState(state);
+				renderAll();
+			};
+
+			newBtn.onclick = () => {
+				closeRename();
+				const next = createDefaultNote("Note " + (state.notes.length + 1), "");
+				state.notes.unshift(next);
+				state.activeId = next.id;
+				saveNotesState(state);
+				renderAll();
+				openRename();
+			};
+
+			renameBtn.onclick = () => {
+				if (renameRow.style.display === "flex") {
+					closeRename();
+				} else {
+					openRename();
+				}
+			};
+			renameSaveBtn.onclick = commitRename;
+			renameCancelBtn.onclick = closeRename;
+			renameInput.onkeydown = (ev: KeyboardEvent) => {
+				if (ev.key === "Enter") {
 					ev.preventDefault();
-					createNote();
+					commitRename();
+				} else if (ev.key === "Escape") {
+					ev.preventDefault();
+					closeRename();
 				}
 			};
 
-			orderBtn.onclick = () => {
-				order = order === "newest" ? "oldest" : "newest";
-				renderList();
+			deleteBtn.onclick = () => {
+				if (state.notes.length <= 1) return;
+				closeRename();
+				const active = getActiveNote();
+				state.notes = state.notes.filter((n) => n.id !== active.id);
+				state.activeId = state.notes[0].id;
+				saveNotesState(state);
+				renderAll();
 			};
 
-			const renderList = () => {
-				orderBtn.textContent = order === "newest" ? "Order: Newest" : "Order: Oldest";
-				list.innerHTML = "";
+			editor.oninput = () => {
+				const active = getActiveNote();
+				active.body = editor.value;
+				active.updatedAt = Date.now();
+				saveNotesState(state);
+				updateStats(active);
+			};
 
-				if (notes.length === 0) {
-					const empty = document.createElement("div");
-					empty.textContent = "No notes yet. Add a note above to keep context alongside your workspace.";
-					empty.style.cssText =
-						"padding:12px;text-align:center;color:var(--text-muted);font-size:12px;" +
-						"border:1px dashed var(--border);border-radius:8px;";
-					list.append(empty);
-					return;
-				}
-
-				const sorted = [...notes].sort((a, b) =>
-					order === "newest" ? b.updatedAt - a.updatedAt : a.updatedAt - b.updatedAt,
-				);
-
-				for (const note of sorted) {
-					const card = document.createElement("div");
-					card.style.cssText =
-						"display:flex;flex-direction:column;gap:6px;padding:9px 10px;" +
-						"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
-
-					if (editingId === note.id) {
-						const area = document.createElement("textarea");
-						area.rows = 3;
-						area.value = note.text;
-						area.style.cssText =
-							"width:100%;box-sizing:border-box;resize:vertical;padding:6px 8px;border-radius:6px;" +
-							"border:1px solid var(--accent);background:var(--bg);color:var(--text);font:inherit;";
-
-						const actions = document.createElement("div");
-						actions.style.cssText = "display:flex;justify-content:flex-end;gap:6px;";
-
-						const cancelBtn = document.createElement("button");
-						cancelBtn.type = "button";
-						cancelBtn.textContent = "Cancel";
-						cancelBtn.style.cssText =
-							"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
-							"border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;";
-						cancelBtn.onclick = () => {
-							editingId = null;
-							renderList();
-						};
-
-						const saveBtn = document.createElement("button");
-						saveBtn.type = "button";
-						saveBtn.textContent = "Save";
-						saveBtn.style.cssText =
-							"background:var(--ok);color:var(--on-accent);border:0;border-radius:6px;" +
-							"padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;";
-						saveBtn.onclick = () => {
-							const next = area.value.trim();
-							if (!next) return;
-							note.text = next;
-							note.updatedAt = Date.now();
-							editingId = null;
-							commit();
-						};
-
-						actions.append(cancelBtn, saveBtn);
-						card.append(area, actions);
-					} else {
-						const body = document.createElement("div");
-						body.textContent = note.text;
-						body.style.cssText = "white-space:pre-wrap;word-break:break-word;line-height:1.4;color:var(--text);";
-
-						const footer = document.createElement("div");
-						footer.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
-
-						const ts = document.createElement("span");
-						ts.textContent = new Date(note.updatedAt).toLocaleString();
-						ts.style.cssText = "font-size:10.5px;color:var(--text-muted);";
-
-						const actions = document.createElement("div");
-						actions.style.cssText = "display:flex;gap:6px;";
-
-						const editBtn = document.createElement("button");
-						editBtn.type = "button";
-						editBtn.textContent = "Edit";
-						editBtn.style.cssText =
-							"background:var(--bg);color:var(--text);border:1px solid var(--border);" +
-							"border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;";
-						editBtn.onclick = () => {
-							editingId = note.id;
-							renderList();
-						};
-
-						const delBtn = document.createElement("button");
-						delBtn.type = "button";
-						delBtn.textContent = "Delete";
-						delBtn.style.cssText =
-							"background:var(--bg);color:var(--err);border:1px solid var(--border);" +
-							"border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;";
-						delBtn.onclick = () => {
-							notes = notes.filter((n) => n.id !== note.id);
-							if (editingId === note.id) editingId = null;
-							commit();
-						};
-
-						actions.append(editBtn, delBtn);
-						footer.append(ts, actions);
-						card.append(body, footer);
-					}
-
-					list.append(card);
-				}
+			downloadBtn.onclick = () => {
+				const active = getActiveNote();
+				const md = "# " + active.title + "\n\n" + active.body + (active.body.endsWith("\n") ? "" : "\n");
+				const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement("a");
+				a.href = url;
+				a.download = slugifyFilename(active.title);
+				document.body.append(a);
+				a.click();
+				a.remove();
+				URL.revokeObjectURL(url);
 			};
 
 			const onStorage = (ev: StorageEvent) => {
 				if (ev.key === NOTES_STORAGE_KEY) {
-					notes = loadNotes();
-					renderList();
+					state = loadNotesState();
+					renderAll();
 				}
 			};
 			window.addEventListener("storage", onStorage);
 
-			renderList();
+			renderAll();
 
 			return () => {
 				window.removeEventListener("storage", onStorage);

@@ -1264,13 +1264,55 @@ export default defineFacet(() => {
 					emptyDur.style.cssText = "padding:4px 8px;font-size:11.5px;color:var(--text-dim);";
 					durSection.append(emptyDur);
 				} else {
+					const byId = new Map<string, DurableConvItem>();
+					const childrenByParent = new Map<string, DurableConvItem[]>();
 					for (const c of matchingDur) {
+						byId.set(c.id, c);
+					}
+					for (const c of matchingDur) {
+						if (c.parentId && byId.has(c.parentId)) {
+							const kids = childrenByParent.get(c.parentId);
+							if (kids) {
+								kids.push(c);
+							} else {
+								childrenByParent.set(c.parentId, [c]);
+							}
+						}
+					}
+					const orderedDur: Array<{ conv: DurableConvItem; depth: number }> = [];
+					const visited = new Set<string>();
+					const visitDur = (item: DurableConvItem, depth: number) => {
+						if (visited.has(item.id)) return;
+						visited.add(item.id);
+						orderedDur.push({ conv: item, depth });
+						const kids = childrenByParent.get(item.id);
+						if (kids) {
+							for (const child of kids) {
+								visitDur(child, depth + 1);
+							}
+						}
+					};
+					for (const c of matchingDur) {
+						if (!c.parentId || !byId.has(c.parentId)) {
+							visitDur(c, 0);
+						}
+					}
+					for (const c of matchingDur) {
+						if (!visited.has(c.id)) {
+							visitDur(c, 0);
+						}
+					}
+
+					for (const { conv: c, depth } of orderedDur) {
 						shown++;
 						const row = document.createElement("button");
 						row.type = "button";
 						const isActive = activeDurableID !== "" && activeDurableID === c.id;
+						const indentPx = Math.min(depth, 4) * 14;
 						row.style.cssText =
-							"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
+							"width:" + (indentPx > 0 ? ("calc(100% - " + indentPx + "px)") : "100%") + ";" +
+							(indentPx > 0 ? ("margin-left:" + indentPx + "px;") : "") +
+							"display:flex;align-items:center;justify-content:space-between;gap:6px;" +
 							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
 							"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
 							"background:" + (isActive ? "var(--accent-soft)" : "transparent") + ";color:var(--text);";
@@ -1281,10 +1323,11 @@ export default defineFacet(() => {
 
 						if (c.parentId) {
 							const forkTag = document.createElement("span");
-							forkTag.textContent = "↳ fork";
+							forkTag.textContent = depth > 0 ? "↳" : "↳ fork";
 							forkTag.title = "Forked from " + c.parentId;
 							forkTag.style.cssText =
-								"font-size:10px;font-weight:600;color:var(--text-muted);flex-shrink:0;";
+								"font-size:" + (depth > 0 ? "12px" : "10px") + ";font-weight:700;" +
+								"color:" + (isActive ? "var(--accent)" : "var(--text-dim)") + ";flex-shrink:0;";
 							leftCol.append(forkTag);
 						}
 
@@ -2282,6 +2325,40 @@ function createStatusPill(status: string): HTMLElement {
 	return pill;
 }
 
+function createToolCopyButton(getText: () => string, title: string): HTMLButtonElement {
+	const btn = document.createElement("button");
+	btn.type = "button";
+	btn.textContent = "Copy";
+	btn.title = title;
+	btn.style.cssText =
+		"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+		"border-radius:5px;padding:1px 6px;font-size:10.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+	btn.onclick = (ev: MouseEvent) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		const text = getText();
+		if (!text) return;
+		const done = () => {
+			btn.textContent = "Copied";
+			window.setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+		};
+		if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+			navigator.clipboard.writeText(text).then(done).catch(() => {});
+		} else {
+			try {
+				const tmp = document.createElement("textarea");
+				tmp.value = text;
+				document.body.appendChild(tmp);
+				tmp.select();
+				document.execCommand("copy");
+				tmp.remove();
+				done();
+			} catch {}
+		}
+	};
+	return btn;
+}
+
 function renderBashToolCard(tc: ToolCallItem): HTMLElement {
 	const card = document.createElement("div");
 	card.className = "pg-tool-card pg-tool-card-bash";
@@ -2304,7 +2381,15 @@ function renderBashToolCard(tc: ToolCallItem): HTMLElement {
 		"font-family:var(--pg-font-mono, monospace);font-size:11.5px;font-weight:600;color:var(--text);" +
 		"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;";
 
-	header.append(cmdEl, createStatusPill(tc.status));
+	const right = document.createElement("div");
+	right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+	const copyPayload = tc.result ? (cmd ? ("$ " + cmd + "\n" + tc.result) : tc.result) : (cmd || tc.name);
+	right.append(
+		createToolCopyButton(() => copyPayload, "Copy command and output"),
+		createStatusPill(tc.status),
+	);
+
+	header.append(cmdEl, right);
 	card.append(header);
 
 	if (tc.result) {
@@ -2329,6 +2414,7 @@ function renderFileToolCard(tc: ToolCallItem): HTMLElement {
 
 	const argsObj = parseToolArgs(tc.args);
 	const filePath = String(argsObj?.path || argsObj?.file_path || argsObj?.filePath || argsObj?.file || "").trim();
+	const previewText = tc.result || (argsObj && typeof argsObj.content === "string" ? argsObj.content : "") || tc.args;
 
 	const summary = document.createElement("summary");
 	summary.style.cssText =
@@ -2352,10 +2438,17 @@ function renderFileToolCard(tc: ToolCallItem): HTMLElement {
 		"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;";
 
 	left.append(opBadge, pathBadge);
-	summary.append(left, createStatusPill(tc.status));
+
+	const right = document.createElement("div");
+	right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+	right.append(
+		createToolCopyButton(() => previewText || filePath || tc.name, "Copy file preview"),
+		createStatusPill(tc.status),
+	);
+
+	summary.append(left, right);
 	card.append(summary);
 
-	const previewText = tc.result || (argsObj && typeof argsObj.content === "string" ? argsObj.content : "") || tc.args;
 	if (previewText) {
 		const body = document.createElement("div");
 		body.style.cssText =
@@ -2363,22 +2456,43 @@ function renderFileToolCard(tc: ToolCallItem): HTMLElement {
 			"font-family:var(--pg-font-mono, monospace);font-size:11px;line-height:1.45;" +
 			"max-height:220px;overflow:auto;";
 		const lines = previewText.split("\n").slice(0, 80);
+		const showGutter = lines.length > 1;
 		const looksDiff = lines.some((l) => l.startsWith("@@") || l.startsWith("+++") || l.startsWith("---")) ||
 			(lines.some((l) => l.startsWith("+") && !l.startsWith("+++")) && lines.some((l) => l.startsWith("-") && !l.startsWith("---")));
-		for (const line of lines) {
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i];
 			const row = document.createElement("div");
-			row.textContent = line || " ";
-			let rowStyle = "padding:0 10px;white-space:pre-wrap;word-break:break-word;color:var(--text-muted);";
+			let rowBg = "";
+			let rowFg = "var(--text-muted)";
+			let rowWeight = "";
 			if (looksDiff) {
 				if (line.startsWith("+") && !line.startsWith("+++")) {
-					rowStyle = "padding:0 10px;white-space:pre-wrap;word-break:break-word;background:rgba(37,201,155,0.14);color:var(--accent, #25c99b);";
+					rowBg = "background:rgba(37,201,155,0.14);";
+					rowFg = "var(--accent, #25c99b)";
 				} else if (line.startsWith("-") && !line.startsWith("---")) {
-					rowStyle = "padding:0 10px;white-space:pre-wrap;word-break:break-word;background:rgba(244,148,140,0.14);color:var(--err, #f4948c);";
+					rowBg = "background:rgba(244,148,140,0.14);";
+					rowFg = "var(--err, #f4948c)";
 				} else if (line.startsWith("@@")) {
-					rowStyle = "padding:0 10px;white-space:pre-wrap;word-break:break-word;color:var(--text-dim);font-weight:600;";
+					rowFg = "var(--text-dim)";
+					rowWeight = "font-weight:600;";
 				}
 			}
-			row.style.cssText = rowStyle;
+			if (showGutter) {
+				row.style.cssText = "display:flex;align-items:flex-start;" + rowBg + "color:" + rowFg + ";" + rowWeight;
+				const gutter = document.createElement("span");
+				gutter.textContent = String(i + 1);
+				gutter.style.cssText =
+					"user-select:none;flex-shrink:0;min-width:34px;padding:0 8px 0 6px;text-align:right;" +
+					"color:var(--text-dim);opacity:0.65;border-right:1px solid var(--border);margin-right:8px;" +
+					"font-variant-numeric:tabular-nums;";
+				const codeSpan = document.createElement("span");
+				codeSpan.textContent = line || " ";
+				codeSpan.style.cssText = "flex:1;min-width:0;padding-right:10px;white-space:pre-wrap;word-break:break-word;";
+				row.append(gutter, codeSpan);
+			} else {
+				row.textContent = line || " ";
+				row.style.cssText = "padding:0 10px;white-space:pre-wrap;word-break:break-word;" + rowBg + "color:" + rowFg + ";" + rowWeight;
+			}
 			body.append(row);
 		}
 		card.append(body);
@@ -2524,7 +2638,7 @@ export default defineFacet(() => {
 		render(el: HTMLElement) {
 			const sh = getShell();
 			el.innerHTML = "";
-			el.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
+			el.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;";
 
 			// Minimal SessionHeader (upstream session-header.tsx)
 			const sessionHeader = document.createElement("div");
@@ -2550,7 +2664,21 @@ export default defineFacet(() => {
 				"display:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;flex-shrink:0;" +
 				"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
 
-			shLeft.append(statusDot, shTitle, shPill);
+			let activeParentId = "";
+			const shParentBtn = document.createElement("button");
+			shParentBtn.type = "button";
+			shParentBtn.textContent = "↑ Parent";
+			shParentBtn.title = "Jump to parent conversation";
+			shParentBtn.style.cssText =
+				"display:none;align-items:center;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;flex-shrink:0;" +
+				"border:1px solid var(--border);background:var(--bg-elev);color:var(--text);cursor:pointer;";
+			shParentBtn.onclick = () => {
+				if (activeParentId && sh && typeof sh.selectDurableConversation === "function") {
+					void sh.selectDurableConversation(activeParentId);
+				}
+			};
+
+			shLeft.append(statusDot, shTitle, shPill, shParentBtn);
 
 			const shRight = document.createElement("div");
 			shRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
@@ -2572,7 +2700,21 @@ export default defineFacet(() => {
 			const timeline = document.createElement("div");
 			timeline.style.cssText =
 				"flex:1;min-height:0;overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;gap:20px;";
-			el.append(sessionHeader, timeline);
+			const jumpLatestBtn = document.createElement("button");
+			jumpLatestBtn.type = "button";
+			jumpLatestBtn.className = "pg-jump-latest";
+			jumpLatestBtn.textContent = "↓ Jump to latest";
+			jumpLatestBtn.title = "Scroll to latest message";
+			jumpLatestBtn.style.cssText =
+				"display:none;align-items:center;gap:5px;position:absolute;right:20px;bottom:16px;z-index:10;" +
+				"padding:6px 12px;border-radius:999px;cursor:pointer;font-size:12px;font-weight:600;" +
+				"background:var(--bg-elev);color:var(--accent);border:1px solid var(--accent);" +
+				"box-shadow:0 4px 14px rgba(0,0,0,0.35);";
+			jumpLatestBtn.onclick = () => {
+				timeline.scrollTo({ top: timeline.scrollHeight, behavior: "smooth" });
+			};
+
+			el.append(sessionHeader, timeline, jumpLatestBtn);
 
 			const formatShortTime = (raw?: string): string => {
 				if (!raw) return "";
@@ -2603,12 +2745,24 @@ export default defineFacet(() => {
 						("Durable " + String(st.activeDurableId).slice(0, 8));
 					shPill.textContent = conv?.parentId ? "Durable · ↳ fork" : "Durable";
 					shPill.style.display = "inline-flex";
+					if (conv?.parentId) {
+						activeParentId = String(conv.parentId);
+						shParentBtn.title = "Jump to parent conversation (" + activeParentId + ")";
+						shParentBtn.style.display = "inline-flex";
+					} else {
+						activeParentId = "";
+						shParentBtn.style.display = "none";
+					}
 				} else if (st?.activeSessionId) {
 					shTitle.textContent = (st.activeSessionTitle && String(st.activeSessionTitle)) || String(st.activeSessionId);
 					shPill.style.display = "none";
+					activeParentId = "";
+					shParentBtn.style.display = "none";
 				} else {
 					shTitle.textContent = "New session";
 					shPill.style.display = "none";
+					activeParentId = "";
+					shParentBtn.style.display = "none";
 				}
 			};
 
@@ -2620,6 +2774,15 @@ export default defineFacet(() => {
 
 			const isNearBottom = (): boolean => {
 				return timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
+			};
+
+			const syncJumpLatest = () => {
+				if (transcriptState.turns.length === 0) {
+					jumpLatestBtn.style.display = "none";
+					return;
+				}
+				const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
+				jumpLatestBtn.style.display = distanceFromBottom > 160 ? "inline-flex" : "none";
 			};
 
 			const fillAssistantBody = (wrap: HTMLElement, turn: TurnItem, shNow: any, isLastTurn: boolean) => {
@@ -2804,6 +2967,7 @@ export default defineFacet(() => {
 					if (stickToBottom) {
 						timeline.scrollTop = timeline.scrollHeight;
 					}
+					syncJumpLatest();
 					return;
 				}
 
@@ -2866,6 +3030,7 @@ export default defineFacet(() => {
 					actions.append(newSessionBtn, newDurableBtn);
 					empty.append(logo, heading, sub, actions);
 					timeline.append(empty);
+					syncJumpLatest();
 					return;
 				}
 
@@ -2908,6 +3073,7 @@ export default defineFacet(() => {
 				} else if (stickToBottom) {
 					timeline.scrollTop = timeline.scrollHeight;
 				}
+				syncJumpLatest();
 			};
 
 			const mapMessagesToTurns = (msgs: any[], harness: string): TurnItem[] => {
@@ -2967,6 +3133,7 @@ export default defineFacet(() => {
 
 			const unsubShell = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncHeader()) : undefined;
 			transcriptState.listeners.add(renderTurns);
+			timeline.addEventListener("scroll", syncJumpLatest, { passive: true });
 			window.addEventListener("piggy:send-prompt", onSendPrompt);
 			window.addEventListener("piggy:session-clear", onClear);
 			window.addEventListener("piggy:session-loaded", onSessionLoaded);
@@ -2975,6 +3142,7 @@ export default defineFacet(() => {
 			return () => {
 				if (typeof unsubShell === "function") unsubShell();
 				transcriptState.listeners.delete(renderTurns);
+				timeline.removeEventListener("scroll", syncJumpLatest);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
 				window.removeEventListener("piggy:session-clear", onClear);
 				window.removeEventListener("piggy:session-loaded", onSessionLoaded);

@@ -139,6 +139,14 @@ const PLUGGABLE_SLOTS: EnvSlot[] = [
 	},
 ];
 
+function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+	if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+	if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+	if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " KB";
+	return bytes + " B";
+}
+
 export default defineFacet(() => {
 	return registerView({
 		id: "piggy.environments.inspector",
@@ -160,19 +168,31 @@ export default defineFacet(() => {
 			title.textContent = "Execution Environments";
 			title.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
 
-			const pill = document.createElement("span");
-			pill.textContent = "default: local";
-			pill.style.cssText =
-				"font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);color:var(--ok);";
+			const refreshBtn = document.createElement("button");
+			refreshBtn.type = "button";
+			refreshBtn.textContent = "Refresh";
+			refreshBtn.style.cssText =
+				"padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;" +
+				"border:1px solid var(--border);background:var(--bg-elev);color:var(--text);";
 
-			header.append(title, pill);
+			header.append(title, refreshBtn);
+
+			const makeBadge = (text: string, tone: "ok" | "warn" | "muted") => {
+				const b = document.createElement("span");
+				b.textContent = text;
+				const color = tone === "ok" ? "var(--ok)" : tone === "warn" ? "var(--warn)" : "var(--text-muted)";
+				const border = tone === "ok" ? "var(--ok)" : tone === "warn" ? "var(--warn)" : "var(--border)";
+				b.style.cssText =
+					"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
+					"background:var(--bg);border:1px solid " + border + ";color:" + color + ";";
+				return b;
+			};
 
 			// Local machine card ("This device")
 			const localCard = document.createElement("div");
 			localCard.style.cssText =
 				"padding:10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;" +
-				"display:flex;flex-direction:column;gap:6px;";
+				"display:flex;flex-direction:column;gap:7px;";
 
 			const localHead = document.createElement("div");
 			localHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
@@ -181,16 +201,14 @@ export default defineFacet(() => {
 			localName.textContent = "This device (local)";
 			localName.style.cssText = "font-weight:600;color:var(--text);";
 
-			const localStatus = document.createElement("span");
-			localStatus.textContent = "ready";
-			localStatus.style.cssText =
-				"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
-				"background:var(--bg);border:1px solid var(--ok);color:var(--ok);";
+			const statusBadges = document.createElement("div");
+			statusBadges.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+			statusBadges.append(makeBadge("default: local", "ok"));
 
-			localHead.append(localName, localStatus);
+			localHead.append(localName, statusBadges);
 
 			const cwdLabel = document.createElement("div");
-			cwdLabel.textContent = "Active workspace cwd";
+			cwdLabel.textContent = "Workspace directory";
 			cwdLabel.style.cssText = "font-size:11px;color:var(--text-muted);";
 
 			const cwdValue = document.createElement("code");
@@ -198,6 +216,10 @@ export default defineFacet(() => {
 				"display:block;padding:6px 8px;border-radius:6px;background:var(--bg);" +
 				"border:1px solid var(--border);color:var(--accent);font-size:11.5px;" +
 				"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
+			const metaRow = document.createElement("div");
+			metaRow.style.cssText =
+				"display:flex;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--text-muted);";
 
 			const updateCWD = (cwd?: string) => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
@@ -207,7 +229,23 @@ export default defineFacet(() => {
 			};
 			updateCWD();
 
-			localCard.append(localHead, cwdLabel, cwdValue);
+			localCard.append(localHead, cwdLabel, cwdValue, metaRow);
+
+			// Discovered local harnesses card
+			const fleetHeading = document.createElement("div");
+			fleetHeading.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;";
+			const fleetTitle = document.createElement("div");
+			fleetTitle.textContent = "Local Harnesses";
+			fleetTitle.style.cssText =
+				"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);";
+			const fleetStats = document.createElement("span");
+			fleetStats.textContent = "scanning...";
+			fleetStats.style.cssText = "font-size:11px;color:var(--text-muted);";
+			fleetHeading.append(fleetTitle, fleetStats);
+
+			const fleetList = document.createElement("div");
+			fleetList.style.cssText = "display:flex;flex-direction:column;gap:6px;";
 
 			// Pluggable remote / sandbox slots
 			const slotsHeading = document.createElement("div");
@@ -246,31 +284,182 @@ export default defineFacet(() => {
 				slotsList.append(card);
 			}
 
-			wrap.append(header, localCard, slotsHeading, slotsList);
+			wrap.append(header, localCard, fleetHeading, fleetList, slotsHeading, slotsList);
 			el.append(wrap);
 
 			let disposed = false;
+
+			const fetchJSON = async (path: string) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path, { headers: { Accept: "application/json" } });
+				if (!res.ok) throw new Error(path + " HTTP " + res.status);
+				return res.json();
+			};
+
+			const renderRuntimeMeta = (rt: any) => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				const theme = String(st?.theme || document.documentElement.dataset.theme || "pig.dark");
+				const platform = String(
+					rt?.platform ||
+					(typeof navigator !== "undefined" ? navigator.platform : "") ||
+					"local",
+				);
+				statusBadges.innerHTML = "";
+				statusBadges.append(
+					makeBadge(rt?.chordActive ? "Chord Live" : "Chord Offline", rt?.chordActive ? "ok" : "warn"),
+					makeBadge(rt?.durableActive ? "Durable Live" : "Durable Offline", rt?.durableActive ? "ok" : "warn"),
+				);
+				metaRow.innerHTML = "";
+				const items = [
+					"Platform: " + platform,
+					"Theme: " + theme,
+					rt?.durableSessions != null ? "Sessions: " + String(rt.durableSessions) : null,
+				].filter(Boolean) as string[];
+				for (const text of items) {
+					const chip = document.createElement("span");
+					chip.textContent = text;
+					chip.style.cssText =
+						"padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid var(--border);";
+					metaRow.append(chip);
+				}
+			};
+
+			const renderFleet = (fleet: any) => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				const activeId = String(st?.activeHarness || "pig");
+				const harnesses: any[] = Array.isArray(fleet?.harnesses) ? fleet.harnesses : [];
+				let totalBytes = 0;
+				for (const h of harnesses) {
+					totalBytes += Number(h?.sizeBytes ?? h?.size ?? h?.diskBytes ?? 0) || 0;
+				}
+				fleetStats.textContent =
+					harnesses.length + " discovered" + (totalBytes > 0 ? " · " + formatBytes(totalBytes) : "");
+
+				fleetList.innerHTML = "";
+				if (harnesses.length === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = "No local harnesses discovered.";
+					empty.style.cssText =
+						"padding:8px 10px;border-radius:8px;background:var(--bg-elev);" +
+						"border:1px solid var(--border);color:var(--text-muted);font-size:11.5px;";
+					fleetList.append(empty);
+					return;
+				}
+
+				for (const h of harnesses) {
+					const id = String(h?.id || h?.name || "harness");
+					const name = String(h?.name || id);
+					const isActive = id === activeId;
+					const sizeBytes = Number(h?.sizeBytes ?? h?.size ?? h?.diskBytes ?? 0) || 0;
+					const caps: string[] = [];
+					if (Array.isArray(h?.capabilities)) {
+						for (const c of h.capabilities) caps.push(String(c));
+					} else if (Array.isArray(h?.tools)) {
+						for (const t of h.tools) {
+							caps.push(typeof t === "string" ? t : String(t?.name || ""));
+						}
+					}
+					const cleanCaps = caps.filter(Boolean).slice(0, 4);
+
+					const card = document.createElement("div");
+					card.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+						"padding:8px 10px;background:var(--bg-elev);border-radius:8px;" +
+						"border:1px solid " + (isActive ? "var(--accent)" : "var(--border)") + ";";
+
+					const info = document.createElement("div");
+					info.style.cssText = "min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;";
+
+					const top = document.createElement("div");
+					top.style.cssText = "display:flex;align-items:center;gap:6px;";
+					const nameEl = document.createElement("span");
+					nameEl.textContent = name;
+					nameEl.style.cssText = "font-weight:600;color:var(--text);";
+					top.append(nameEl);
+					if (sizeBytes > 0) {
+						const sz = document.createElement("span");
+						sz.textContent = formatBytes(sizeBytes);
+						sz.style.cssText = "font-size:10.5px;color:var(--text-muted);";
+						top.append(sz);
+					}
+
+					const sub = document.createElement("div");
+					sub.textContent = cleanCaps.length > 0
+						? cleanCaps.join(" · ")
+						: String(h?.status || (h?.available === false ? "unavailable" : "ready"));
+					sub.style.cssText =
+						"font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
+					info.append(top, sub);
+
+					const switchBtn = document.createElement("button");
+					switchBtn.type = "button";
+					switchBtn.textContent = isActive ? "Active" : "Switch";
+					switchBtn.style.cssText =
+						"padding:4px 9px;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0;" +
+						(isActive
+							? "background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);"
+							: "background:var(--bg);color:var(--text);border:1px solid var(--border);");
+					switchBtn.onclick = () => {
+						if (sh && typeof sh.setHarness === "function") {
+							sh.setHarness(id);
+						} else if (sh && typeof sh.setState === "function") {
+							sh.setState({ activeHarness: id });
+						}
+						if (sh && typeof sh.setRoute === "function") {
+							sh.setRoute("coding");
+						} else if (sh && typeof sh.setState === "function") {
+							sh.setState({ activeRoute: "coding" });
+						}
+					};
+
+					card.append(info, switchBtn);
+					fleetList.append(card);
+				}
+			};
+
+			let lastRuntime: any = null;
+			let lastFleet: any = null;
+
+			const syncAll = async () => {
+				refreshBtn.disabled = true;
+				try {
+					const [rt, fleet] = await Promise.all([
+						fetchJSON("/api/runtime").catch(() => null),
+						fetchJSON("/api/fleet").catch(() => null),
+					]);
+					if (disposed) return;
+					if (rt) {
+						lastRuntime = rt;
+						if (rt.workspaceDir && (!sh?.getState?.()?.cwd)) {
+							updateCWD(String(rt.workspaceDir));
+						}
+						renderRuntimeMeta(rt);
+					}
+					if (fleet) {
+						lastFleet = fleet;
+						renderFleet(fleet);
+					}
+				} finally {
+					if (!disposed) refreshBtn.disabled = false;
+				}
+			};
+
+			refreshBtn.onclick = () => {
+				void syncAll();
+			};
+
 			let unsub: (() => void) | null = null;
 			if (sh && typeof sh.subscribe === "function") {
 				unsub = sh.subscribe((st) => {
-					if (!disposed) updateCWD(st?.cwd);
+					if (disposed) return;
+					updateCWD(st?.cwd);
+					if (lastRuntime) renderRuntimeMeta(lastRuntime);
+					if (lastFleet) renderFleet(lastFleet);
 				});
 			}
 
-			const syncFromRuntime = async () => {
-				try {
-					const rt = sh && typeof sh.apiFetch === "function"
-						? await sh.apiFetch("/api/runtime")
-						: await fetch("/api/runtime").then((r) => r.json());
-					if (disposed || !rt) return;
-					if (rt.workspaceDir && (!sh?.getState?.()?.cwd)) {
-						updateCWD(String(rt.workspaceDir));
-					}
-				} catch {
-					// Ignore transient runtime fetch errors; local state remains visible.
-				}
-			};
-			void syncFromRuntime();
+			void syncAll();
 
 			return () => {
 				disposed = true;

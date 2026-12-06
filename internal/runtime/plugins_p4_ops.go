@@ -725,11 +725,17 @@ export default defineFacet(() => {
 				return btn;
 			};
 
-			const applyBtn = makeButton("Apply Plugins (piggy apply)", "primary");
+			const applyBtn = makeButton("Hot-Reload Plugins · Apply Plugins (piggy apply)", "primary");
+			const refreshRuntimeBtn = makeButton("Refresh Runtime", "neutral");
 			const refreshBtn = makeButton("Refresh Fleet & Sessions", "neutral");
 			const stopBtn = makeButton("Stop Active Turn", "danger");
 
-			actions.append(applyBtn, refreshBtn, stopBtn);
+			actions.append(applyBtn, refreshRuntimeBtn, refreshBtn, stopBtn);
+
+			const stepsBox = document.createElement("div");
+			stepsBox.style.cssText =
+				"display:none;flex-direction:column;gap:4px;padding:8px 10px;border-radius:8px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);font-size:11px;font-family:var(--mono,monospace);";
 
 			const feedback = document.createElement("div");
 			feedback.style.cssText =
@@ -737,7 +743,7 @@ export default defineFacet(() => {
 				"font-size:11.5px;color:var(--text-muted);min-height:20px;word-break:break-word;";
 			feedback.textContent = "Ready.";
 
-			wrap.append(title, summary, rolloutCard, actions, feedback);
+			wrap.append(title, summary, rolloutCard, actions, stepsBox, feedback);
 			el.append(wrap);
 
 			let disposed = false;
@@ -753,6 +759,27 @@ export default defineFacet(() => {
 							: tone === "err"
 								? "var(--err)"
 								: "var(--text-muted)";
+			};
+
+			const resetSteps = () => {
+				stepsBox.innerHTML = "";
+				stepsBox.style.display = "flex";
+			};
+
+			const addStep = (label: string, tone: "ok" | "warn" | "err" | "muted" = "muted") => {
+				if (disposed) return;
+				const row = document.createElement("div");
+				const icon = tone === "ok" ? "✓ " : tone === "err" ? "✗ " : tone === "warn" ? "▸ " : "· ";
+				row.textContent = icon + label;
+				row.style.color =
+					tone === "ok"
+						? "var(--ok)"
+						: tone === "warn"
+							? "var(--warn)"
+							: tone === "err"
+								? "var(--err)"
+								: "var(--text-muted)";
+				stepsBox.append(row);
 			};
 
 			const formatIdle = (ms: number) => {
@@ -805,7 +832,9 @@ export default defineFacet(() => {
 
 			applyBtn.onclick = async () => {
 				applyBtn.disabled = true;
-				setFeedback("Applying plugin changes...", "warn");
+				resetSteps();
+				addStep("1/3 Posting POST /api/plugins/apply...", "warn");
+				setFeedback("Hot-reloading plugins...", "warn");
 				try {
 					let res: any;
 					if (sh && typeof sh.applyPlugins === "function") {
@@ -816,17 +845,38 @@ export default defineFacet(() => {
 					}
 					if (disposed) return;
 					if (res && res.ok === false) {
+						addStep("2/3 Apply rejected: " + String(res.error || "unknown error"), "err");
 						setFeedback("Apply failed: " + String(res.error || "unknown error"), "err");
 					} else {
-						const count = Array.isArray(res?.reloadedPlugins) ? res.reloadedPlugins.length : 0;
-						setFeedback("Plugins applied (" + count + " reloaded).", "ok");
+						const reloaded = Array.isArray(res?.reloadedPlugins) ? res.reloadedPlugins : [];
+						addStep("2/3 Built & reloaded " + reloaded.length + " plugin(s)", "ok");
+						addStep("3/3 Syncing runtime & worker rollout status...", "warn");
+						await syncRolloutStatus();
+						if (disposed) return;
+						addStep("Done · Chord facets active", "ok");
+						setFeedback("Hot-reload complete (" + reloaded.length + " reloaded).", "ok");
 					}
 					syncSummary();
-					void syncRolloutStatus();
 				} catch (err) {
+					addStep("Hot-reload failed: " + String(err), "err");
 					setFeedback("Apply error: " + String(err), "err");
 				} finally {
 					if (!disposed) applyBtn.disabled = false;
+				}
+			};
+
+			refreshRuntimeBtn.onclick = async () => {
+				refreshRuntimeBtn.disabled = true;
+				setFeedback("Refreshing runtime status...", "warn");
+				try {
+					await syncRolloutStatus();
+					if (disposed) return;
+					syncSummary();
+					setFeedback("Runtime status refreshed.", "ok");
+				} catch (err) {
+					setFeedback("Runtime refresh error: " + String(err), "err");
+				} finally {
+					if (!disposed) refreshRuntimeBtn.disabled = false;
 				}
 			};
 
@@ -877,7 +927,6 @@ export default defineFacet(() => {
 					if (!disposed) stopBtn.disabled = false;
 				}
 			};
-
 			syncSummary();
 			void syncRolloutStatus();
 			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncSummary()) : null;

@@ -91,29 +91,63 @@ const piggyWebTokensCSS = `/* Official PiG Brand Tokens (pig.dark / pig.light) *
   --pg-surface-2: #1d342b;
   --pg-border: #30463e;
   --pg-text: #e8f4f0;
-  --pg-text-muted: #93b2a7;
+  --pg-text-muted: #a0b5ac;
   --pg-accent: #25c99b;
-  --pg-accent-fg: #0b1815;
-  --pg-danger: #f26d6d;
-  --pg-warn: #f0b44c;
+  --pg-accent-fg: #101c1a;
+  --pg-danger: #f4948c;
+  --pg-warn: #f0c674;
   --pg-radius: 10px;
   --pg-font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   --pg-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  /* Standard aliases used by @piggy/* apps/p4 plugins */
+  --bg: #101c1a;
+  --bg-elev: #172824;
+  --bg-panel: #172824;
+  --bg-hover: #1d342b;
+  --border: #30463e;
+  --text: #e8f4f0;
+  --text-muted: #a0b5ac;
+  --accent: #25c99b;
+  --on-accent: #101c1a;
+  --accent-soft: rgba(37, 201, 155, 0.16);
+  --ok: #7fe0bf;
+  --warn: #f0c674;
+  --err: #f4948c;
+  --diff-add-bg: #12342a;
+  --diff-add-fg: #7fe0bf;
+  --diff-del-bg: #3a2220;
+  --diff-del-fg: #f4a19a;
 }
 
 [data-theme="light"] {
   --pg-bg: #ffffff;
   --pg-surface: #eef4f1;
   --pg-surface-2: #e2ede8;
-  --pg-border: #c5d8d0;
-  --pg-text: #10241f;
-  --pg-text-muted: #4a6b61;
+  --pg-border: #dce5e0;
+  --pg-text: #18302c;
+  --pg-text-muted: #52645e;
   --pg-accent: #008567;
   --pg-accent-fg: #ffffff;
-  --pg-danger: #c73838;
-  --pg-warn: #b47812;
+  --pg-danger: #b3261e;
+  --pg-warn: #8a5a00;
+  --bg: #ffffff;
+  --bg-elev: #eef4f1;
+  --bg-panel: #f3f7f5;
+  --bg-hover: #e4eee9;
+  --border: #dce5e0;
+  --text: #18302c;
+  --text-muted: #52645e;
+  --accent: #008567;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(0, 133, 103, 0.12);
+  --ok: #0b6b50;
+  --warn: #8a5a00;
+  --err: #b3261e;
+  --diff-add-bg: #e1f4ec;
+  --diff-add-fg: #0b6b50;
+  --diff-del-bg: #fde7e6;
+  --diff-del-fg: #a8302a;
 }
-
 * { box-sizing: border-box; }
 html, body {
   margin: 0;
@@ -140,7 +174,14 @@ html, body {
   height: 100%;
   min-height: 0;
 }
-
+.pg-layout-host > .pg-slot-view,
+.pg-layout-host .piggy-app-frame {
+  height: 100% !important;
+  min-height: 0;
+}
+.pg-chrome-host > .pg-slot-view[data-view-id="piggy-core-status"] {
+  display: none;
+}
 .pg-chrome {
   display: flex;
   align-items: center;
@@ -1005,18 +1046,97 @@ function createPiggyShell(): PiggyShell & {
     return slotViews.length;
   }
 
+  let activeInspectorId = "";
+
+  function renderTabbedInspector(container: HTMLElement) {
+    const insViews = getViews("inspector");
+    if (insViews.length === 0) return 0;
+    if (!activeInspectorId || !insViews.some((v) => v.id === activeInspectorId)) {
+      activeInspectorId = insViews[0].id;
+    }
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--bg-elev);flex-shrink:0;";
+    for (const v of insViews) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = v.title || v.id;
+      const isAct = v.id === activeInspectorId;
+      b.style.cssText =
+        "padding:4px 9px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid " +
+        (isAct ? "var(--accent)" : "var(--border)") +
+        ";background:" + (isAct ? "var(--accent)" : "var(--bg)") +
+        ";color:" + (isAct ? "var(--on-accent)" : "var(--text-muted)") + ";";
+      b.onclick = () => {
+        activeInspectorId = v.id;
+        scheduleRender();
+      };
+      bar.appendChild(b);
+    }
+    container.appendChild(bar);
+    const bodyEl = document.createElement("div");
+    bodyEl.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:10px;";
+    const chosen = insViews.find((v) => v.id === activeInspectorId) || insViews[0];
+    const hostEl = document.createElement("div");
+    hostEl.className = "pg-slot-view";
+    hostEl.dataset.viewId = chosen.id;
+    hostEl.dataset.plugin = chosen.pluginName;
+    bodyEl.appendChild(hostEl);
+    try {
+      const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
+      if (typeof cleanup === "function") renderCleanups.set("inspector:" + chosen.id, cleanup);
+    } catch (err) {
+      hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
+    }
+    container.appendChild(bodyEl);
+    return insViews.length;
+  }
+
+  function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
+    const mainScroll = document.createElement("div");
+    mainScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px;";
+    if (state.messages.length === 0 && getViews("home").length > 0 && state.activeRoute !== "coding") {
+      renderSlotViews(mainScroll, "home");
+    } else if (renderSlotViews(mainScroll, "transcript") === 0) {
+      renderSlotViews(mainScroll, "home");
+    }
+    mainEl.appendChild(mainScroll);
+    const composerWrap = document.createElement("div");
+    composerWrap.style.cssText = "flex-shrink:0;border-top:1px solid var(--border);background:var(--bg-elev);padding:10px 14px;";
+    renderSlotViews(composerWrap, "composer");
+    const ta = composerWrap.querySelector<HTMLTextAreaElement>("textarea");
+    if (ta && draftValue && !ta.value) ta.value = draftValue;
+    mainEl.appendChild(composerWrap);
+  }
+
   function renderDefaultShell(root: HTMLElement) {
     // Preserve composer draft across re-renders
-    const existingInput = root.querySelector<HTMLTextAreaElement>("[data-piggy-composer]");
+    const existingInput = root.querySelector<HTMLTextAreaElement>("textarea");
     const draftValue = existingInput ? existingInput.value : "";
 
     root.innerHTML = "";
     const layoutViews = getViews("layout");
     if (layoutViews.length > 0) {
-      renderSlotViews(root, "layout");
+      const outer = document.createElement("div");
+      outer.className = "pg-shell";
+      const chromeHost = document.createElement("div");
+      chromeHost.className = "pg-chrome-host";
+      chromeHost.style.cssText = "flex-shrink:0;";
+      if (renderSlotViews(chromeHost, "chrome") > 0) {
+        outer.appendChild(chromeHost);
+      }
+      const layoutHost = document.createElement("div");
+      layoutHost.className = "pg-layout-host";
+      layoutHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
+      renderSlotViews(layoutHost, "layout");
+      if (sb) renderSlotViews(sb, "sidebar");
+      const mn = layoutHost.querySelector<HTMLElement>('[data-slot="main"]');
+      if (mn) renderMainSlots(mn, draftValue);
+      const ins = layoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
+      if (ins) renderTabbedInspector(ins);
+      outer.appendChild(layoutHost);
+      root.appendChild(outer);
       return;
     }
-
     const shellEl = document.createElement("div");
     shellEl.className = "pg-shell";
 

@@ -855,24 +855,78 @@ export default defineFacet(() => {
 
 			appsSection.append(appsHeading, grid);
 
-			// Subtle Recent sessions section underneath (top 4)
+			// Recent sessions section with search, pinned-first ordering, and quick + New Durable
 			const recentSection = document.createElement("section");
 			recentSection.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+
+			const recentHeader = document.createElement("div");
+			recentHeader.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
 
 			const recentHeading = document.createElement("h2");
 			recentHeading.textContent = "Recent sessions";
 			recentHeading.style.cssText =
 				"margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);";
 
+			const newDurableBtn = document.createElement("button");
+			newDurableBtn.type = "button";
+			newDurableBtn.textContent = "+ New Durable";
+			newDurableBtn.title = "Create a new Durable SQLite conversation";
+			newDurableBtn.style.cssText =
+				"background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);" +
+				"border-radius:7px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;";
+			newDurableBtn.onclick = async () => {
+				newDurableBtn.disabled = true;
+				const prev = newDurableBtn.textContent || "+ New Durable";
+				newDurableBtn.textContent = "Creating...";
+				try {
+					if (sh && typeof sh.createDurableConversation === "function") {
+						await sh.createDurableConversation();
+					} else {
+						await fetch("/api/durable/conversations", {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({}),
+						});
+						if (sh && typeof sh.setRoute === "function") sh.setRoute("coding");
+					}
+				} finally {
+					newDurableBtn.disabled = false;
+					newDurableBtn.textContent = prev;
+				}
+			};
+
+			recentHeader.append(recentHeading, newDurableBtn);
+
+			const recentSearch = document.createElement("input");
+			recentSearch.type = "search";
+			recentSearch.placeholder = "Filter recent sessions...";
+			recentSearch.style.cssText =
+				"width:100%;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:8px;padding:7px 11px;font-size:12.5px;outline:none;box-sizing:border-box;";
+
 			const recentList = document.createElement("div");
 			recentList.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px;";
 
-			recentSection.append(recentHeading, recentList);
+			recentSection.append(recentHeader, recentSearch, recentList);
 
 			container.append(header, appsSection, recentSection);
 			el.append(container);
 
 			let disposed = false;
+			let lastState: any = null;
+
+			const loadPinnedSet = (): Set<string> => {
+				try {
+					const raw = localStorage.getItem("piggy.pinnedSessions");
+					if (raw) {
+						const parsed = JSON.parse(raw);
+						if (Array.isArray(parsed)) {
+							return new Set(parsed.filter((v: any) => typeof v === "string" && v));
+						}
+					}
+				} catch {}
+				return new Set();
+			};
 
 			const formatSessionLabel = (s: any): string => {
 				const raw = String(s.title || "").trim();
@@ -884,13 +938,22 @@ export default defineFacet(() => {
 
 			const renderRecent = (st: any) => {
 				if (disposed) return;
+				lastState = st;
 				recentList.innerHTML = "";
-				const items: Array<{ label: string; meta: string; onClick: () => void }> = [];
+				const pinned = loadPinnedSet();
+				const q = recentSearch.value.trim().toLowerCase();
+				const items: Array<{ id: string; label: string; meta: string; searchText: string; pinned: boolean; onClick: () => void }> = [];
 				const dur = Array.isArray(st?.durableConversations) ? st.durableConversations : [];
-				for (const c of dur.slice(0, 2)) {
+				for (const c of dur) {
+					const cid = String(c.id || "");
+					const label = (c.title && String(c.title).trim()) || ("Durable " + cid.slice(0, 8));
+					const meta = "Durable · " + (c.entryCount || 0) + " entries";
 					items.push({
-						label: (c.title && String(c.title).trim()) || ("Durable " + String(c.id || "").slice(0, 8)),
-						meta: "Durable · " + (c.entryCount || 0) + " entries",
+						id: cid,
+						label,
+						meta,
+						searchText: (label + " " + meta + " " + cid).toLowerCase(),
+						pinned: pinned.has(cid),
 						onClick: () => {
 							if (sh && typeof sh.selectDurableConversation === "function") {
 								void sh.selectDurableConversation(c);
@@ -900,10 +963,15 @@ export default defineFacet(() => {
 				}
 				const sess = Array.isArray(st?.sessions) ? st.sessions : [];
 				for (const s of sess) {
-					if (items.length >= 4) break;
+					const sid = String(s.id || "");
+					const label = formatSessionLabel(s);
+					const meta = (s.harness || "pig") + (s.project ? " · " + s.project : "");
 					items.push({
-						label: formatSessionLabel(s),
-						meta: (s.harness || "pig") + (s.project ? " · " + s.project : ""),
+						id: sid,
+						label,
+						meta,
+						searchText: (label + " " + meta + " " + sid + " " + String(s.cwd || "")).toLowerCase(),
+						pinned: pinned.has(sid),
 						onClick: () => {
 							if (sh && typeof sh.selectSession === "function") {
 								void sh.selectSession(s);
@@ -911,32 +979,50 @@ export default defineFacet(() => {
 						},
 					});
 				}
-				if (items.length === 0) {
-					recentSection.style.display = "none";
+				items.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+				const filtered = q ? items.filter((item) => item.searchText.includes(q)) : items;
+				recentSection.style.display = "flex";
+				if (filtered.length === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = q ? "No matching sessions." : "No recent sessions yet.";
+					empty.style.cssText = "padding:8px 4px;font-size:12.5px;color:var(--text-muted);";
+					recentList.append(empty);
 					return;
 				}
-				recentSection.style.display = "flex";
-				for (const item of items.slice(0, 4)) {
+				for (const item of filtered.slice(0, 8)) {
 					const row = document.createElement("button");
 					row.type = "button";
 					row.className = "piggy-recent-row";
 					row.style.cssText =
 						"display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;" +
 						"padding:10px 12px;border-radius:10px;cursor:pointer;" +
-						"background:var(--bg-elev);border:1px solid transparent;color:var(--text);min-width:0;";
+						"background:var(--bg-elev);border:1px solid " + (item.pinned ? "var(--accent-soft)" : "transparent") + ";color:var(--text);min-width:0;";
+					const leftWrap = document.createElement("span");
+					leftWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;flex:1;";
+					if (item.pinned) {
+						const star = document.createElement("span");
+						star.textContent = "★";
+						star.title = "Pinned session";
+						star.style.cssText = "color:var(--accent);font-size:12px;flex-shrink:0;";
+						leftWrap.append(star);
+					}
 					const titleSpan = document.createElement("span");
 					titleSpan.textContent = item.label;
 					titleSpan.style.cssText =
 						"font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+					leftWrap.append(titleSpan);
 					const metaSpan = document.createElement("span");
 					metaSpan.textContent = item.meta;
 					metaSpan.style.cssText = "font-size:11.5px;color:var(--text-muted);flex-shrink:0;";
-					row.append(titleSpan, metaSpan);
+					row.append(leftWrap, metaSpan);
 					row.onclick = item.onClick;
 					recentList.append(row);
 				}
 			};
 
+			recentSearch.oninput = () => {
+				renderRecent(lastState || (sh && typeof sh.getState === "function" ? sh.getState() : null));
+			};
 			const syncRuntime = (rt: any) => {
 				if (disposed || !rt) return;
 				const chordTxt = rt.chordActive ? "Chord live" : "Chord offline";
@@ -1566,10 +1652,15 @@ export default defineFacet(() => {
 					}
 				})
 				: undefined;
+			const onDurableUpdated = () => {
+				void loadDurable();
+			};
+			window.addEventListener("piggy:durable-updated", onDurableUpdated);
 
 			return () => {
 				disposed = true;
 				if (typeof unsub === "function") unsub();
+				window.removeEventListener("piggy:durable-updated", onDurableUpdated);
 				el.innerHTML = "";
 			};
 		},
@@ -1680,67 +1771,278 @@ export default defineFacet(() => {
 				const data = await fetchJSON("/api/workspace/files" + q);
 				if (disposed) return;
 				body.innerHTML = "";
+
+				const searchInput = document.createElement("input");
+				searchInput.type = "search";
+				searchInput.placeholder = "Search files or content...";
+				searchInput.style.cssText =
+					"width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+					"border-radius:7px;padding:6px 9px;font-size:12px;outline:none;margin-bottom:8px;box-sizing:border-box;";
+
+				const contentMatchesWrap = document.createElement("div");
+				contentMatchesWrap.style.cssText = "display:none;flex-direction:column;gap:4px;margin-bottom:10px;";
+
 				const list = document.createElement("div");
 				list.style.cssText = "display:flex;flex-direction:column;gap:2px;margin-bottom:10px;";
+
+				const previewHeader = document.createElement("div");
+				previewHeader.style.cssText =
+					"display:none;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--accent);" +
+					"margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
 				const preview = document.createElement("pre");
 				preview.style.cssText =
 					"display:none;background:var(--bg);border:1px solid var(--border);border-radius:8px;" +
 					"padding:8px;overflow:auto;max-height:320px;font-family:var(--mono);font-size:11.5px;margin:0;";
 
-				const files = Array.isArray(data?.files) ? data.files : [];
-				for (const f of files.slice(0, 120)) {
-					const row = document.createElement("button");
-					row.type = "button";
-					row.textContent = (f.isDir ? "▸ " : "  ") + f.path;
-					row.style.cssText =
-						"text-align:left;background:transparent;border:0;color:var(--text);padding:3px 6px;" +
-						"border-radius:6px;cursor:pointer;font-family:var(--mono);font-size:11.5px;" +
-						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-					if (!f.isDir) {
-						row.onclick = async () => {
-							const fq = "?path=" + encodeURIComponent(f.path) + (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
-							const fp = await fetchJSON("/api/workspace/file" + fq);
-							if (disposed) return;
-							preview.style.display = "block";
-							preview.textContent = fp?.binary ? "[binary file]" : String(fp?.content || "");
-						};
+				const openFilePreview = async (filePath: string, lineNo?: number) => {
+					const fq = "?path=" + encodeURIComponent(filePath) + (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
+					const fp = await fetchJSON("/api/workspace/file" + fq);
+					if (disposed) return;
+					previewHeader.style.display = "block";
+					previewHeader.textContent = lineNo ? (filePath + ":" + lineNo) : filePath;
+					preview.style.display = "block";
+					preview.textContent = fp?.binary ? "[binary file]" : String(fp?.content || "");
+				};
+
+				const files: any[] = Array.isArray(data?.files) ? data.files : [];
+
+				const renderFileList = (filterText: string) => {
+					list.innerHTML = "";
+					const needle = filterText.trim().toLowerCase();
+					const matching = needle
+						? files.filter((f: any) => String(f?.path || "").toLowerCase().includes(needle))
+						: files;
+					if (matching.length === 0) {
+						const empty = document.createElement("div");
+						empty.textContent = needle ? "No matching filenames." : "No files found.";
+						empty.style.cssText = "padding:4px 6px;font-size:11.5px;color:var(--text-muted);";
+						list.append(empty);
+						return;
 					}
-					list.append(row);
-				}
-				body.append(list, preview);
+					for (const f of matching.slice(0, 120)) {
+						const row = document.createElement("button");
+						row.type = "button";
+						row.textContent = (f.isDir ? "▸ " : "  ") + f.path;
+						row.style.cssText =
+							"text-align:left;background:transparent;border:0;color:var(--text);padding:3px 6px;" +
+							"border-radius:6px;cursor:pointer;font-family:var(--mono);font-size:11.5px;" +
+							"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+						if (!f.isDir) {
+							row.onclick = () => {
+								void openFilePreview(String(f.path));
+							};
+						}
+						list.append(row);
+					}
+				};
+
+				let searchTimer: number | null = null;
+				let searchSeq = 0;
+
+				const runContentSearch = async (query: string) => {
+					const seq = ++searchSeq;
+					const trimmed = query.trim();
+					if (trimmed.length < 2) {
+						contentMatchesWrap.style.display = "none";
+						contentMatchesWrap.innerHTML = "";
+						return;
+					}
+					contentMatchesWrap.style.display = "flex";
+					contentMatchesWrap.innerHTML = "";
+					const loading = document.createElement("div");
+					loading.textContent = "Searching content...";
+					loading.style.cssText = "font-size:11px;color:var(--text-muted);padding:2px 4px;";
+					contentMatchesWrap.append(loading);
+					try {
+						const sq = "?q=" + encodeURIComponent(trimmed) + (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
+						const res = await fetchJSON("/api/workspace/search" + sq);
+						if (disposed || seq !== searchSeq) return;
+						contentMatchesWrap.innerHTML = "";
+						const matches: Array<{ path: string; line: number; text: string }> = Array.isArray(res?.matches)
+							? res.matches
+							: [];
+						const heading = document.createElement("div");
+						heading.textContent = "Content matches (" + matches.length + ")";
+						heading.style.cssText =
+							"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;" +
+							"color:var(--accent);padding:2px 4px;";
+						contentMatchesWrap.append(heading);
+						if (matches.length === 0) {
+							const none = document.createElement("div");
+							none.textContent = "No content matches.";
+							none.style.cssText = "font-size:11.5px;color:var(--text-muted);padding:2px 4px;";
+							contentMatchesWrap.append(none);
+							return;
+						}
+						for (const m of matches.slice(0, 40)) {
+							const btn = document.createElement("button");
+							btn.type = "button";
+							btn.style.cssText =
+								"display:flex;flex-direction:column;gap:2px;text-align:left;padding:5px 7px;" +
+								"border-radius:6px;border:1px solid var(--border);background:var(--bg-panel);" +
+								"color:var(--text);cursor:pointer;font-family:var(--mono);font-size:11px;";
+							const loc = document.createElement("span");
+							loc.textContent = String(m.path || "") + ":" + String(m.line || 0);
+							loc.style.cssText = "color:var(--accent);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+							const snippet = document.createElement("span");
+							snippet.textContent = String(m.text || "").trim();
+							snippet.style.cssText = "color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+							btn.append(loc, snippet);
+							btn.onclick = () => {
+								void openFilePreview(String(m.path || ""), Number(m.line || 0) || undefined);
+							};
+							contentMatchesWrap.append(btn);
+						}
+					} catch {
+						if (disposed || seq !== searchSeq) return;
+						contentMatchesWrap.style.display = "none";
+						contentMatchesWrap.innerHTML = "";
+					}
+				};
+
+				searchInput.oninput = () => {
+					const val = searchInput.value;
+					renderFileList(val);
+					if (searchTimer !== null) window.clearTimeout(searchTimer);
+					searchTimer = window.setTimeout(() => {
+						searchTimer = null;
+						void runContentSearch(val);
+					}, 200);
+				};
+
+				renderFileList("");
+				body.append(searchInput, contentMatchesWrap, list, previewHeader, preview);
 			};
 
 			const renderDiff = async () => {
 				const cwd = currentCWD();
-				const q = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
-				const data = await fetchJSON("/api/workspace/diff" + q);
+				const baseQ = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
+				const [statusData, initialDiff] = await Promise.all([
+					fetchJSON("/api/workspace/status" + baseQ).catch(() => null),
+					fetchJSON("/api/workspace/diff" + baseQ).catch(() => null),
+				]);
 				if (disposed) return;
 				body.innerHTML = "";
-				const diffText = String(data?.diff || "");
-				if (!diffText.trim()) {
-					body.textContent = "Working tree clean.";
-					return;
-				}
-				const pre = document.createElement("div");
-				pre.style.cssText =
-					"font-family:var(--mono);font-size:11.5px;background:var(--bg);border:1px solid var(--border);" +
-					"border-radius:8px;padding:8px;overflow-x:auto;";
-				for (const line of diffText.split("\n")) {
-					const row = document.createElement("div");
-					row.textContent = line || " ";
-					row.style.whiteSpace = "pre";
-					if (line.startsWith("+") && !line.startsWith("+++")) {
-						row.style.color = "var(--diff-add-fg, #7fe0bf)";
-						row.style.background = "var(--diff-add-bg, #12342a)";
-					} else if (line.startsWith("-") && !line.startsWith("---")) {
-						row.style.color = "var(--diff-del-fg, #f4a19a)";
-						row.style.background = "var(--diff-del-bg, #3a2220)";
-					} else if (line.startsWith("@@")) {
-						row.style.color = "var(--diff-hunk-fg, #8fbaff)";
+
+				let selectedFile = "";
+
+				const statusHeader = document.createElement("div");
+				statusHeader.style.cssText =
+					"display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:8px 10px;" +
+					"background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;";
+
+				const branchRow = document.createElement("div");
+				branchRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+
+				const branchBadge = document.createElement("span");
+				const branchName = String(statusData?.branch || "HEAD");
+				branchBadge.textContent = "⎇ " + branchName;
+				branchBadge.style.cssText =
+					"display:inline-flex;align-items:center;font-family:var(--mono);font-size:11px;font-weight:700;" +
+					"padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);" +
+					"border:1px solid var(--accent);";
+
+				const statusFiles: Array<{ path: string; status: string; staged?: boolean }> = Array.isArray(statusData?.files)
+					? statusData.files
+					: [];
+				const stateLabel = document.createElement("span");
+				stateLabel.textContent = statusFiles.length > 0
+					? (statusFiles.length + (statusFiles.length === 1 ? " changed file" : " changed files"))
+					: (statusData?.dirty ? "Dirty" : "Clean");
+				stateLabel.style.cssText = "font-size:11px;color:var(--text-muted);font-weight:600;";
+
+				branchRow.append(branchBadge, stateLabel);
+				statusHeader.append(branchRow);
+
+				const chipsRow = document.createElement("div");
+				chipsRow.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+
+				const diffContainer = document.createElement("div");
+
+				const paintDiffText = (diffText: string) => {
+					diffContainer.innerHTML = "";
+					if (!diffText.trim()) {
+						const empty = document.createElement("div");
+						empty.textContent = selectedFile ? ("No diff for " + selectedFile + ".") : "Working tree clean.";
+						empty.style.cssText = "color:var(--text-muted);font-size:12px;padding:4px 2px;";
+						diffContainer.append(empty);
+						return;
 					}
-					pre.append(row);
+					const pre = document.createElement("div");
+					pre.style.cssText =
+						"font-family:var(--mono);font-size:11.5px;background:var(--bg);border:1px solid var(--border);" +
+						"border-radius:8px;padding:8px;overflow-x:auto;";
+					for (const line of diffText.split("\n")) {
+						const row = document.createElement("div");
+						row.textContent = line || " ";
+						row.style.whiteSpace = "pre";
+						if (line.startsWith("+") && !line.startsWith("+++")) {
+							row.style.color = "var(--diff-add-fg, #7fe0bf)";
+							row.style.background = "var(--diff-add-bg, #12342a)";
+						} else if (line.startsWith("-") && !line.startsWith("---")) {
+							row.style.color = "var(--diff-del-fg, #f4a19a)";
+							row.style.background = "var(--diff-del-bg, #3a2220)";
+						} else if (line.startsWith("@@")) {
+							row.style.color = "var(--diff-hunk-fg, #8fbaff)";
+						}
+						pre.append(row);
+					}
+					diffContainer.append(pre);
+				};
+
+				const loadFilteredDiff = async (filePath: string) => {
+					selectedFile = filePath;
+					renderChips();
+					diffContainer.textContent = "Loading diff...";
+					const params: string[] = [];
+					if (cwd) params.push("cwd=" + encodeURIComponent(cwd));
+					if (filePath) params.push("file=" + encodeURIComponent(filePath));
+					const dq = params.length > 0 ? ("?" + params.join("&")) : "";
+					try {
+						const d = await fetchJSON("/api/workspace/diff" + dq);
+						if (disposed) return;
+						paintDiffText(String(d?.diff || ""));
+					} catch (err) {
+						if (!disposed) diffContainer.textContent = "Error: " + String(err);
+					}
+				};
+
+				const renderChips = () => {
+					chipsRow.innerHTML = "";
+					if (statusFiles.length === 0) return;
+					const makeChip = (label: string, filePath: string, titleText: string) => {
+						const chip = document.createElement("button");
+						chip.type = "button";
+						const active = selectedFile === filePath;
+						chip.textContent = label;
+						chip.title = titleText;
+						chip.style.cssText =
+							"font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;cursor:pointer;" +
+							"max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
+							"border:1px solid " + (active ? "var(--accent)" : "var(--border)") + ";" +
+							"background:" + (active ? "var(--accent-soft)" : "var(--bg)") + ";" +
+							"color:" + (active ? "var(--accent)" : "var(--text)") + ";";
+						chip.onclick = () => {
+							const next = filePath && selectedFile === filePath ? "" : filePath;
+							void loadFilteredDiff(next);
+						};
+						return chip;
+					};
+					chipsRow.append(makeChip("All", "", "Show diff for all changed files"));
+					for (const f of statusFiles) {
+						const stTag = (f.staged ? "● " : "") + String(f.status || "M") + " ";
+						chipsRow.append(makeChip(stTag + f.path, f.path, (f.staged ? "Staged · " : "") + f.path));
+					}
+				};
+
+				if (statusFiles.length > 0) {
+					renderChips();
+					statusHeader.append(chipsRow);
 				}
-				body.append(pre);
+
+				body.append(statusHeader, diffContainer);
+				paintDiffText(String(initialDiff?.diff || ""));
 			};
 
 			let lastRolloutSteps: string[] = [];
@@ -2015,7 +2317,11 @@ function renderBasicMarkdown(text: string): string {
 			const idx = codeBlocks.length;
 			const trimmedCode = String(code).replace(/\n$/, "");
 			const cls = lang ? ' class="language-' + lang + '"' : "";
-			codeBlocks.push('<pre class="pg-code"><code' + cls + ">" + trimmedCode + "</code></pre>");
+			const copyBtnHTML =
+				'<button type="button" class="pg-code-copy" title="Copy code block" ' +
+				'style="position:absolute;top:6px;right:6px;background:var(--bg-elev);color:var(--text-muted);' +
+				'border:1px solid var(--border);border-radius:5px;padding:2px 7px;font-size:10.5px;font-weight:600;cursor:pointer;line-height:1.3;">Copy</button>';
+			codeBlocks.push('<pre class="pg-code" style="position:relative;">' + copyBtnHTML + '<code' + cls + ">" + trimmedCode + "</code></pre>");
 			return "\n@@CB" + idx + "@@\n";
 		},
 	);
@@ -2325,6 +2631,23 @@ function createStatusPill(status: string): HTMLElement {
 	return pill;
 }
 
+function copyTextToClipboard(text: string, onDone: () => void): void {
+	if (!text) return;
+	if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+		navigator.clipboard.writeText(text).then(onDone).catch(() => {});
+		return;
+	}
+	try {
+		const tmp = document.createElement("textarea");
+		tmp.value = text;
+		document.body.appendChild(tmp);
+		tmp.select();
+		document.execCommand("copy");
+		tmp.remove();
+		onDone();
+	} catch {}
+}
+
 function createToolCopyButton(getText: () => string, title: string): HTMLButtonElement {
 	const btn = document.createElement("button");
 	btn.type = "button";
@@ -2336,25 +2659,10 @@ function createToolCopyButton(getText: () => string, title: string): HTMLButtonE
 	btn.onclick = (ev: MouseEvent) => {
 		ev.preventDefault();
 		ev.stopPropagation();
-		const text = getText();
-		if (!text) return;
-		const done = () => {
+		copyTextToClipboard(getText(), () => {
 			btn.textContent = "Copied";
 			window.setTimeout(() => { btn.textContent = "Copy"; }, 1400);
-		};
-		if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-			navigator.clipboard.writeText(text).then(done).catch(() => {});
-		} else {
-			try {
-				const tmp = document.createElement("textarea");
-				tmp.value = text;
-				document.body.appendChild(tmp);
-				tmp.select();
-				document.execCommand("copy");
-				tmp.remove();
-				done();
-			} catch {}
-		}
+		});
 	};
 	return btn;
 }
@@ -2681,7 +2989,92 @@ export default defineFacet(() => {
 			shLeft.append(statusDot, shTitle, shPill, shParentBtn);
 
 			const shRight = document.createElement("div");
-			shRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+			shRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;position:relative;";
+
+			let searchBarOpen = false;
+			let transcriptSearchQuery = "";
+			let settingsOpen = false;
+			let deleteConfirmArmed = false;
+
+			const shSearchToggleBtn = document.createElement("button");
+			shSearchToggleBtn.type = "button";
+			shSearchToggleBtn.textContent = "🔍";
+			shSearchToggleBtn.title = "Search transcript";
+			shSearchToggleBtn.setAttribute("aria-label", "Search transcript");
+			shSearchToggleBtn.style.cssText =
+				"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;";
+
+			const shSettingsBtn = document.createElement("button");
+			shSettingsBtn.type = "button";
+			shSettingsBtn.textContent = "⚙";
+			shSettingsBtn.title = "Session settings";
+			shSettingsBtn.setAttribute("aria-label", "Session settings");
+			shSettingsBtn.style.cssText =
+				"display:none;background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 8px;font-size:12px;font-weight:600;cursor:pointer;";
+
+			const settingsPopover = document.createElement("div");
+			settingsPopover.className = "piggy-session-settings-popover";
+			settingsPopover.style.cssText =
+				"display:none;position:absolute;top:calc(100% + 6px);right:0;z-index:40;width:260px;" +
+				"padding:10px;border-radius:10px;background:var(--bg-elev);border:1px solid var(--border);" +
+				"box-shadow:0 8px 24px rgba(0,0,0,0.35);flex-direction:column;gap:8px;";
+
+			const renameLabel = document.createElement("div");
+			renameLabel.textContent = "Conversation title";
+			renameLabel.style.cssText = "font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;";
+
+			const renameRow = document.createElement("div");
+			renameRow.style.cssText = "display:flex;gap:6px;align-items:center;";
+
+			const renameInput = document.createElement("input");
+			renameInput.type = "text";
+			renameInput.placeholder = "Conversation title...";
+			renameInput.style.cssText =
+				"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:6px;padding:5px 8px;font-size:12px;outline:none;";
+
+			const renameSaveBtn = document.createElement("button");
+			renameSaveBtn.type = "button";
+			renameSaveBtn.textContent = "Save";
+			renameSaveBtn.style.cssText =
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:6px;" +
+				"padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+
+			renameRow.append(renameInput, renameSaveBtn);
+
+			const exportRow = document.createElement("div");
+			exportRow.style.cssText = "display:flex;gap:6px;";
+
+			const exportMdBtn = document.createElement("button");
+			exportMdBtn.type = "button";
+			exportMdBtn.textContent = "Export .md";
+			exportMdBtn.style.cssText =
+				"flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:6px;padding:5px 8px;font-size:11.5px;font-weight:600;cursor:pointer;";
+
+			const exportJsonBtn = document.createElement("button");
+			exportJsonBtn.type = "button";
+			exportJsonBtn.textContent = "Export .json";
+			exportJsonBtn.style.cssText =
+				"flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:6px;padding:5px 8px;font-size:11.5px;font-weight:600;cursor:pointer;";
+
+			exportRow.append(exportMdBtn, exportJsonBtn);
+
+			const deleteBtn = document.createElement("button");
+			deleteBtn.type = "button";
+			deleteBtn.textContent = "Delete / Archive conversation";
+			deleteBtn.style.cssText =
+				"width:100%;background:rgba(244,148,140,0.12);color:var(--err, #f4948c);" +
+				"border:1px solid var(--err, #f4948c);border-radius:6px;padding:5px 8px;" +
+				"font-size:11.5px;font-weight:600;cursor:pointer;";
+
+			const settingsMsg = document.createElement("div");
+			settingsMsg.style.cssText = "display:none;font-size:11px;color:var(--text-muted);";
+
+			settingsPopover.append(renameLabel, renameRow, exportRow, deleteBtn, settingsMsg);
 
 			const shInspectorBtn = document.createElement("button");
 			shInspectorBtn.type = "button";
@@ -2693,9 +3086,37 @@ export default defineFacet(() => {
 			shInspectorBtn.onclick = () => {
 				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
 			};
-			shRight.append(shInspectorBtn);
+			shRight.append(shSearchToggleBtn, shSettingsBtn, shInspectorBtn, settingsPopover);
 
 			sessionHeader.append(shLeft, shRight);
+
+			// Compact toggleable in-transcript search bar
+			const searchBar = document.createElement("div");
+			searchBar.className = "piggy-transcript-search";
+			searchBar.style.cssText =
+				"display:none;align-items:center;gap:8px;padding:7px 20px;" +
+				"border-bottom:1px solid var(--border);background:var(--bg-elev);flex-shrink:0;";
+
+			const searchInput = document.createElement("input");
+			searchInput.type = "search";
+			searchInput.placeholder = "Search turns in this transcript...";
+			searchInput.style.cssText =
+				"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"border-radius:7px;padding:5px 10px;font-size:12.5px;outline:none;";
+
+			const searchCount = document.createElement("span");
+			searchCount.textContent = "";
+			searchCount.style.cssText = "font-size:11.5px;color:var(--text-muted);font-weight:600;flex-shrink:0;";
+
+			const searchCloseBtn = document.createElement("button");
+			searchCloseBtn.type = "button";
+			searchCloseBtn.textContent = "✕";
+			searchCloseBtn.title = "Close search";
+			searchCloseBtn.style.cssText =
+				"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:6px;padding:2px 7px;font-size:11px;cursor:pointer;flex-shrink:0;";
+
+			searchBar.append(searchInput, searchCount, searchCloseBtn);
 
 			const timeline = document.createElement("div");
 			timeline.style.cssText =
@@ -2714,7 +3135,203 @@ export default defineFacet(() => {
 				timeline.scrollTo({ top: timeline.scrollHeight, behavior: "smooth" });
 			};
 
-			el.append(sessionHeader, timeline, jumpLatestBtn);
+			el.append(sessionHeader, searchBar, timeline, jumpLatestBtn);
+
+			const closeSettings = () => {
+				settingsOpen = false;
+				deleteConfirmArmed = false;
+				deleteBtn.textContent = "Delete / Archive conversation";
+				settingsPopover.style.display = "none";
+				settingsMsg.style.display = "none";
+			};
+
+			const getActiveDurableId = (): string => {
+				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				return st && st.activeDurableId ? String(st.activeDurableId) : "";
+			};
+
+			shSettingsBtn.onclick = (ev: MouseEvent) => {
+				ev.stopPropagation();
+				const durId = getActiveDurableId();
+				if (!durId) return;
+				if (settingsOpen) {
+					closeSettings();
+					return;
+				}
+				settingsOpen = true;
+				deleteConfirmArmed = false;
+				deleteBtn.textContent = "Delete / Archive conversation";
+				settingsMsg.style.display = "none";
+				renameInput.value = shTitle.textContent || "";
+				settingsPopover.style.display = "flex";
+				renameInput.focus();
+				renameInput.select();
+			};
+
+			settingsPopover.onclick = (ev: MouseEvent) => {
+				ev.stopPropagation();
+			};
+
+			const doRenameDurable = async () => {
+				const durId = getActiveDurableId();
+				const nextTitle = renameInput.value.trim();
+				if (!durId || !nextTitle) return;
+				renameSaveBtn.disabled = true;
+				renameSaveBtn.textContent = "Saving...";
+				settingsMsg.style.display = "none";
+				try {
+					const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ title: nextTitle }),
+					});
+					if (!resp.ok) {
+						throw new Error("Rename failed (" + resp.status + ")");
+					}
+					const data = await resp.json().catch(() => ({}));
+					const updatedConv = data?.conversation;
+					const finalTitle = (updatedConv && updatedConv.title) ? String(updatedConv.title) : nextTitle;
+					if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+						const st = sh.getState() || {};
+						const list = Array.isArray(st.durableConversations)
+							? st.durableConversations.map((c: any) =>
+								c && c.id === durId ? { ...c, ...(updatedConv || {}), title: finalTitle } : c
+							)
+							: st.durableConversations;
+						sh.setState({ activeSessionTitle: finalTitle, durableConversations: list });
+					}
+					shTitle.textContent = finalTitle;
+					window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId } }));
+					settingsMsg.textContent = "Saved.";
+					settingsMsg.style.display = "block";
+				} catch (err) {
+					settingsMsg.textContent = String(err);
+					settingsMsg.style.display = "block";
+				} finally {
+					renameSaveBtn.disabled = false;
+					renameSaveBtn.textContent = "Save";
+				}
+			};
+
+			renameSaveBtn.onclick = () => {
+				void doRenameDurable();
+			};
+			renameInput.onkeydown = (ev: KeyboardEvent) => {
+				if (ev.key === "Enter") {
+					ev.preventDefault();
+					void doRenameDurable();
+				} else if (ev.key === "Escape") {
+					ev.preventDefault();
+					closeSettings();
+				}
+			};
+
+			const triggerExport = async (format: "md" | "json") => {
+				const durId = getActiveDurableId();
+				if (!durId) return;
+				const url = "/api/durable/conversations/" + encodeURIComponent(durId) + "/export?format=" + format;
+				try {
+					const resp = await fetch(url);
+					if (!resp.ok) throw new Error("Export failed (" + resp.status + ")");
+					const blob = await resp.blob();
+					const dlUrl = URL.createObjectURL(blob);
+					const a = document.createElement("a");
+					a.href = dlUrl;
+					a.download = "conversation-" + durId.slice(0, 8) + "." + format;
+					document.body.appendChild(a);
+					a.click();
+					a.remove();
+					window.setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+				} catch (err) {
+					settingsMsg.textContent = String(err);
+					settingsMsg.style.display = "block";
+				}
+			};
+
+			exportMdBtn.onclick = () => {
+				void triggerExport("md");
+			};
+			exportJsonBtn.onclick = () => {
+				void triggerExport("json");
+			};
+
+			deleteBtn.onclick = async () => {
+				const durId = getActiveDurableId();
+				if (!durId) return;
+				if (!deleteConfirmArmed) {
+					deleteConfirmArmed = true;
+					deleteBtn.textContent = "Click again to confirm delete";
+					return;
+				}
+				deleteBtn.disabled = true;
+				deleteBtn.textContent = "Deleting...";
+				try {
+					const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
+						method: "DELETE",
+					});
+					if (!resp.ok) throw new Error("Delete failed (" + resp.status + ")");
+					closeSettings();
+					if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+						const st = sh.getState() || {};
+						const list = Array.isArray(st.durableConversations)
+							? st.durableConversations.filter((c: any) => c && c.id !== durId)
+							: [];
+						sh.setState({
+							activeDurableId: null,
+							activeSessionId: null,
+							activeSessionPath: null,
+							activeSessionTitle: null,
+							messages: [],
+							durableConversations: list,
+						});
+					}
+					window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+					window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId, deleted: true } }));
+				} catch (err) {
+					settingsMsg.textContent = String(err);
+					settingsMsg.style.display = "block";
+				} finally {
+					deleteBtn.disabled = false;
+					deleteConfirmArmed = false;
+					deleteBtn.textContent = "Delete / Archive conversation";
+				}
+			};
+
+			const onDocClick = () => {
+				if (settingsOpen) closeSettings();
+			};
+
+			const toggleSearchBar = (force?: boolean) => {
+				searchBarOpen = typeof force === "boolean" ? force : !searchBarOpen;
+				searchBar.style.display = searchBarOpen ? "flex" : "none";
+				shSearchToggleBtn.style.background = searchBarOpen ? "var(--accent-soft)" : "transparent";
+				shSearchToggleBtn.style.color = searchBarOpen ? "var(--accent)" : "var(--text-muted)";
+				shSearchToggleBtn.style.borderColor = searchBarOpen ? "var(--accent)" : "var(--border)";
+				if (searchBarOpen) {
+					searchInput.focus();
+					searchInput.select();
+				} else if (transcriptSearchQuery) {
+					transcriptSearchQuery = "";
+					searchInput.value = "";
+					searchCount.textContent = "";
+					renderedCount = 0;
+					renderTurns();
+				}
+			};
+
+			shSearchToggleBtn.onclick = () => toggleSearchBar();
+			searchCloseBtn.onclick = () => toggleSearchBar(false);
+			searchInput.oninput = () => {
+				transcriptSearchQuery = searchInput.value.trim();
+				renderedCount = 0;
+				renderTurns();
+			};
+			searchInput.onkeydown = (ev: KeyboardEvent) => {
+				if (ev.key === "Escape") {
+					ev.preventDefault();
+					toggleSearchBar(false);
+				}
+			};
 
 			const formatShortTime = (raw?: string): string => {
 				if (!raw) return "";
@@ -2735,7 +3352,12 @@ export default defineFacet(() => {
 
 				const hasActive = Boolean(st?.activeDurableId || st?.activeSessionId || transcriptState.turns.length > 0);
 				sessionHeader.style.display = hasActive ? "flex" : "none";
-				if (!hasActive) return;
+				if (!hasActive) {
+					closeSettings();
+					searchBar.style.display = "none";
+					return;
+				}
+				searchBar.style.display = searchBarOpen ? "flex" : "none";
 
 				if (st?.activeDurableId) {
 					const conv = Array.isArray(st.durableConversations)
@@ -2745,6 +3367,7 @@ export default defineFacet(() => {
 						("Durable " + String(st.activeDurableId).slice(0, 8));
 					shPill.textContent = conv?.parentId ? "Durable · ↳ fork" : "Durable";
 					shPill.style.display = "inline-flex";
+					shSettingsBtn.style.display = "inline-flex";
 					if (conv?.parentId) {
 						activeParentId = String(conv.parentId);
 						shParentBtn.title = "Jump to parent conversation (" + activeParentId + ")";
@@ -2756,11 +3379,15 @@ export default defineFacet(() => {
 				} else if (st?.activeSessionId) {
 					shTitle.textContent = (st.activeSessionTitle && String(st.activeSessionTitle)) || String(st.activeSessionId);
 					shPill.style.display = "none";
+					shSettingsBtn.style.display = "none";
+					closeSettings();
 					activeParentId = "";
 					shParentBtn.style.display = "none";
 				} else {
 					shTitle.textContent = "New session";
 					shPill.style.display = "none";
+					shSettingsBtn.style.display = "none";
+					closeSettings();
 					activeParentId = "";
 					shParentBtn.style.display = "none";
 				}
@@ -2843,25 +3470,11 @@ export default defineFacet(() => {
 						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
 						"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
 					copyBtn.onclick = () => {
-						const done = () => {
+						copyTextToClipboard(turn.text, () => {
 							copyBtn.textContent = "Copied";
 							window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
-						};
-						if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-							navigator.clipboard.writeText(turn.text).then(done).catch(() => {});
-						} else {
-							try {
-								const tmp = document.createElement("textarea");
-								tmp.value = turn.text;
-								document.body.appendChild(tmp);
-								tmp.select();
-								document.execCommand("copy");
-								tmp.remove();
-								done();
-							} catch {}
-						}
+						});
 					};
-
 					const quoteBtn = document.createElement("button");
 					quoteBtn.type = "button";
 					quoteBtn.textContent = "Quote";
@@ -2946,15 +3559,78 @@ export default defineFacet(() => {
 				return wrap;
 			};
 
+			const highlightMatchesInElement = (root: HTMLElement, needleLower: string): number => {
+				if (!needleLower) return 0;
+				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+				const textNodes: Text[] = [];
+				let node = walker.nextNode();
+				while (node) {
+					const parent = node.parentElement;
+					if (parent && parent.tagName !== "BUTTON" && parent.tagName !== "MARK") {
+						if ((node.nodeValue || "").toLowerCase().includes(needleLower)) {
+							textNodes.push(node as Text);
+						}
+					}
+					node = walker.nextNode();
+				}
+				let count = 0;
+				const qLen = needleLower.length;
+				for (const tn of textNodes) {
+					const raw = tn.nodeValue || "";
+					const lower = raw.toLowerCase();
+					let pos = 0;
+					let idx = lower.indexOf(needleLower, pos);
+					if (idx === -1) continue;
+					const frag = document.createDocumentFragment();
+					while (idx !== -1) {
+						if (idx > pos) {
+							frag.append(document.createTextNode(raw.slice(pos, idx)));
+						}
+						const mark = document.createElement("mark");
+						mark.textContent = raw.slice(idx, idx + qLen);
+						mark.style.cssText =
+							"background:var(--accent-soft);color:var(--accent);border-radius:3px;padding:0 2px;font-weight:600;";
+						frag.append(mark);
+						count++;
+						pos = idx + qLen;
+						idx = lower.indexOf(needleLower, pos);
+					}
+					if (pos < raw.length) {
+						frag.append(document.createTextNode(raw.slice(pos)));
+					}
+					tn.parentNode?.replaceChild(frag, tn);
+				}
+				return count;
+			};
+
+			const turnMatchesQuery = (t: TurnItem, qLower: string): boolean => {
+				if (!qLower) return true;
+				if ((t.text || "").toLowerCase().includes(qLower)) return true;
+				if ((t.thinking || "").toLowerCase().includes(qLower)) return true;
+				if ((t.error || "").toLowerCase().includes(qLower)) return true;
+				for (const tc of t.tools || []) {
+					if (
+						(tc.name || "").toLowerCase().includes(qLower) ||
+						(tc.args || "").toLowerCase().includes(qLower) ||
+						(tc.result || "").toLowerCase().includes(qLower)
+					) {
+						return true;
+					}
+				}
+				return false;
+			};
+
 			const renderTurns = (preserveScroll?: boolean) => {
 				syncHeader();
 				const turns = transcriptState.turns;
 				const shNow = getShell();
-				const stickToBottom = !preserveScroll && (renderedCount === 0 || isNearBottom());
+				const qLower = transcriptSearchQuery.toLowerCase();
+				const stickToBottom = !preserveScroll && !qLower && (renderedCount === 0 || isNearBottom());
 
 				// Fast incremental streaming patch: update only the last assistant turn in place
 				if (
 					!preserveScroll &&
+					!qLower &&
 					turns.length > 0 &&
 					turns.length === renderedCount &&
 					renderedLastWrap &&
@@ -2970,7 +3646,6 @@ export default defineFacet(() => {
 					syncJumpLatest();
 					return;
 				}
-
 				const prevScrollHeight = preserveScroll ? timeline.scrollHeight : 0;
 				const prevScrollTop = preserveScroll ? timeline.scrollTop : 0;
 
@@ -3038,34 +3713,58 @@ export default defineFacet(() => {
 				col.style.cssText = "max-width:780px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;";
 				renderedCol = col;
 
-				const hiddenCount = Math.max(0, turns.length - visibleLimit);
-				if (hiddenCount > 0) {
-					const showEarlierBtn = document.createElement("button");
-					showEarlierBtn.type = "button";
-					showEarlierBtn.textContent = "Show earlier turns (" + hiddenCount + " hidden)";
-					showEarlierBtn.style.cssText =
-						"align-self:center;background:var(--bg-elev);color:var(--text-muted);" +
-						"border:1px solid var(--border);border-radius:999px;padding:5px 14px;" +
-						"font-size:12px;font-weight:600;cursor:pointer;";
-					showEarlierBtn.onclick = () => {
-						visibleLimit += 60;
-						renderTurns(true);
-					};
-					col.append(showEarlierBtn);
-				}
-
 				const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
-				const startIdx = Math.max(0, turns.length - visibleLimit);
-				for (let idx = startIdx; idx < turns.length; idx++) {
-					const turn = turns[idx];
-					const isLastTurn = idx === turns.length - 1;
-					const wrap = buildTurnElement(turn, shNow, activeDurId, isLastTurn);
-					if (isLastTurn) {
-						renderedLastWrap = wrap;
+				if (qLower) {
+					let totalMatches = 0;
+					let matchedTurns = 0;
+					for (let idx = 0; idx < turns.length; idx++) {
+						const turn = turns[idx];
+						if (!turnMatchesQuery(turn, qLower)) continue;
+						matchedTurns++;
+						const isLastTurn = idx === turns.length - 1;
+						const wrap = buildTurnElement(turn, shNow, activeDurId, isLastTurn);
+						totalMatches += highlightMatchesInElement(wrap, qLower);
+						col.append(wrap);
 					}
-					col.append(wrap);
+					if (matchedTurns === 0) {
+						const noMatch = document.createElement("div");
+						noMatch.textContent = 'No turns match "' + transcriptSearchQuery + '".';
+						noMatch.style.cssText = "padding:24px 12px;text-align:center;font-size:13px;color:var(--text-muted);";
+						col.append(noMatch);
+					}
+					const displayCount = totalMatches > 0 ? totalMatches : matchedTurns;
+					searchCount.textContent = displayCount + (displayCount === 1 ? " match" : " matches");
+					timeline.append(col);
+				} else {
+					searchCount.textContent = "";
+					const hiddenCount = Math.max(0, turns.length - visibleLimit);
+					if (hiddenCount > 0) {
+						const showEarlierBtn = document.createElement("button");
+						showEarlierBtn.type = "button";
+						showEarlierBtn.textContent = "Show earlier turns (" + hiddenCount + " hidden)";
+						showEarlierBtn.style.cssText =
+							"align-self:center;background:var(--bg-elev);color:var(--text-muted);" +
+							"border:1px solid var(--border);border-radius:999px;padding:5px 14px;" +
+							"font-size:12px;font-weight:600;cursor:pointer;";
+						showEarlierBtn.onclick = () => {
+							visibleLimit += 60;
+							renderTurns(true);
+						};
+						col.append(showEarlierBtn);
+					}
+
+					const startIdx = Math.max(0, turns.length - visibleLimit);
+					for (let idx = startIdx; idx < turns.length; idx++) {
+						const turn = turns[idx];
+						const isLastTurn = idx === turns.length - 1;
+						const wrap = buildTurnElement(turn, shNow, activeDurId, isLastTurn);
+						if (isLastTurn) {
+							renderedLastWrap = wrap;
+						}
+						col.append(wrap);
+					}
+					timeline.append(col);
 				}
-				timeline.append(col);
 
 				if (preserveScroll) {
 					const delta = timeline.scrollHeight - prevScrollHeight;
@@ -3131,9 +3830,28 @@ export default defineFacet(() => {
 				notifyTranscript();
 			};
 
+			const onTimelineClick = (ev: MouseEvent) => {
+				const target = ev.target as HTMLElement | null;
+				const copyBtn = target && typeof target.closest === "function"
+					? target.closest<HTMLButtonElement>("button.pg-code-copy")
+					: null;
+				if (!copyBtn) return;
+				ev.preventDefault();
+				ev.stopPropagation();
+				const pre = copyBtn.closest("pre.pg-code");
+				const codeEl = pre ? pre.querySelector("code") : null;
+				const codeText = codeEl ? (codeEl.textContent || "") : "";
+				copyTextToClipboard(codeText, () => {
+					copyBtn.textContent = "Copied";
+					window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+				});
+			};
+
 			const unsubShell = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncHeader()) : undefined;
 			transcriptState.listeners.add(renderTurns);
 			timeline.addEventListener("scroll", syncJumpLatest, { passive: true });
+			timeline.addEventListener("click", onTimelineClick);
+			document.addEventListener("click", onDocClick);
 			window.addEventListener("piggy:send-prompt", onSendPrompt);
 			window.addEventListener("piggy:session-clear", onClear);
 			window.addEventListener("piggy:session-loaded", onSessionLoaded);
@@ -3143,6 +3861,8 @@ export default defineFacet(() => {
 				if (typeof unsubShell === "function") unsubShell();
 				transcriptState.listeners.delete(renderTurns);
 				timeline.removeEventListener("scroll", syncJumpLatest);
+				timeline.removeEventListener("click", onTimelineClick);
+				document.removeEventListener("click", onDocClick);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
 				window.removeEventListener("piggy:session-clear", onClear);
 				window.removeEventListener("piggy:session-loaded", onSessionLoaded);

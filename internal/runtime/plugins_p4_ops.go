@@ -291,8 +291,14 @@ export default defineFacet(() => {
 					content.append(workersCard);
 
 					const plugins = Array.isArray(rt?.plugins) ? rt.plugins : [];
-					const dirtyCount = plugins.filter((p: any) => Boolean(p?.dirty)).length;
-					const errCount = plugins.filter((p: any) => Boolean(p?.error)).length;
+					const getPluginStatus = (p: any): "clean" | "dirty" | "failed" => {
+						const raw = String(p?.status || "").toLowerCase();
+						if (p?.error || raw === "error" || raw === "failed") return "failed";
+						if (p?.dirty || raw === "dirty") return "dirty";
+						return "clean";
+					};
+					const dirtyCount = plugins.filter((p: any) => getPluginStatus(p) === "dirty").length;
+					const errCount = plugins.filter((p: any) => getPluginStatus(p) === "failed").length;
 
 					const rosterCard = document.createElement("div");
 					rosterCard.style.cssText =
@@ -305,32 +311,134 @@ export default defineFacet(() => {
 					rosterTitle.textContent = "Plugin Roster (" + plugins.length + ")";
 					rosterTitle.style.cssText = "font-weight:600;color:var(--text);";
 					const rosterBadge = makeBadge(
-						errCount > 0 ? errCount + " error" : dirtyCount > 0 ? dirtyCount + " dirty" : "healthy",
+						errCount > 0 ? errCount + " failed" : dirtyCount > 0 ? dirtyCount + " dirty" : "healthy",
 						errCount > 0 ? "err" : dirtyCount > 0 ? "warn" : "ok",
 					);
 					rosterHead.append(rosterTitle, rosterBadge);
 					rosterCard.append(rosterHead);
 
-					if (plugins.length === 0) {
-						const empty = document.createElement("div");
-						empty.textContent = "No plugins reported by runtime.";
-						empty.style.color = "var(--text-muted)";
-						rosterCard.append(empty);
-					} else {
-						for (const p of plugins) {
+					const filterBar = document.createElement("div");
+					filterBar.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+					const pluginListEl = document.createElement("div");
+					pluginListEl.style.cssText = "display:flex;flex-direction:column;gap:5px;";
+
+					let statusFilter: "all" | "clean" | "dirty" | "failed" = "all";
+					const expandedPlugins = new Set<string>();
+
+					const renderPluginRoster = () => {
+						filterBar.innerHTML = "";
+						const filterOptions: ReadonlyArray<{ id: "all" | "clean" | "dirty" | "failed"; label: string }> = [
+							{ id: "all", label: "All (" + plugins.length + ")" },
+							{ id: "clean", label: "Clean (" + (plugins.length - dirtyCount - errCount) + ")" },
+							{ id: "dirty", label: "Dirty (" + dirtyCount + ")" },
+							{ id: "failed", label: "Failed (" + errCount + ")" },
+						];
+						for (const opt of filterOptions) {
+							const btn = document.createElement("button");
+							btn.type = "button";
+							btn.textContent = opt.label;
+							const selected = statusFilter === opt.id;
+							btn.style.cssText =
+								"padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:600;cursor:pointer;" +
+								"border:1px solid " + (selected ? "var(--accent)" : "var(--border)") + ";" +
+								"background:" + (selected ? "var(--bg-elev)" : "var(--bg)") + ";" +
+								"color:" + (selected ? "var(--accent)" : "var(--text-muted)") + ";";
+							btn.onclick = () => {
+								statusFilter = opt.id;
+								renderPluginRoster();
+							};
+							filterBar.append(btn);
+						}
+
+						pluginListEl.innerHTML = "";
+						const visible = plugins.filter((p: any) =>
+							statusFilter === "all" ? true : getPluginStatus(p) === statusFilter,
+						);
+						if (visible.length === 0) {
+							const empty = document.createElement("div");
+							empty.textContent =
+								plugins.length === 0
+									? "No plugins reported by runtime."
+									: "No plugins match status \"" + statusFilter + "\".";
+							empty.style.cssText = "color:var(--text-muted);font-size:11.5px;padding:4px 2px;";
+							pluginListEl.append(empty);
+							return;
+						}
+
+						for (const p of visible) {
+							const key = String(p?.name || p?.id || p?.path || "plugin");
+							const pStatus = getPluginStatus(p);
+							const source = String(p?.source || "builtin") === "user" ? "user" : "builtin";
+							const expanded = expandedPlugins.has(key);
+							const tone = pStatus === "failed" ? "err" : pStatus === "dirty" ? "warn" : "ok";
+
 							const item = document.createElement("div");
 							item.style.cssText =
-								"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-								"padding:5px 7px;border-radius:7px;background:var(--bg-elev);border:1px solid var(--border);";
+								"display:flex;flex-direction:column;gap:6px;padding:6px 8px;border-radius:7px;" +
+								"background:var(--bg-elev);border:1px solid var(--border);cursor:pointer;";
+
+							const row = document.createElement("div");
+							row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+
+							const left = document.createElement("div");
+							left.style.cssText = "display:flex;align-items:center;gap:5px;min-width:0;flex:1;";
+							const caret = document.createElement("span");
+							caret.textContent = expanded ? "▾" : "▸";
+							caret.style.cssText = "font-size:10px;color:var(--text-muted);flex-shrink:0;";
 							const name = document.createElement("div");
-							name.textContent = String(p?.name || p?.id || "plugin");
-							name.style.cssText = "font-family:var(--mono,monospace);font-size:11px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-							const statusText = p?.error ? "error" : p?.dirty ? "dirty" : String(p?.status || "ready");
-							const tone = p?.error ? "err" : p?.dirty ? "warn" : "ok";
-							item.append(name, makeBadge(statusText, tone));
-							rosterCard.append(item);
+							name.textContent = key;
+							name.style.cssText =
+								"font-family:var(--mono,monospace);font-size:11px;color:var(--text);" +
+								"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+							left.append(caret, name);
+
+							const rightBadges = document.createElement("div");
+							rightBadges.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
+							rightBadges.append(makeBadge(source, "muted"), makeBadge(pStatus, tone));
+
+							row.append(left, rightBadges);
+							item.append(row);
+
+							if (expanded) {
+								const drawer = document.createElement("div");
+								drawer.style.cssText =
+									"display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:6px;" +
+									"background:var(--bg);border:1px solid var(--border);font-size:11px;";
+								drawer.append(
+									makeRow("Source", source, true),
+									makeRow("Status", pStatus, true),
+									makeRow("Path", String(p?.path || "-"), true),
+								);
+								const errMsg = p?.error
+									? String(p.error)
+									: pStatus === "failed" && rt?.lastApplyError
+										? String(rt.lastApplyError)
+										: "";
+								if (errMsg) {
+									const errLine = document.createElement("div");
+									errLine.textContent = "Error: " + errMsg;
+									errLine.style.cssText =
+										"color:var(--err);font-family:var(--mono,monospace);font-size:10.5px;word-break:break-word;margin-top:2px;";
+									drawer.append(errLine);
+								}
+								item.append(drawer);
+							}
+
+							item.onclick = () => {
+								if (expandedPlugins.has(key)) {
+									expandedPlugins.delete(key);
+								} else {
+									expandedPlugins.add(key);
+								}
+								renderPluginRoster();
+							};
+
+							pluginListEl.append(item);
 						}
-					}
+					};
+
+					rosterCard.append(filterBar, pluginListEl);
+					renderPluginRoster();
 					content.append(rosterCard);
 				} catch (err) {
 					if (!disposed) {
@@ -680,6 +788,30 @@ export default defineFacet(() => {
 				"padding:8px 10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
 				"font-size:11.5px;color:var(--text-muted);";
 
+			const activeRunCard = document.createElement("div");
+			activeRunCard.style.cssText =
+				"display:none;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;" +
+				"border-radius:8px;background:var(--bg-panel);border:1px solid var(--warn);";
+
+			const activeRunInfo = document.createElement("div");
+			activeRunInfo.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;";
+			const activeRunTitle = document.createElement("div");
+			activeRunTitle.textContent = "Active Streaming Run";
+			activeRunTitle.style.cssText = "font-size:11.5px;font-weight:700;color:var(--warn);";
+			const activeRunIdEl = document.createElement("div");
+			activeRunIdEl.style.cssText =
+				"font-size:11px;font-family:var(--mono,monospace);color:var(--text);" +
+				"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+			activeRunInfo.append(activeRunTitle, activeRunIdEl);
+
+			const stopRunBtn = document.createElement("button");
+			stopRunBtn.type = "button";
+			stopRunBtn.textContent = "Stop Run";
+			stopRunBtn.style.cssText =
+				"padding:5px 10px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;" +
+				"background:var(--bg-elev);color:var(--err);border:1px solid var(--err);flex-shrink:0;";
+
+			activeRunCard.append(activeRunInfo, stopRunBtn);
 			const rolloutCard = document.createElement("div");
 			rolloutCard.style.cssText =
 				"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
@@ -743,7 +875,7 @@ export default defineFacet(() => {
 				"font-size:11.5px;color:var(--text-muted);min-height:20px;word-break:break-word;";
 			feedback.textContent = "Ready.";
 
-			wrap.append(title, summary, rolloutCard, actions, stepsBox, feedback);
+			wrap.append(title, summary, activeRunCard, rolloutCard, actions, stepsBox, feedback);
 			el.append(wrap);
 
 			let disposed = false;
@@ -825,9 +957,17 @@ export default defineFacet(() => {
 			const syncSummary = () => {
 				if (disposed) return;
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
-				const activeRun = st?.activeRunId ? "running (" + st.activeRunId + ")" : "idle";
+				const runId = st?.activeRunId ? String(st.activeRunId) : "";
+				const activeRun = runId ? "running (" + runId + ")" : "idle";
 				const reloads = Number(st?.hotReloadCount ?? sh?.hotReloadCount ?? 0);
 				summary.textContent = "Turn: " + activeRun + " · Hot reloads: " + reloads;
+				if (runId) {
+					activeRunCard.style.display = "flex";
+					activeRunIdEl.textContent = "Run ID: " + runId;
+				} else {
+					activeRunCard.style.display = "none";
+					activeRunIdEl.textContent = "";
+				}
 			};
 
 			applyBtn.onclick = async () => {
@@ -904,8 +1044,9 @@ export default defineFacet(() => {
 				}
 			};
 
-			stopBtn.onclick = async () => {
+			const handleStopRun = async () => {
 				stopBtn.disabled = true;
+				stopRunBtn.disabled = true;
 				setFeedback("Stopping active turn...", "warn");
 				try {
 					const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
@@ -924,8 +1065,17 @@ export default defineFacet(() => {
 				} catch (err) {
 					setFeedback("Stop error: " + String(err), "err");
 				} finally {
-					if (!disposed) stopBtn.disabled = false;
+					if (!disposed) {
+						stopBtn.disabled = false;
+						stopRunBtn.disabled = false;
+					}
 				}
+			};
+			stopBtn.onclick = () => {
+				void handleStopRun();
+			};
+			stopRunBtn.onclick = () => {
+				void handleStopRun();
 			};
 			syncSummary();
 			void syncRolloutStatus();

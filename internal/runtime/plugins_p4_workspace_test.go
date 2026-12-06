@@ -47,13 +47,13 @@ func TestSeedWorkspaceP4Plugins(t *testing.T) {
 			id:         "tools",
 			pkg:        "@piggy/tools",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.tools.registry`, `builtinCount`, `mcpEnabled`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 80`, `title: "Tools"`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 80`, `title: "Tools"`, `/api/tools`, `method: "PUT"`, `Agent Tool Policy`, `Capability Schema`, `piggy.tools.ticks.v1`},
 		},
 		{
 			id:         "things",
 			pkg:        "@piggy/things",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.things.registry`, `defaultApp`, `home.app`, `kindCount`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 90`, `title: "Things"`, `"Home"`, `"Coding"`, `"Sessions"`, `"Notes"`, `"Plugins"`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 90`, `title: "Things"`, `"Home"`, `"Coding"`, `"Sessions"`, `"Notes"`, `"Plugins"`, `/api/things`, `+ New Thing`, `method: "POST"`, `method: "PATCH"`, `method: "DELETE"`, `piggy.things.v1`},
 		},
 		{
 			id:         "notes",

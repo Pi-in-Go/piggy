@@ -161,6 +161,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("/api/workspace/file", s.handleWorkspaceFile)
 	s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
+	s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
+	s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
 	s.mux.HandleFunc("/api/chat/stream", s.handleChatStream)
 	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
 	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
@@ -168,6 +170,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/workers", s.handleWorkers)
 	s.mux.HandleFunc("/api/secrets", s.handleSecrets)
 	s.mux.HandleFunc("/api/providers", s.handleProviders)
+	s.mux.HandleFunc("/api/things", s.handleThings)
+	s.mux.HandleFunc("/api/things/", s.handleThings)
+	s.mux.HandleFunc("/api/tools", s.handleTools)
 	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
 	s.mux.HandleFunc("/api/backup/import", s.handleBackupImport)
 	s.mux.HandleFunc("/api/signin", s.handleSignIn)
@@ -551,10 +556,48 @@ func (s *Server) handleWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	root := s.resolveRequestCWD(r.URL.Query().Get("cwd"))
+	file := strings.TrimSpace(r.URL.Query().Get("file"))
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	res := fleet.GitDiff(ctx, root)
+	res := fleet.GitDiffFile(ctx, root, file)
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleWorkspaceStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	root := s.resolveRequestCWD(r.URL.Query().Get("cwd"))
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	res := fleet.GitStatus(ctx, root)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	root := s.resolveRequestCWD(r.URL.Query().Get("cwd"))
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	limit := fleet.DefaultMaxSearchMatches
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	matches, err := fleet.SearchFiles(root, query, limit)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cwd":     root,
+		"query":   query,
+		"matches": matches,
+	})
 }
 
 func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
@@ -730,11 +773,20 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/durable/conversations/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
-	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" {
+	if len(parts) == 0 || strings.TrimSpace(parts[0]) == "" {
 		writeJSONError(w, http.StatusNotFound, "not found")
 		return
 	}
 	convID := strings.TrimSpace(parts[0])
+
+	if len(parts) == 1 {
+		s.handleDurableConversationItem(w, r, convID)
+		return
+	}
+	if len(parts) != 2 {
+		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
 	action := parts[1]
 
 	switch action {
@@ -742,9 +794,95 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 		s.handleDurableConversationEntries(w, r, convID)
 	case "fork":
 		s.handleDurableConversationFork(w, r, convID)
+	case "export":
+		s.handleDurableConversationExport(w, r, convID)
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")
 	}
+}
+
+func (s *Server) handleDurableConversationItem(w http.ResponseWriter, r *http.Request, convID string) {
+	switch r.Method {
+	case http.MethodPatch:
+		var req struct {
+			Title string `json:"title"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		if strings.TrimSpace(req.Title) == "" {
+			writeJSONError(w, http.StatusBadRequest, "title is required")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		conv, err := s.cfg.Runtime.RenameDurableConversation(ctx, convID, req.Title)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "required") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"conversation": conv,
+		})
+	case http.MethodDelete:
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if err := s.cfg.Runtime.DeleteDurableConversation(ctx, convID); err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "invalid") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true,
+			"id": convID,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleDurableConversationExport(w http.ResponseWriter, r *http.Request, convID string) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	format := strings.TrimSpace(r.URL.Query().Get("format"))
+	if format == "" {
+		format = "md"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	payload, contentType, err := s.cfg.Runtime.ExportDurableConversation(ctx, convID, format)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "invalid") {
+			status = http.StatusBadRequest
+		}
+		writeJSONError(w, status, err.Error())
+		return
+	}
+	ext := "md"
+	if strings.HasPrefix(contentType, "application/json") {
+		ext = "json"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="conversation-%s.%s"`, convID, ext))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }
 
 func (s *Server) handleDurableConversationEntries(w http.ResponseWriter, r *http.Request, convID string) {
@@ -964,6 +1102,202 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			"defaultThinking":      updated.DefaultThinking,
 			"slots":                updated.Slots,
 			"availableModelsCount": len(models),
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleThings(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	pathID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/things"), "/")
+	queryID := strings.TrimSpace(r.URL.Query().Get("id"))
+	idFromRoute := pathID
+	if idFromRoute == "" {
+		idFromRoute = queryID
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		things, err := s.cfg.Runtime.ListThings()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"things": things,
+		})
+	case http.MethodPost:
+		var req runtime.WorkspaceThing
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		created, err := s.cfg.Runtime.CreateThing(req)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "required") || strings.Contains(err.Error(), "already exists") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		things, err := s.cfg.Runtime.ListThings()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"thing":  created,
+			"things": things,
+		})
+	case http.MethodPatch:
+		var req struct {
+			ID          string  `json:"id"`
+			Name        *string `json:"name"`
+			Kind        *string `json:"kind"`
+			Route       *string `json:"route"`
+			Description *string `json:"description"`
+			Pinned      *bool   `json:"pinned"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		targetID := strings.TrimSpace(idFromRoute)
+		if targetID == "" {
+			targetID = strings.TrimSpace(req.ID)
+		}
+		if targetID == "" {
+			writeJSONError(w, http.StatusBadRequest, "thing id is required")
+			return
+		}
+		updated, err := s.cfg.Runtime.UpdateThing(targetID, runtime.ThingPatch{
+			Name:        req.Name,
+			Kind:        req.Kind,
+			Route:       req.Route,
+			Description: req.Description,
+			Pinned:      req.Pinned,
+		})
+		if err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "required") || strings.Contains(err.Error(), "cannot be empty") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		things, err := s.cfg.Runtime.ListThings()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"thing":  updated,
+			"things": things,
+		})
+	case http.MethodDelete:
+		targetID := strings.TrimSpace(idFromRoute)
+		if targetID == "" && r.Body != nil {
+			var req struct {
+				ID string `json:"id"`
+			}
+			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req)
+			targetID = strings.TrimSpace(req.ID)
+		}
+		if targetID == "" {
+			writeJSONError(w, http.StatusBadRequest, "thing id is required")
+			return
+		}
+		if err := s.cfg.Runtime.DeleteThing(targetID); err != nil {
+			status := http.StatusInternalServerError
+			if strings.Contains(err.Error(), "not found") {
+				status = http.StatusNotFound
+			} else if strings.Contains(err.Error(), "required") {
+				status = http.StatusBadRequest
+			}
+			writeJSONError(w, status, err.Error())
+			return
+		}
+		things, err := s.cfg.Runtime.ListThings()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"id":     targetID,
+			"things": things,
+		})
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleTools(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		policy := s.cfg.Runtime.GetToolsPolicy()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ticks": policy,
+		})
+	case http.MethodPut:
+		var req struct {
+			Ticks *struct {
+				Read  *bool `json:"read"`
+				Write *bool `json:"write"`
+				Edit  *bool `json:"edit"`
+				Bash  *bool `json:"bash"`
+				MCP   *bool `json:"mcp"`
+			} `json:"ticks"`
+			Read  *bool `json:"read"`
+			Write *bool `json:"write"`
+			Edit  *bool `json:"edit"`
+			Bash  *bool `json:"bash"`
+			MCP   *bool `json:"mcp"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
+			return
+		}
+		policy := s.cfg.Runtime.GetToolsPolicy()
+		apply := func(read, write, edit, bash, mcp *bool) {
+			if read != nil {
+				policy.Read = *read
+			}
+			if write != nil {
+				policy.Write = *write
+			}
+			if edit != nil {
+				policy.Edit = *edit
+			}
+			if bash != nil {
+				policy.Bash = *bash
+			}
+			if mcp != nil {
+				policy.MCP = *mcp
+			}
+		}
+		apply(req.Read, req.Write, req.Edit, req.Bash, req.MCP)
+		if req.Ticks != nil {
+			apply(req.Ticks.Read, req.Ticks.Write, req.Ticks.Edit, req.Ticks.Bash, req.Ticks.MCP)
+		}
+		updated, err := s.cfg.Runtime.UpdateToolsPolicy(policy)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ticks": updated,
 		})
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")

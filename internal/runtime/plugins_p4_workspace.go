@@ -117,16 +117,90 @@ interface ToolCapability {
 	name: string;
 	category: string;
 	description: string;
+	schema: string;
 	enabled: boolean;
 }
 
+type ToolTickKey = "read" | "write" | "edit" | "bash" | "mcp";
+type ToolTicks = Record<ToolTickKey, boolean>;
+
+const TOOL_TICK_KEYS: ReadonlyArray<ToolTickKey> = ["read", "write", "edit", "bash", "mcp"];
+const TOOL_TICKS_STORAGE_KEY = "piggy.tools.ticks.v1";
+
+const DEFAULT_TOOL_TICKS: ToolTicks = {
+	read: true,
+	write: true,
+	edit: true,
+	bash: true,
+	mcp: true,
+};
+
 const BUILTIN_CODING_TOOLS: ReadonlyArray<ToolCapability> = [
-	{ name: "read", category: "coding", description: "Read files, directories, and line ranges in the workspace", enabled: true },
-	{ name: "write", category: "coding", description: "Create or overwrite files in the workspace", enabled: true },
-	{ name: "edit", category: "coding", description: "Apply targeted edits to existing workspace files", enabled: true },
-	{ name: "bash", category: "coding", description: "Run shell commands, builds, and tests in the workspace", enabled: true },
-	{ name: "mcp", category: "bridge", description: "Connect external Model Context Protocol tool servers", enabled: true },
+	{
+		name: "read",
+		category: "coding",
+		description: "Read files, directories, and line ranges in the workspace",
+		schema: "{ path: string, offset?: number, limit?: number } -> file content or directory listing",
+		enabled: true,
+	},
+	{
+		name: "write",
+		category: "coding",
+		description: "Create or overwrite files in the workspace",
+		schema: "{ path: string, content: string } -> bytes written",
+		enabled: true,
+	},
+	{
+		name: "edit",
+		category: "coding",
+		description: "Apply targeted edits to existing workspace files",
+		schema: "{ path: string, oldText: string, newText: string } -> patched diff",
+		enabled: true,
+	},
+	{
+		name: "bash",
+		category: "coding",
+		description: "Run shell commands, builds, and tests in the workspace",
+		schema: "{ command: string, cwd?: string, timeoutMs?: number } -> stdout, stderr, exitCode",
+		enabled: true,
+	},
+	{
+		name: "mcp",
+		category: "bridge",
+		description: "Connect external Model Context Protocol tool servers",
+		schema: "{ server: string, tool: string, arguments?: Record<string, unknown> } -> MCP tool result",
+		enabled: true,
+	},
 ];
+
+function loadLocalTicks(): ToolTicks {
+	try {
+		const raw = localStorage.getItem(TOOL_TICKS_STORAGE_KEY);
+		if (!raw) return { ...DEFAULT_TOOL_TICKS };
+		const parsed = JSON.parse(raw) as Partial<ToolTicks>;
+		return {
+			read: typeof parsed.read === "boolean" ? parsed.read : true,
+			write: typeof parsed.write === "boolean" ? parsed.write : true,
+			edit: typeof parsed.edit === "boolean" ? parsed.edit : true,
+			bash: typeof parsed.bash === "boolean" ? parsed.bash : true,
+			mcp: typeof parsed.mcp === "boolean" ? parsed.mcp : true,
+		};
+	} catch {
+		return { ...DEFAULT_TOOL_TICKS };
+	}
+}
+
+function saveLocalTicks(ticks: ToolTicks): void {
+	try {
+		localStorage.setItem(TOOL_TICKS_STORAGE_KEY, JSON.stringify(ticks));
+	} catch {
+		// ignore storage quota errors
+	}
+}
+
+function isTickKey(name: string): name is ToolTickKey {
+	return name === "read" || name === "write" || name === "edit" || name === "bash" || name === "mcp";
+}
 
 export default defineFacet(() => {
 	return registerView({
@@ -164,17 +238,52 @@ export default defineFacet(() => {
 
 			header.append(titleBox, refreshBtn);
 
+			// Agent Tool-Tick Policy card
+			const policyCard = document.createElement("div");
+			policyCard.style.cssText =
+				"display:flex;flex-direction:column;gap:6px;padding:8px 10px;" +
+				"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+			const policyHead = document.createElement("div");
+			policyHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+			const policyTitle = document.createElement("span");
+			policyTitle.textContent = "Agent Tool Policy";
+			policyTitle.style.cssText = "font-size:11.5px;font-weight:600;color:var(--text);";
+			const policyStatus = document.createElement("span");
+			policyStatus.textContent = "syncing...";
+			policyStatus.style.cssText = "font-size:10.5px;color:var(--text-muted);";
+			policyHead.append(policyTitle, policyStatus);
+
+			const pillsRow = document.createElement("div");
+			pillsRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+
+			policyCard.append(policyHead, pillsRow);
+
+			// Search filter input
+			const searchInput = document.createElement("input");
+			searchInput.type = "search";
+			searchInput.placeholder = "Filter tools by name, category, or capability...";
+			searchInput.style.cssText =
+				"width:100%;box-sizing:border-box;padding:6px 9px;border-radius:7px;font-size:12px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);outline:none;";
+
 			const list = document.createElement("div");
 			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
 
-			wrap.append(header, list);
+			wrap.append(header, policyCard, searchInput, list);
 			el.append(wrap);
 
 			let disposed = false;
+			let ticks: ToolTicks = loadLocalTicks();
+			let currentBackendLabel = "pig";
+			let allCapabilities: ToolCapability[] = BUILTIN_CODING_TOOLS.map((t) => ({ ...t }));
+			let searchQuery = "";
+			const expandedTools = new Set<string>();
 
-			const fetchJSON = async (path: string) => {
-				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
-				const res = await fetch(path);
+			const fetchJSON = async (path: string, init?: RequestInit) => {
+				if (!init && sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path, init);
+				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
 				return res.json();
 			};
 
@@ -186,20 +295,111 @@ export default defineFacet(() => {
 				return "pig";
 			};
 
-			const renderCapabilities = (backendLabel: string, tools: ReadonlyArray<ToolCapability>) => {
-				subEl.textContent = "Backend: " + backendLabel + " · " + tools.length + " capabilities";
+			const setPolicyStatus = (msg: string, tone: "ok" | "warn" | "muted" = "muted") => {
+				policyStatus.textContent = msg;
+				policyStatus.style.color =
+					tone === "ok" ? "var(--ok)" : tone === "warn" ? "var(--warn)" : "var(--text-muted)";
+			};
+
+			const persistTicks = async (nextTicks: ToolTicks) => {
+				ticks = { ...nextTicks };
+				saveLocalTicks(ticks);
+				renderPolicyPills();
+				renderCapabilities();
+				setPolicyStatus("saving...", "muted");
+				try {
+					const res = await fetchJSON("/api/tools", {
+						method: "PUT",
+						headers: { "Content-Type": "application/json", Accept: "application/json" },
+						body: JSON.stringify({ ticks }),
+					});
+					if (disposed) return;
+					if (res && res.ticks && typeof res.ticks === "object") {
+						for (const key of TOOL_TICK_KEYS) {
+							if (typeof res.ticks[key] === "boolean") {
+								ticks[key] = res.ticks[key];
+							}
+						}
+						saveLocalTicks(ticks);
+						renderPolicyPills();
+						renderCapabilities();
+					}
+					setPolicyStatus("saved", "ok");
+				} catch {
+					if (!disposed) setPolicyStatus("saved locally (offline)", "warn");
+				}
+			};
+
+			const renderPolicyPills = () => {
+				pillsRow.innerHTML = "";
+				for (const key of TOOL_TICK_KEYS) {
+					const enabled = Boolean(ticks[key]);
+					const pill = document.createElement("button");
+					pill.type = "button";
+					pill.textContent = (enabled ? "✓ " : "✕ ") + key;
+					pill.setAttribute("aria-pressed", enabled ? "true" : "false");
+					pill.style.cssText =
+						"padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;cursor:pointer;" +
+						"font-family:var(--mono,monospace);" +
+						"border:1px solid " + (enabled ? "var(--ok)" : "var(--border)") + ";" +
+						"background:" + (enabled ? "var(--bg)" : "transparent") + ";" +
+						"color:" + (enabled ? "var(--ok)" : "var(--text-muted)") + ";";
+					pill.onclick = () => {
+						void persistTicks({ ...ticks, [key]: !enabled });
+					};
+					pillsRow.append(pill);
+				}
+			};
+
+			const renderCapabilities = () => {
+				const q = searchQuery.trim().toLowerCase();
+				const filtered = allCapabilities.filter((tool) => {
+					if (!q) return true;
+					return (
+						tool.name.toLowerCase().includes(q) ||
+						tool.category.toLowerCase().includes(q) ||
+						tool.description.toLowerCase().includes(q) ||
+						tool.schema.toLowerCase().includes(q)
+					);
+				});
+
+				const enabledCount = allCapabilities.filter((t) =>
+					isTickKey(t.name) ? Boolean(ticks[t.name]) : t.enabled,
+				).length;
+				subEl.textContent =
+					"Backend: " + currentBackendLabel + " · " + enabledCount + "/" + allCapabilities.length + " enabled";
+
 				list.innerHTML = "";
-				for (const tool of tools) {
+				if (filtered.length === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = "No tools match \"" + searchQuery.trim() + "\".";
+					empty.style.cssText =
+						"padding:10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
+						"color:var(--text-muted);font-size:11.5px;";
+					list.append(empty);
+					return;
+				}
+
+				for (const tool of filtered) {
+					const isEnabled = isTickKey(tool.name) ? Boolean(ticks[tool.name]) : tool.enabled;
+					const isExpanded = expandedTools.has(tool.name);
+
 					const card = document.createElement("div");
 					card.style.cssText =
-						"display:flex;align-items:flex-start;justify-content:space-between;gap:8px;" +
-						"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+						"display:flex;flex-direction:column;gap:6px;padding:8px 10px;cursor:pointer;" +
+						"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+					const topRow = document.createElement("div");
+					topRow.style.cssText = "display:flex;align-items:flex-start;justify-content:space-between;gap:8px;";
 
 					const info = document.createElement("div");
 					info.style.cssText = "min-width:0;flex:1;";
 
 					const nameRow = document.createElement("div");
 					nameRow.style.cssText = "display:flex;align-items:center;gap:6px;margin-bottom:2px;";
+					const caret = document.createElement("span");
+					caret.textContent = isExpanded ? "▾" : "▸";
+					caret.style.cssText = "font-size:10px;color:var(--text-muted);";
 					const nameEl = document.createElement("span");
 					nameEl.textContent = tool.name;
 					nameEl.style.cssText = "font-weight:600;color:var(--text);font-family:monospace;";
@@ -208,7 +408,7 @@ export default defineFacet(() => {
 					catEl.style.cssText =
 						"font-size:10.5px;padding:1px 6px;border-radius:999px;" +
 						"border:1px solid var(--border);color:var(--text-muted);background:var(--bg);";
-					nameRow.append(nameEl, catEl);
+					nameRow.append(caret, nameEl, catEl);
 
 					const descEl = document.createElement("div");
 					descEl.textContent = tool.description;
@@ -216,13 +416,40 @@ export default defineFacet(() => {
 					info.append(nameRow, descEl);
 
 					const badge = document.createElement("span");
-					badge.textContent = tool.enabled ? "ready" : "off";
+					badge.textContent = isEnabled ? "ready" : "off";
 					badge.style.cssText =
 						"font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;flex-shrink:0;" +
-						"border:1px solid " + (tool.enabled ? "var(--ok)" : "var(--border)") + ";" +
-						"color:" + (tool.enabled ? "var(--ok)" : "var(--text-muted)") + ";";
+						"border:1px solid " + (isEnabled ? "var(--ok)" : "var(--border)") + ";" +
+						"color:" + (isEnabled ? "var(--ok)" : "var(--text-muted)") + ";";
 
-					card.append(info, badge);
+					topRow.append(info, badge);
+					card.append(topRow);
+
+					if (isExpanded) {
+						const details = document.createElement("div");
+						details.style.cssText =
+							"display:flex;flex-direction:column;gap:4px;padding:7px 8px;border-radius:6px;" +
+							"background:var(--bg);border:1px solid var(--border);font-size:11px;";
+						const schemaLabel = document.createElement("div");
+						schemaLabel.textContent = "Capability Schema";
+						schemaLabel.style.cssText = "font-weight:600;color:var(--text-muted);font-size:10.5px;";
+						const schemaVal = document.createElement("div");
+						schemaVal.textContent = tool.schema;
+						schemaVal.style.cssText =
+							"font-family:var(--mono,monospace);color:var(--text);word-break:break-word;line-height:1.4;";
+						details.append(schemaLabel, schemaVal);
+						card.append(details);
+					}
+
+					card.onclick = () => {
+						if (expandedTools.has(tool.name)) {
+							expandedTools.delete(tool.name);
+						} else {
+							expandedTools.add(tool.name);
+						}
+						renderCapabilities();
+					};
+
 					list.append(card);
 				}
 			};
@@ -231,32 +458,72 @@ export default defineFacet(() => {
 				const backendId = selectedBackendId();
 				let backendLabel = backendId;
 				const caps: ToolCapability[] = BUILTIN_CODING_TOOLS.map((t) => ({ ...t }));
-				try {
-					const fleet = await fetchJSON("/api/fleet");
-					if (disposed) return;
+
+				const [fleetRes, toolsRes] = await Promise.allSettled([
+					fetchJSON("/api/fleet"),
+					fetchJSON("/api/tools"),
+				]);
+				if (disposed) return;
+
+				if (toolsRes.status === "fulfilled" && toolsRes.value && typeof toolsRes.value.ticks === "object") {
+					const remote = toolsRes.value.ticks as Partial<ToolTicks>;
+					for (const key of TOOL_TICK_KEYS) {
+						if (typeof remote[key] === "boolean") {
+							ticks[key] = remote[key] as boolean;
+						}
+					}
+					saveLocalTicks(ticks);
+					setPolicyStatus("synced", "ok");
+				} else {
+					ticks = loadLocalTicks();
+					setPolicyStatus("local policy", "warn");
+				}
+
+				if (fleetRes.status === "fulfilled") {
+					const fleet = fleetRes.value;
 					const harnesses = Array.isArray(fleet?.harnesses) ? fleet.harnesses : [];
-					const active = harnesses.find((h: Record<string, unknown>) => String(h.id || "") === backendId) || harnesses[0];
+					const active =
+						harnesses.find((h: Record<string, unknown>) => String(h.id || "") === backendId) || harnesses[0];
 					if (active) {
 						backendLabel = String(active.name || active.id || backendId);
 						if (Array.isArray(active.tools)) {
 							for (const extra of active.tools) {
-								const name = typeof extra === "string" ? extra : String((extra as Record<string, unknown>)?.name || "");
+								const name =
+									typeof extra === "string"
+										? extra
+										: String((extra as Record<string, unknown>)?.name || "");
 								if (!name || caps.some((c) => c.name === name)) continue;
+								const extraObj =
+									typeof extra === "object" && extra ? (extra as Record<string, unknown>) : null;
 								caps.push({
 									name,
 									category: "harness",
-									description: typeof extra === "object" && extra && "description" in extra
-										? String((extra as Record<string, unknown>).description || "Harness capability")
-										: "Provided by " + backendLabel,
+									description:
+										extraObj && extraObj.description
+											? String(extraObj.description)
+											: "Provided by " + backendLabel,
+									schema:
+										extraObj && extraObj.schema
+											? typeof extraObj.schema === "string"
+												? extraObj.schema
+												: JSON.stringify(extraObj.schema)
+											: "Harness-provided tool (" + backendLabel + ")",
 									enabled: true,
 								});
 							}
 						}
 					}
-				} catch {
-					if (disposed) return;
 				}
-				renderCapabilities(backendLabel, caps);
+
+				currentBackendLabel = backendLabel;
+				allCapabilities = caps;
+				renderPolicyPills();
+				renderCapabilities();
+			};
+
+			searchInput.oninput = () => {
+				searchQuery = searchInput.value;
+				renderCapabilities();
 			};
 
 			refreshBtn.onclick = () => {
@@ -270,6 +537,7 @@ export default defineFacet(() => {
 				});
 			}
 
+			renderPolicyPills();
 			void load();
 
 			return () => {
@@ -309,47 +577,92 @@ export default defineFacet((host) => {
 
 const p4ThingsWebTS = `import { defineFacet, getShell, registerView } from "@piggy/app/v1/web";
 
-interface RegisteredThing {
+interface WorkspaceThing {
+	id: string;
 	name: string;
 	kind: string;
 	route: string;
 	description: string;
-	isDefault?: boolean;
+	pinned?: boolean;
 }
 
-const WORKSPACE_THINGS: ReadonlyArray<RegisteredThing> = [
+const THINGS_STORAGE_KEY = "piggy.things.v1";
+
+const DEFAULT_WORKSPACE_THINGS: ReadonlyArray<WorkspaceThing> = [
 	{
+		id: "home",
 		name: "Home",
 		kind: "home.app",
 		route: "home",
 		description: "Default workspace landing surface and quick-start prompts",
-		isDefault: true,
+		pinned: true,
 	},
 	{
+		id: "coding",
 		name: "Coding",
 		kind: "coding.workspace",
 		route: "coding",
 		description: "Workspace files, git diff, and interactive coding session",
+		pinned: true,
 	},
 	{
+		id: "sessions",
 		name: "Sessions",
 		kind: "sessions.index",
 		route: "coding",
 		description: "Unified multi-harness conversation history and active runs",
+		pinned: false,
 	},
 	{
+		id: "notes",
 		name: "Notes",
 		kind: "notes.notes",
 		route: "notes",
 		description: "Persistent workspace scratchpad and shared notebooks",
+		pinned: false,
 	},
 	{
+		id: "plugins",
 		name: "Plugins",
 		kind: "plugins.catalog",
 		route: "plugins",
 		description: "Live-reloaded Chord server and browser facets",
+		pinned: false,
 	},
 ];
+
+function makeThingId(): string {
+	return "thing_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+}
+
+function loadLocalThings(): WorkspaceThing[] {
+	try {
+		const raw = localStorage.getItem(THINGS_STORAGE_KEY);
+		if (!raw) return DEFAULT_WORKSPACE_THINGS.map((t) => ({ ...t }));
+		const parsed = JSON.parse(raw);
+		if (Array.isArray(parsed) && parsed.length > 0) {
+			return parsed.map((item: Partial<WorkspaceThing>) => ({
+				id: String(item.id || makeThingId()),
+				name: String(item.name || "Untitled"),
+				kind: String(item.kind || "workspace.object"),
+				route: String(item.route || "home"),
+				description: String(item.description || ""),
+				pinned: Boolean(item.pinned),
+			}));
+		}
+	} catch {
+		// fall through to defaults
+	}
+	return DEFAULT_WORKSPACE_THINGS.map((t) => ({ ...t }));
+}
+
+function saveLocalThings(things: ReadonlyArray<WorkspaceThing>): void {
+	try {
+		localStorage.setItem(THINGS_STORAGE_KEY, JSON.stringify(things));
+	} catch {
+		// ignore storage quota errors
+	}
+}
 
 export default defineFacet(() => {
 	return registerView({
@@ -368,77 +681,366 @@ export default defineFacet(() => {
 			summary.style.cssText =
 				"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
 				"padding:8px 10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+			const titleGroup = document.createElement("div");
 			const titleEl = document.createElement("div");
 			titleEl.textContent = "Workspace Objects & Apps";
 			titleEl.style.cssText = "font-weight:600;color:var(--text);";
-			const countEl = document.createElement("span");
-			countEl.textContent = WORKSPACE_THINGS.length + " registered";
-			countEl.style.cssText = "font-size:11px;color:var(--text-muted);";
-			summary.append(titleEl, countEl);
+			const countEl = document.createElement("div");
+			countEl.textContent = "loading...";
+			countEl.style.cssText = "font-size:11px;color:var(--text-muted);margin-top:1px;";
+			titleGroup.append(titleEl, countEl);
+
+			const newBtn = document.createElement("button");
+			newBtn.type = "button";
+			newBtn.textContent = "+ New Thing";
+			newBtn.style.cssText =
+				"padding:4px 9px;border-radius:7px;border:1px solid var(--accent);cursor:pointer;" +
+				"font-size:11.5px;font-weight:600;background:var(--accent);color:var(--on-accent);flex-shrink:0;";
+
+			summary.append(titleGroup, newBtn);
+
+			// Inline Create Form
+			const createForm = document.createElement("form");
+			createForm.style.cssText =
+				"display:none;flex-direction:column;gap:6px;padding:9px 10px;border-radius:8px;" +
+				"background:var(--bg-panel);border:1px solid var(--border);";
+
+			const makeInput = (placeholder: string, defaultValue = "") => {
+				const inp = document.createElement("input");
+				inp.type = "text";
+				inp.placeholder = placeholder;
+				inp.value = defaultValue;
+				inp.style.cssText =
+					"width:100%;box-sizing:border-box;padding:5px 8px;border-radius:6px;font-size:11.5px;" +
+					"background:var(--bg);color:var(--text);border:1px solid var(--border);outline:none;";
+				return inp;
+			};
+
+			const nameInput = makeInput("Name (e.g. Deploy Runbook)");
+			nameInput.required = true;
+			const kindInput = makeInput("Kind (e.g. workspace.app, notes.notes)", "workspace.object");
+			const routeInput = makeInput("Route (home, coding, notes, plugins)", "home");
+			const descInput = makeInput("Short description");
+
+			const formActions = document.createElement("div");
+			formActions.style.cssText = "display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:2px;";
+
+			const cancelBtn = document.createElement("button");
+			cancelBtn.type = "button";
+			cancelBtn.textContent = "Cancel";
+			cancelBtn.style.cssText =
+				"padding:4px 9px;border-radius:6px;font-size:11.5px;cursor:pointer;" +
+				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);";
+
+			const submitBtn = document.createElement("button");
+			submitBtn.type = "submit";
+			submitBtn.textContent = "Create";
+			submitBtn.style.cssText =
+				"padding:4px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;" +
+				"background:var(--accent);color:var(--on-accent);border:0;";
+
+			formActions.append(cancelBtn, submitBtn);
+			createForm.append(nameInput, kindInput, routeInput, descInput, formActions);
+
+			// Search & Kind filter bar
+			const searchInput = document.createElement("input");
+			searchInput.type = "search";
+			searchInput.placeholder = "Search things by name, kind, or route...";
+			searchInput.style.cssText =
+				"width:100%;box-sizing:border-box;padding:6px 9px;border-radius:7px;font-size:12px;" +
+				"background:var(--bg);color:var(--text);border:1px solid var(--border);outline:none;";
+
+			const kindBar = document.createElement("div");
+			kindBar.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
 
 			const list = document.createElement("div");
 			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
 
-			for (const item of WORKSPACE_THINGS) {
-				const btn = document.createElement("button");
-				btn.type = "button";
-				btn.style.cssText =
-					"display:flex;flex-direction:column;gap:3px;text-align:left;width:100%;" +
-					"padding:9px 10px;background:var(--bg-elev);border:1px solid var(--border);" +
-					"border-radius:8px;cursor:pointer;color:var(--text);";
-
-				const top = document.createElement("div");
-				top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;";
-
-				const left = document.createElement("div");
-				left.style.cssText = "display:flex;align-items:center;gap:6px;";
-				const nameEl = document.createElement("span");
-				nameEl.textContent = item.name;
-				nameEl.style.cssText = "font-weight:600;color:var(--text);";
-				const kindEl = document.createElement("span");
-				kindEl.textContent = item.kind;
-				kindEl.style.cssText = "font-size:11px;font-family:monospace;color:var(--text-muted);";
-				left.append(nameEl, kindEl);
-
-				top.append(left);
-
-				if (item.isDefault) {
-					const badge = document.createElement("span");
-					badge.textContent = "default";
-					badge.style.cssText =
-						"font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;" +
-						"border:1px solid var(--accent);color:var(--accent);";
-					top.append(badge);
-				}
-
-				const desc = document.createElement("div");
-				desc.textContent = item.description;
-				desc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.35;";
-
-				btn.append(top, desc);
-				btn.onclick = () => {
-					if (item.route === "notes") {
-						window.dispatchEvent(
-							new CustomEvent("piggy:open-inspector", {
-								detail: { viewId: "piggy.notes.scratchpad" },
-							}),
-						);
-					} else if (sh && typeof sh.setRoute === "function") {
-						sh.setRoute(item.route);
-					}
-					window.dispatchEvent(
-						new CustomEvent("piggy:open-thing", {
-							detail: { name: item.name, kind: item.kind, route: item.route },
-						}),
-					);
-				};
-				list.append(btn);
-			}
-
-			wrap.append(summary, list);
+			wrap.append(summary, createForm, searchInput, kindBar, list);
 			el.append(wrap);
 
+			let disposed = false;
+			let things: WorkspaceThing[] = loadLocalThings();
+			let searchQuery = "";
+			let activeKind = "all";
+			let offlineMode = false;
+
+			const requestJSON = async (path: string, init?: RequestInit) => {
+				if (!init && sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				const res = await fetch(path, init);
+				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
+				return res.json();
+			};
+
+			const openThing = (item: WorkspaceThing) => {
+				if (item.route === "notes") {
+					window.dispatchEvent(
+						new CustomEvent("piggy:open-inspector", {
+							detail: { viewId: "piggy.notes.scratchpad" },
+						}),
+					);
+				} else if (sh && typeof sh.setRoute === "function") {
+					sh.setRoute(item.route);
+				}
+				window.dispatchEvent(
+					new CustomEvent("piggy:open-thing", {
+						detail: { id: item.id, name: item.name, kind: item.kind, route: item.route },
+					}),
+				);
+			};
+
+			const renderKindFilters = () => {
+				kindBar.innerHTML = "";
+				const kinds = Array.from(new Set(things.map((t) => t.kind).filter(Boolean))).sort();
+				if (activeKind !== "all" && !kinds.includes(activeKind)) {
+					activeKind = "all";
+				}
+				const choices = ["all", ...kinds];
+				for (const kind of choices) {
+					const pill = document.createElement("button");
+					pill.type = "button";
+					pill.textContent = kind === "all" ? "All" : kind;
+					const selected = activeKind === kind;
+					pill.style.cssText =
+						"padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:600;cursor:pointer;" +
+						"border:1px solid " + (selected ? "var(--accent)" : "var(--border)") + ";" +
+						"background:" + (selected ? "var(--bg-elev)" : "var(--bg)") + ";" +
+						"color:" + (selected ? "var(--accent)" : "var(--text-muted)") + ";";
+					pill.onclick = () => {
+						activeKind = kind;
+						renderKindFilters();
+						renderList();
+					};
+					kindBar.append(pill);
+				}
+			};
+
+			const renderList = () => {
+				countEl.textContent =
+					things.length + " registered" + (offlineMode ? " · local fallback" : "");
+				list.innerHTML = "";
+
+				const q = searchQuery.trim().toLowerCase();
+				const visible = things
+					.filter((item) => {
+						if (activeKind !== "all" && item.kind !== activeKind) return false;
+						if (!q) return true;
+						return (
+							item.name.toLowerCase().includes(q) ||
+							item.kind.toLowerCase().includes(q) ||
+							item.route.toLowerCase().includes(q) ||
+							item.description.toLowerCase().includes(q)
+						);
+					})
+					.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+
+				if (visible.length === 0) {
+					const empty = document.createElement("div");
+					empty.textContent = "No workspace things match the current filter.";
+					empty.style.cssText =
+						"padding:10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
+						"color:var(--text-muted);font-size:11.5px;";
+					list.append(empty);
+					return;
+				}
+
+				for (const item of visible) {
+					const card = document.createElement("div");
+					card.style.cssText =
+						"display:flex;flex-direction:column;gap:4px;padding:8px 10px;" +
+						"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+
+					const top = document.createElement("div");
+					top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+
+					const openBtn = document.createElement("button");
+					openBtn.type = "button";
+					openBtn.style.cssText =
+						"display:flex;align-items:center;gap:6px;flex:1;min-width:0;text-align:left;" +
+						"background:transparent;border:0;padding:0;cursor:pointer;color:var(--text);";
+
+					const nameEl = document.createElement("span");
+					nameEl.textContent = item.name;
+					nameEl.style.cssText =
+						"font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+					const kindEl = document.createElement("span");
+					kindEl.textContent = item.kind;
+					kindEl.style.cssText =
+						"font-size:10.5px;font-family:monospace;color:var(--text-muted);flex-shrink:0;";
+					openBtn.append(nameEl, kindEl);
+					openBtn.onclick = () => openThing(item);
+
+					const controls = document.createElement("div");
+					controls.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
+
+					const pinBtn = document.createElement("button");
+					pinBtn.type = "button";
+					pinBtn.title = item.pinned ? "Unpin" : "Pin";
+					pinBtn.textContent = item.pinned ? "★" : "☆";
+					pinBtn.style.cssText =
+						"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+						"background:var(--bg);font-size:11.5px;color:" +
+						(item.pinned ? "var(--warn)" : "var(--text-muted)") + ";";
+					pinBtn.onclick = () => {
+						void togglePin(item);
+					};
+
+					const delBtn = document.createElement("button");
+					delBtn.type = "button";
+					delBtn.textContent = "Delete";
+					delBtn.style.cssText =
+						"padding:2px 7px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+						"background:var(--bg);font-size:10.5px;color:var(--err);";
+					delBtn.onclick = () => {
+						void deleteThing(item);
+					};
+
+					controls.append(pinBtn, delBtn);
+					top.append(openBtn, controls);
+
+					const desc = document.createElement("div");
+					desc.textContent = item.description || ("Opens route: " + item.route);
+					desc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.35;cursor:pointer;";
+					desc.onclick = () => openThing(item);
+
+					card.append(top, desc);
+					list.append(card);
+				}
+			};
+
+			const loadThings = async () => {
+				try {
+					const data = await requestJSON("/api/things");
+					if (disposed) return;
+					if (data && Array.isArray(data.things)) {
+						things = data.things.map((item: Partial<WorkspaceThing>) => ({
+							id: String(item.id || makeThingId()),
+							name: String(item.name || "Untitled"),
+							kind: String(item.kind || "workspace.object"),
+							route: String(item.route || "home"),
+							description: String(item.description || ""),
+							pinned: Boolean(item.pinned),
+						}));
+						offlineMode = false;
+						saveLocalThings(things);
+					} else {
+						things = loadLocalThings();
+						offlineMode = true;
+					}
+				} catch {
+					if (disposed) return;
+					things = loadLocalThings();
+					offlineMode = true;
+				}
+				renderKindFilters();
+				renderList();
+			};
+
+			const createThing = async (payload: Omit<WorkspaceThing, "id">) => {
+				try {
+					const res = await requestJSON("/api/things", {
+						method: "POST",
+						headers: { "Content-Type": "application/json", Accept: "application/json" },
+						body: JSON.stringify(payload),
+					});
+					if (disposed) return;
+					if (res && Array.isArray(res.things)) {
+						things = res.things;
+					} else {
+						const created = (res && res.thing ? res.thing : res) as Partial<WorkspaceThing>;
+						things = [
+							...things,
+							{
+								id: String(created?.id || makeThingId()),
+								name: String(created?.name || payload.name),
+								kind: String(created?.kind || payload.kind),
+								route: String(created?.route || payload.route),
+								description: String(created?.description || payload.description),
+								pinned: Boolean(created?.pinned),
+							},
+						];
+					}
+					offlineMode = false;
+				} catch {
+					if (disposed) return;
+					things = [...things, { id: makeThingId(), ...payload }];
+					offlineMode = true;
+				}
+				saveLocalThings(things);
+				renderKindFilters();
+				renderList();
+			};
+
+			const togglePin = async (item: WorkspaceThing) => {
+				const nextPinned = !item.pinned;
+				things = things.map((t) => (t.id === item.id ? { ...t, pinned: nextPinned } : t));
+				saveLocalThings(things);
+				renderList();
+				try {
+					await requestJSON("/api/things/" + encodeURIComponent(item.id), {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json", Accept: "application/json" },
+						body: JSON.stringify({ pinned: nextPinned }),
+					});
+					if (!disposed) offlineMode = false;
+				} catch {
+					if (!disposed) offlineMode = true;
+				}
+				if (!disposed) renderList();
+			};
+
+			const deleteThing = async (item: WorkspaceThing) => {
+				things = things.filter((t) => t.id !== item.id);
+				saveLocalThings(things);
+				renderKindFilters();
+				renderList();
+				try {
+					await requestJSON("/api/things/" + encodeURIComponent(item.id), {
+						method: "DELETE",
+						headers: { Accept: "application/json" },
+					});
+					if (!disposed) offlineMode = false;
+				} catch {
+					if (!disposed) offlineMode = true;
+				}
+				if (!disposed) renderList();
+			};
+
+			newBtn.onclick = () => {
+				const open = createForm.style.display === "flex";
+				createForm.style.display = open ? "none" : "flex";
+				if (!open) nameInput.focus();
+			};
+
+			cancelBtn.onclick = () => {
+				createForm.style.display = "none";
+			};
+
+			createForm.onsubmit = (ev) => {
+				ev.preventDefault();
+				const name = nameInput.value.trim();
+				if (!name) return;
+				const kind = kindInput.value.trim() || "workspace.object";
+				const route = routeInput.value.trim() || "home";
+				const description = descInput.value.trim();
+				nameInput.value = "";
+				descInput.value = "";
+				createForm.style.display = "none";
+				void createThing({ name, kind, route, description, pinned: false });
+			};
+
+			searchInput.oninput = () => {
+				searchQuery = searchInput.value;
+				renderList();
+			};
+
+			renderKindFilters();
+			renderList();
+			void loadThings();
+
 			return () => {
+				disposed = true;
 				el.innerHTML = "";
 			};
 		},

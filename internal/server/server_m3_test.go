@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
@@ -549,5 +551,249 @@ func TestM3DurableConversationsCreateAppendAndFork(t *testing.T) {
 	}
 	if parentEntries.Count != 3 || parentEntries.Entries[2].Text != "Follow-up prompt" {
 		t.Fatalf("parent conversation entries corrupted after fork: %+v", parentEntries)
+	}
+}
+
+func TestM3DurableConversationRenameExportAndDelete(t *testing.T) {
+	ts, _, _ := startM3TestServer(t, "m3-durable-lifecycle", true)
+	client := ts.Client()
+
+	resp, raw := doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/durable/conversations", map[string]string{
+		"title": "Before Rename",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST conversation = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var created struct {
+		Conversation runtime.DurableConversationSummary `json:"conversation"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	convID := created.Conversation.ID
+
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/durable/conversations/"+convID+"/entries", map[string]string{
+		"role": "user",
+		"text": "Export this message",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("append entry = %d, body=%s", resp.StatusCode, string(raw))
+	}
+
+	// PATCH rename
+	resp, raw = doJSONRequest(t, client, http.MethodPatch, ts.URL+"/api/durable/conversations/"+convID, map[string]string{
+		"title": "After Rename",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH conversation = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var renamed struct {
+		Conversation runtime.DurableConversationSummary `json:"conversation"`
+	}
+	if err := json.Unmarshal(raw, &renamed); err != nil {
+		t.Fatalf("decode rename: %v", err)
+	}
+	if renamed.Conversation.Title != "After Rename" {
+		t.Fatalf("expected title After Rename, got %q", renamed.Conversation.Title)
+	}
+
+	// GET export markdown
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/durable/conversations/"+convID+"/export?format=md", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET export md = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/markdown") {
+		t.Fatalf("expected text/markdown Content-Type, got %q", resp.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(string(raw), "# After Rename") || !strings.Contains(string(raw), "Export this message") {
+		t.Fatalf("unexpected md export body: %s", string(raw))
+	}
+
+	// GET export json
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/durable/conversations/"+convID+"/export?format=json", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET export json = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("expected application/json Content-Type, got %q", resp.Header.Get("Content-Type"))
+	}
+
+	// DELETE conversation
+	resp, raw = doJSONRequest(t, client, http.MethodDelete, ts.URL+"/api/durable/conversations/"+convID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE conversation = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var delResp struct {
+		OK bool   `json:"ok"`
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &delResp); err != nil {
+		t.Fatalf("decode delete: %v", err)
+	}
+	if !delResp.OK || delResp.ID != convID {
+		t.Fatalf("unexpected delete response: %+v", delResp)
+	}
+
+	// Verify deleted conversation is omitted from GET list
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/durable/conversations", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET conversations = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var listResp struct {
+		Conversations []runtime.DurableConversationSummary `json:"conversations"`
+	}
+	if err := json.Unmarshal(raw, &listResp); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	for _, c := range listResp.Conversations {
+		if c.ID == convID {
+			t.Fatalf("deleted conversation %s still returned in list", convID)
+		}
+	}
+}
+
+func TestM3WorkspaceSearchStatusAndFileDiff(t *testing.T) {
+	ts, _, workDir := startM3TestServer(t, "m3-workspace-ops", true)
+	client := ts.Client()
+
+	if err := os.WriteFile(filepath.Join(workDir, "notes.txt"), []byte("piggy parity search target\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Search endpoint
+	searchURL := ts.URL + "/api/workspace/search?q=parity&cwd=" + url.QueryEscape(workDir)
+	resp, raw := doJSONRequest(t, client, http.MethodGet, searchURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/search = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var searchResp struct {
+		CWD     string              `json:"cwd"`
+		Query   string              `json:"query"`
+		Matches []fleet.SearchMatch `json:"matches"`
+	}
+	if err := json.Unmarshal(raw, &searchResp); err != nil {
+		t.Fatalf("decode search: %v", err)
+	}
+	if searchResp.Query != "parity" || len(searchResp.Matches) == 0 {
+		t.Fatalf("unexpected search response: %+v", searchResp)
+	}
+
+	// Status endpoint (returns valid JSON even for non-git dir)
+	statusURL := ts.URL + "/api/workspace/status?cwd=" + url.QueryEscape(workDir)
+	resp, raw = doJSONRequest(t, client, http.MethodGet, statusURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/status = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var statusResp fleet.GitStatusResult
+	if err := json.Unmarshal(raw, &statusResp); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if statusResp.Files == nil {
+		t.Fatalf("expected non-nil files slice in status response")
+	}
+
+	// Diff endpoint with file filter
+	diffURL := ts.URL + "/api/workspace/diff?cwd=" + url.QueryEscape(workDir) + "&file=notes.txt"
+	resp, raw = doJSONRequest(t, client, http.MethodGet, diffURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/diff = %d, body=%s", resp.StatusCode, string(raw))
+	}
+}
+
+func TestM3ThingsAndToolsPolicyAPI(t *testing.T) {
+	ts, _, _ := startM3TestServer(t, "m3-things-tools", true)
+	client := ts.Client()
+
+	// GET /api/things seeds 5 defaults
+	resp, raw := doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/things", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/things = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var listResp struct {
+		Things []runtime.WorkspaceThing `json:"things"`
+	}
+	if err := json.Unmarshal(raw, &listResp); err != nil {
+		t.Fatalf("decode things: %v", err)
+	}
+	if len(listResp.Things) != 5 {
+		t.Fatalf("expected 5 default things, got %d", len(listResp.Things))
+	}
+
+	// POST /api/things
+	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/things", map[string]any{
+		"name":        "Roadmap",
+		"kind":        "docs.roadmap",
+		"route":       "notes",
+		"description": "Release milestones",
+		"pinned":      true,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/things = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var createResp struct {
+		Thing  runtime.WorkspaceThing   `json:"thing"`
+		Things []runtime.WorkspaceThing `json:"things"`
+	}
+	if err := json.Unmarshal(raw, &createResp); err != nil {
+		t.Fatalf("decode create thing: %v", err)
+	}
+	if createResp.Thing.ID == "" || len(createResp.Things) != 6 {
+		t.Fatalf("unexpected create thing response: %+v", createResp)
+	}
+
+	// PATCH /api/things/{id}
+	resp, raw = doJSONRequest(t, client, http.MethodPatch, ts.URL+"/api/things/"+createResp.Thing.ID, map[string]any{
+		"name":   "Q4 Roadmap",
+		"pinned": false,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH /api/things = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var patchResp struct {
+		Thing runtime.WorkspaceThing `json:"thing"`
+	}
+	if err := json.Unmarshal(raw, &patchResp); err != nil {
+		t.Fatalf("decode patch thing: %v", err)
+	}
+	if patchResp.Thing.Name != "Q4 Roadmap" || patchResp.Thing.Pinned {
+		t.Fatalf("unexpected patched thing: %+v", patchResp.Thing)
+	}
+
+	// DELETE /api/things/{id}
+	resp, raw = doJSONRequest(t, client, http.MethodDelete, ts.URL+"/api/things/"+createResp.Thing.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE /api/things = %d, body=%s", resp.StatusCode, string(raw))
+	}
+
+	// GET /api/tools defaults to all true
+	resp, raw = doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/tools", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/tools = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	var toolsResp struct {
+		Ticks runtime.ToolsPolicy `json:"ticks"`
+	}
+	if err := json.Unmarshal(raw, &toolsResp); err != nil {
+		t.Fatalf("decode tools: %v", err)
+	}
+	if !toolsResp.Ticks.Read || !toolsResp.Ticks.Write || !toolsResp.Ticks.Edit || !toolsResp.Ticks.Bash || !toolsResp.Ticks.MCP {
+		t.Fatalf("expected all tools enabled by default, got %+v", toolsResp.Ticks)
+	}
+
+	// PUT /api/tools
+	resp, raw = doJSONRequest(t, client, http.MethodPut, ts.URL+"/api/tools", map[string]any{
+		"ticks": map[string]bool{
+			"bash": false,
+			"mcp":  false,
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/tools = %d, body=%s", resp.StatusCode, string(raw))
+	}
+	if err := json.Unmarshal(raw, &toolsResp); err != nil {
+		t.Fatalf("decode updated tools: %v", err)
+	}
+	if toolsResp.Ticks.Bash || toolsResp.Ticks.MCP || !toolsResp.Ticks.Read || !toolsResp.Ticks.Write || !toolsResp.Ticks.Edit {
+		t.Fatalf("unexpected updated tools policy: %+v", toolsResp.Ticks)
 	}
 }

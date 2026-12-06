@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -43,6 +44,35 @@ type DiffResult struct {
 	HasChanges bool   `json:"hasChanges"`
 	Error      string `json:"error,omitempty"`
 }
+
+// SearchMatch represents a single filename or content match from SearchFiles.
+type SearchMatch struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// GitStatusFile describes one modified or untracked file from git status.
+type GitStatusFile struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Staged bool   `json:"staged"`
+}
+
+// GitStatusResult holds the workspace git branch, dirty flag, and changed files.
+type GitStatusResult struct {
+	CWD    string          `json:"cwd"`
+	Branch string          `json:"branch"`
+	Dirty  bool            `json:"dirty"`
+	Files  []GitStatusFile `json:"files"`
+	Error  string          `json:"error,omitempty"`
+}
+
+// DefaultMaxSearchMatches caps SearchFiles results at 100 matches.
+const DefaultMaxSearchMatches = 100
+
+// maxSearchFileBytes caps individual files scanned by SearchFiles (512 KiB).
+const maxSearchFileBytes = 512 * 1024
 
 var skippedDirs = map[string]bool{
 	".git":         true,
@@ -210,17 +240,200 @@ func SafeContainPath(root, relPath string) (string, string, error) {
 	return resolved, filepath.ToSlash(relResolved), nil
 }
 
+// SearchFiles performs a bounded case-insensitive filename and text search under root,
+// skipping ignored directories and binary/oversized files.
+func SearchFiles(root, query string, limit int) ([]SearchMatch, error) {
+	if limit <= 0 || limit > DefaultMaxSearchMatches {
+		limit = DefaultMaxSearchMatches
+	}
+	absRoot, err := resolveRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if needle == "" {
+		return []SearchMatch{}, nil
+	}
+
+	matches := make([]SearchMatch, 0, min(limit, 32))
+	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if path == absRoot {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if skippedDirs[name] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		// Skip symlinks to avoid escaping workspace root.
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		rel, rerr := filepath.Rel(absRoot, path)
+		if rerr != nil {
+			return nil
+		}
+		slashRel := filepath.ToSlash(rel)
+
+		if strings.Contains(strings.ToLower(slashRel), needle) {
+			matches = append(matches, SearchMatch{
+				Path: slashRel,
+				Line: 0,
+				Text: slashRel,
+			})
+			if len(matches) >= limit {
+				return fs.SkipAll
+			}
+		}
+
+		info, ierr := d.Info()
+		if ierr != nil || info.Size() == 0 || info.Size() > maxSearchFileBytes {
+			return nil
+		}
+		f, ferr := os.Open(path)
+		if ferr != nil {
+			return nil
+		}
+		defer f.Close()
+
+		// Peek first 512 bytes to skip binary files.
+		var sniff [512]byte
+		n, rerr := f.Read(sniff[:])
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			return nil
+		}
+		if bytes.IndexByte(sniff[:n], 0) >= 0 {
+			return nil
+		}
+
+		reader := io.MultiReader(bytes.NewReader(sniff[:n]), f)
+		scanner := bufio.NewScanner(reader)
+		scanner.Buffer(make([]byte, 0, 64*1024), maxSearchFileBytes)
+		lineNo := 0
+		for scanner.Scan() {
+			lineNo++
+			line := scanner.Text()
+			if strings.Contains(strings.ToLower(line), needle) {
+				text := strings.TrimSpace(line)
+				if len(text) > 240 {
+					text = text[:240] + "…"
+				}
+				matches = append(matches, SearchMatch{
+					Path: slashRel,
+					Line: lineNo,
+					Text: text,
+				})
+				if len(matches) >= limit {
+					return fs.SkipAll
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.SkipAll) {
+		return nil, err
+	}
+	return matches, nil
+}
+
+// GitStatus runs read-only git status using --no-optional-locks in root.
+func GitStatus(ctx context.Context, root string) GitStatusResult {
+	absRoot, err := resolveRoot(root)
+	if err != nil {
+		return GitStatusResult{CWD: root, Files: []GitStatusFile{}, Error: err.Error()}
+	}
+
+	out, err := runGitDiffCmd(ctx, absRoot, "--no-optional-locks", "status", "--porcelain=v1", "-b")
+	if err != nil {
+		return GitStatusResult{CWD: absRoot, Files: []GitStatusFile{}, Error: strings.TrimSpace(err.Error())}
+	}
+
+	branch := ""
+	files := make([]GitStatusFile, 0)
+	lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "## ") {
+			b := strings.TrimSpace(strings.TrimPrefix(line, "## "))
+			if idx := strings.Index(b, "..."); idx >= 0 {
+				b = b[:idx]
+			}
+			b = strings.TrimPrefix(b, "No commits yet on ")
+			b = strings.TrimPrefix(b, "Initial commit on ")
+			if idx := strings.Index(b, " "); idx >= 0 {
+				b = b[:idx]
+			}
+			branch = strings.TrimSpace(b)
+			continue
+		}
+		if len(line) < 4 {
+			continue
+		}
+		x := line[0]
+		y := line[1]
+		rawPath := strings.TrimSpace(line[3:])
+		if idx := strings.Index(rawPath, " -> "); idx >= 0 {
+			rawPath = strings.TrimSpace(rawPath[idx+4:])
+		}
+		rawPath = strings.Trim(rawPath, "\"")
+		status := strings.TrimSpace(string([]byte{x, y}))
+		if x == '?' && y == '?' {
+			status = "??"
+		}
+		staged := x != ' ' && x != '?'
+		files = append(files, GitStatusFile{
+			Path:   filepath.ToSlash(rawPath),
+			Status: status,
+			Staged: staged,
+		})
+	}
+
+	return GitStatusResult{
+		CWD:    absRoot,
+		Branch: branch,
+		Dirty:  len(files) > 0,
+		Files:  files,
+	}
+}
+
 // GitDiff runs read-only git diff using --no-optional-locks in root.
 func GitDiff(ctx context.Context, root string) DiffResult {
+	return GitDiffFile(ctx, root, "")
+}
+
+// GitDiffFile runs read-only git diff using --no-optional-locks in root,
+// optionally filtered to a single workspace-relative file path.
+func GitDiffFile(ctx context.Context, root, file string) DiffResult {
 	absRoot, err := resolveRoot(root)
 	if err != nil {
 		return DiffResult{CWD: root, Error: err.Error()}
 	}
 
-	out, err := runGitDiffCmd(ctx, absRoot, "--no-optional-locks", "diff", "HEAD")
+	headArgs := []string{"--no-optional-locks", "diff", "HEAD"}
+	fallbackArgs := []string{"--no-optional-locks", "diff"}
+
+	file = strings.TrimSpace(file)
+	if file != "" {
+		cleaned := filepath.Clean(file)
+		if filepath.IsAbs(file) || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+			return DiffResult{CWD: absRoot, Error: ErrPathOutsideWorkspace.Error()}
+		}
+		slashFile := filepath.ToSlash(cleaned)
+		headArgs = append(headArgs, "--", slashFile)
+		fallbackArgs = append(fallbackArgs, "--", slashFile)
+	}
+
+	out, err := runGitDiffCmd(ctx, absRoot, headArgs...)
 	if err != nil {
 		// Fallback for repos without an initial commit.
-		fallback, ferr := runGitDiffCmd(ctx, absRoot, "--no-optional-locks", "diff")
+		fallback, ferr := runGitDiffCmd(ctx, absRoot, fallbackArgs...)
 		if ferr != nil {
 			return DiffResult{CWD: absRoot, Error: strings.TrimSpace(err.Error())}
 		}

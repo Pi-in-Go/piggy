@@ -2,13 +2,16 @@ package runtime
 
 import (
 	"context"
-	"path/filepath"
-	"testing"
-	"time"
-
+	"encoding/json"
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	dh "github.com/MichaelKinsy/PiG/durable/harness"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+	"testing"
+	"time"
 )
 
 func TestRuntimeDurableHistoryForkAndRecovery(t *testing.T) {
@@ -213,5 +216,202 @@ func TestRuntimeDurableOpsAndRestartPersistence(t *testing.T) {
 	}
 	if len(forkEntries) != 2 || forkEntries[0].ID != u1.ID || forkEntries[1].Text != "Alternative fork reply" {
 		t.Fatalf("unexpected fork entries after restart: %+v", forkEntries)
+	}
+}
+
+func TestDurableConversationRenameDeleteAndExport(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	opts := Options{
+		DataDir:      filepath.Join(t.TempDir(), "instance"),
+		DisableChord: true,
+	}
+	rt, err := Start(ctx, opts)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt.Close(context.Background())
+	})
+
+	conv, err := rt.CreateDurableConversation(ctx, "Initial Title", t.TempDir())
+	if err != nil {
+		t.Fatalf("CreateDurableConversation: %v", err)
+	}
+	if _, err := rt.AppendDurableMessage(ctx, conv.ID, "user", "Hello world"); err != nil {
+		t.Fatalf("AppendDurableMessage user: %v", err)
+	}
+	if _, err := rt.AppendDurableMessage(ctx, conv.ID, "assistant", "Hi there"); err != nil {
+		t.Fatalf("AppendDurableMessage assistant: %v", err)
+	}
+
+	renamed, err := rt.RenameDurableConversation(ctx, conv.ID, "Renamed Title")
+	if err != nil {
+		t.Fatalf("RenameDurableConversation: %v", err)
+	}
+	if renamed.Title != "Renamed Title" {
+		t.Fatalf("expected title Renamed Title, got %q", renamed.Title)
+	}
+
+	mdBytes, mdType, err := rt.ExportDurableConversation(ctx, conv.ID, "md")
+	if err != nil {
+		t.Fatalf("ExportDurableConversation md: %v", err)
+	}
+	if !strings.HasPrefix(mdType, "text/markdown") {
+		t.Fatalf("unexpected md content-type: %q", mdType)
+	}
+	mdText := string(mdBytes)
+	if !strings.Contains(mdText, "# Renamed Title") || !strings.Contains(mdText, "Hello world") || !strings.Contains(mdText, "Hi there") {
+		t.Fatalf("unexpected markdown export:\n%s", mdText)
+	}
+
+	jsonBytes, jsonType, err := rt.ExportDurableConversation(ctx, conv.ID, "json")
+	if err != nil {
+		t.Fatalf("ExportDurableConversation json: %v", err)
+	}
+	if !strings.HasPrefix(jsonType, "application/json") {
+		t.Fatalf("unexpected json content-type: %q", jsonType)
+	}
+	var exported struct {
+		Conversation DurableConversationSummary `json:"conversation"`
+		Entries      []DurableEntryView         `json:"entries"`
+	}
+	if err := json.Unmarshal(jsonBytes, &exported); err != nil {
+		t.Fatalf("decode json export: %v", err)
+	}
+	if exported.Conversation.Title != "Renamed Title" || len(exported.Entries) != 2 {
+		t.Fatalf("unexpected json export payload: %+v", exported)
+	}
+
+	if err := rt.DeleteDurableConversation(ctx, conv.ID); err != nil {
+		t.Fatalf("DeleteDurableConversation: %v", err)
+	}
+	convs, err := rt.ListDurableConversations(ctx)
+	if err != nil {
+		t.Fatalf("ListDurableConversations: %v", err)
+	}
+	for _, c := range convs {
+		if c.ID == conv.ID {
+			t.Fatalf("deleted conversation %s still present in list", conv.ID)
+		}
+	}
+	if _, _, err := rt.ExportDurableConversation(ctx, conv.ID, "md"); err == nil {
+		t.Fatalf("expected export of deleted conversation to fail")
+	}
+}
+
+func TestThingsCRUDAndPersistence(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	dataDir := filepath.Join(t.TempDir(), "instance")
+	rt, err := Start(ctx, Options{DataDir: dataDir, DisableChord: true})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt.Close(context.Background())
+	})
+
+	initial, err := rt.ListThings()
+	if err != nil {
+		t.Fatalf("ListThings: %v", err)
+	}
+	if len(initial) != 5 {
+		t.Fatalf("expected 5 default things, got %d", len(initial))
+	}
+	thingsPath := filepath.Join(dataDir, thingsFileName)
+	info, err := os.Stat(thingsPath)
+	if err != nil {
+		t.Fatalf("expected things.json to be seeded: %v", err)
+	}
+	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected things.json mode 0600, got %o", info.Mode().Perm())
+	}
+
+	created, err := rt.CreateThing(WorkspaceThing{
+		Name:        "Runbook",
+		Kind:        "docs.runbook",
+		Route:       "notes",
+		Description: "Incident response notes",
+		Pinned:      true,
+	})
+	if err != nil {
+		t.Fatalf("CreateThing: %v", err)
+	}
+	if created.ID == "" || created.Name != "Runbook" || !created.Pinned {
+		t.Fatalf("unexpected created thing: %+v", created)
+	}
+
+	newName := "Ops Runbook"
+	unpin := false
+	updated, err := rt.UpdateThing(created.ID, ThingPatch{
+		Name:   &newName,
+		Pinned: &unpin,
+	})
+	if err != nil {
+		t.Fatalf("UpdateThing: %v", err)
+	}
+	if updated.Name != "Ops Runbook" || updated.Pinned {
+		t.Fatalf("unexpected updated thing: %+v", updated)
+	}
+
+	if err := rt.DeleteThing(created.ID); err != nil {
+		t.Fatalf("DeleteThing: %v", err)
+	}
+	afterDelete, err := rt.ListThings()
+	if err != nil {
+		t.Fatalf("ListThings after delete: %v", err)
+	}
+	if len(afterDelete) != 5 {
+		t.Fatalf("expected 5 things after delete, got %d", len(afterDelete))
+	}
+}
+
+func TestToolsPolicyPersistence(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	dataDir := filepath.Join(t.TempDir(), "instance")
+	rt, err := Start(ctx, Options{DataDir: dataDir, DisableChord: true})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = rt.Close(context.Background())
+	})
+
+	def := rt.GetToolsPolicy()
+	if !def.Read || !def.Write || !def.Edit || !def.Bash || !def.MCP {
+		t.Fatalf("expected all tools enabled by default, got %+v", def)
+	}
+
+	updated, err := rt.UpdateToolsPolicy(ToolsPolicy{
+		Read:  true,
+		Write: true,
+		Edit:  true,
+		Bash:  false,
+		MCP:   false,
+	})
+	if err != nil {
+		t.Fatalf("UpdateToolsPolicy: %v", err)
+	}
+	if updated.Bash || updated.MCP || !updated.Read {
+		t.Fatalf("unexpected updated tools policy: %+v", updated)
+	}
+
+	policyPath := filepath.Join(dataDir, toolsPolicyFileName)
+	info, err := os.Stat(policyPath)
+	if err != nil {
+		t.Fatalf("expected tools_policy.json to exist: %v", err)
+	}
+	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected tools_policy.json mode 0600, got %o", info.Mode().Perm())
+	}
+
+	got := rt.GetToolsPolicy()
+	if got != updated {
+		t.Fatalf("GetToolsPolicy() = %+v, want %+v", got, updated)
 	}
 }

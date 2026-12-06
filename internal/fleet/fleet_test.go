@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -366,5 +367,136 @@ mainstai        claude-opus-4.8     264K     32.8K    no        no
 	}
 	if got := invocations.Load(); got != 1 {
 		t.Fatalf("expected pig --list-models to run once due to cache, ran %d times", got)
+	}
+}
+
+func TestSearchFilesSkipsIgnoredAndBinary(t *testing.T) {
+	root := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "node_modules", "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "src", "needle_file.go"), []byte("package src\n// find NEEDLE here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "node_modules", "pkg", "ignored.js"), []byte("needle should be skipped"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte("needle inside git"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "binary.bin"), []byte{'n', 'e', 'e', 'd', 'l', 'e', 0, 1, 2}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	matches, err := SearchFiles(root, "needle", 50)
+	if err != nil {
+		t.Fatalf("SearchFiles: %v", err)
+	}
+	if len(matches) != 2 {
+		t.Fatalf("expected 2 matches (filename + content line), got %d: %+v", len(matches), matches)
+	}
+	for _, m := range matches {
+		if strings.Contains(m.Path, "node_modules") || strings.Contains(m.Path, ".git") || strings.Contains(m.Path, "binary.bin") {
+			t.Fatalf("unexpected match from skipped/binary path: %+v", m)
+		}
+	}
+
+	// Verify limit cap works.
+	limited, err := SearchFiles(root, "needle", 1)
+	if err != nil {
+		t.Fatalf("SearchFiles limited: %v", err)
+	}
+	if len(limited) != 1 {
+		t.Fatalf("expected 1 match when limit=1, got %d", len(limited))
+	}
+}
+
+func TestGitStatusAndGitDiffFile(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found")
+	}
+	root := t.TempDir()
+
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Piggy Test",
+			"GIT_AUTHOR_EMAIL=test@piggy.local",
+			"GIT_COMMITTER_NAME=Piggy Test",
+			"GIT_COMMITTER_EMAIL=test@piggy.local",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt", "b.txt")
+	runGit("commit", "-m", "initial")
+
+	// Modify both tracked files and add an untracked file.
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha modified\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("beta modified\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt")
+	if err := os.WriteFile(filepath.Join(root, "untracked.txt"), []byte("new file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	st := GitStatus(ctx, root)
+	if st.Error != "" {
+		t.Fatalf("GitStatus error: %s", st.Error)
+	}
+	if !st.Dirty || st.Branch == "" || len(st.Files) != 3 {
+		t.Fatalf("unexpected GitStatus: %+v", st)
+	}
+	var sawStagedA, sawUnstagedB, sawUntracked bool
+	for _, f := range st.Files {
+		switch f.Path {
+		case "a.txt":
+			sawStagedA = f.Staged
+		case "b.txt":
+			sawUnstagedB = !f.Staged
+		case "untracked.txt":
+			sawUntracked = f.Status == "??" && !f.Staged
+		}
+	}
+	if !sawStagedA || !sawUnstagedB || !sawUntracked {
+		t.Fatalf("unexpected status files: %+v", st.Files)
+	}
+
+	diffA := GitDiffFile(ctx, root, "a.txt")
+	if diffA.Error != "" || !diffA.HasChanges {
+		t.Fatalf("unexpected GitDiffFile(a.txt): %+v", diffA)
+	}
+	if !strings.Contains(diffA.Diff, "alpha modified") || strings.Contains(diffA.Diff, "beta modified") {
+		t.Fatalf("expected single-file diff for a.txt only, got:\n%s", diffA.Diff)
+	}
+
+	escapeDiff := GitDiffFile(ctx, root, "../outside.txt")
+	if escapeDiff.Error == "" {
+		t.Fatalf("expected path containment error for ../outside.txt")
 	}
 }

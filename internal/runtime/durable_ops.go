@@ -88,9 +88,12 @@ func (r *Runtime) ListDurableConversations(ctx context.Context) ([]DurableConver
 
 	out := make([]DurableConversationSummary, 0, len(records))
 	for _, rec := range records {
-		summary, err := r.buildDurableConversationSummary(ctx, h, rec)
+		summary, deleted, err := r.buildDurableConversationSummary(ctx, h, rec)
 		if err != nil {
 			return nil, err
+		}
+		if deleted {
+			continue
 		}
 		out = append(out, summary)
 	}
@@ -151,7 +154,7 @@ func (r *Runtime) CreateDurableConversation(ctx context.Context, title, cwd stri
 	}
 
 	rec := durable.ConversationRecord{Id: conv.Id()}
-	summary, err := r.buildDurableConversationSummary(ctx, h, rec)
+	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
 	if err != nil {
 		return DurableConversationSummary{}, err
 	}
@@ -314,10 +317,211 @@ func (r *Runtime) ForkDurableConversation(ctx context.Context, convID, entryID s
 			At:             at,
 		},
 	}
-	return r.buildDurableConversationSummary(ctx, h, rec)
+	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
+	return summary, err
 }
 
-func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durableharness.Harness, rec durable.ConversationRecord) (DurableConversationSummary, error) {
+// RenameDurableConversation updates the title of an existing Durable conversation
+// by appending a durable metadata entry, and returns the updated summary.
+func (r *Runtime) RenameDurableConversation(ctx context.Context, convID, title string) (DurableConversationSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return DurableConversationSummary{}, errors.New("title is required")
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	if _, deleted, err := r.buildDurableConversationSummary(ctx, h, rec); err == nil && deleted {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	nowMs := time.Now().UnixMilli()
+	_, err = durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: durableMetaEntryKind,
+			Data: map[string]any{
+				"title":     title,
+				"updatedAt": nowMs,
+			},
+		})
+	})
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("rename durable conversation %d: %w", id, err)
+	}
+
+	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	return summary, nil
+}
+
+// DeleteDurableConversation marks a Durable conversation as deleted so it is excluded from active listings.
+func (r *Runtime) DeleteDurableConversation(ctx context.Context, convID string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	if _, deleted, err := r.buildDurableConversationSummary(ctx, h, rec); err == nil && deleted {
+		return fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	nowMs := time.Now().UnixMilli()
+	_, err = durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: durableMetaEntryKind,
+			Data: map[string]any{
+				"deleted":   true,
+				"deletedAt": nowMs,
+			},
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("delete durable conversation %d: %w", id, err)
+	}
+	return nil
+}
+
+// ExportDurableConversation exports a Durable conversation transcript as Markdown ("md") or JSON ("json").
+// It returns the formatted payload bytes and the corresponding HTTP Content-Type.
+func (r *Runtime) ExportDurableConversation(ctx context.Context, convID, format string) ([]byte, string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return nil, "", err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return nil, "", err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return nil, "", fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return nil, "", fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	summary, deleted, err := r.buildDurableConversationSummary(ctx, h, rec)
+	if err != nil {
+		return nil, "", err
+	}
+	if deleted {
+		return nil, "", fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	entries, err := r.DurableConversationEntries(ctx, convID, defaultDurableEntryLimit)
+	if err != nil {
+		return nil, "", err
+	}
+
+	fmtNorm := strings.ToLower(strings.TrimSpace(format))
+	if fmtNorm == "" {
+		fmtNorm = "md"
+	}
+	switch fmtNorm {
+	case "json":
+		payload := struct {
+			Conversation DurableConversationSummary `json:"conversation"`
+			Entries      []DurableEntryView         `json:"entries"`
+			ExportedAt   int64                      `json:"exportedAt"`
+		}{
+			Conversation: summary,
+			Entries:      entries,
+			ExportedAt:   time.Now().UnixMilli(),
+		}
+		raw, err := json.MarshalIndent(payload, "", "  ")
+		if err != nil {
+			return nil, "", fmt.Errorf("encode durable export json: %w", err)
+		}
+		return append(raw, '\n'), "application/json; charset=utf-8", nil
+	case "md", "markdown":
+		var b strings.Builder
+		fmt.Fprintf(&b, "# %s\n\n", summary.Title)
+		fmt.Fprintf(&b, "- Conversation ID: `%s`\n", summary.ID)
+		if summary.ParentID != "" {
+			fmt.Fprintf(&b, "- Forked from: `%s` (entry `%s`)\n", summary.ParentID, summary.ForkEntryID)
+		}
+		fmt.Fprintf(&b, "- Entries: %d\n\n", len(entries))
+		for _, e := range entries {
+			role := strings.TrimSpace(e.Role)
+			if role == "" {
+				role = e.Kind
+			}
+			if role == "" {
+				role = "entry"
+			}
+			header := strings.ToUpper(role[:1]) + role[1:]
+			if e.Timestamp > 0 {
+				ts := time.UnixMilli(e.Timestamp).UTC().Format(time.RFC3339)
+				fmt.Fprintf(&b, "## %s (%s)\n\n%s\n\n", header, ts, e.Text)
+			} else {
+				fmt.Fprintf(&b, "## %s\n\n%s\n\n", header, e.Text)
+			}
+		}
+		return []byte(b.String()), "text/markdown; charset=utf-8", nil
+	default:
+		return nil, "", fmt.Errorf("invalid export format %q: must be md or json", format)
+	}
+}
+
+func (r *Runtime) findDurableConversationRecord(ctx context.Context, storage *durablesqlite.SqliteStorage, id durable.ConversationId) durable.ConversationRecord {
+	var cursor durable.Cursor
+	for {
+		page, err := storage.ScanConversations(ctx, durable.ConversationQuery{}, 200, cursor)
+		if err != nil {
+			break
+		}
+		for _, rec := range page.Items {
+			if rec.Id == id {
+				return rec
+			}
+		}
+		if page.Next == nil || len(page.Items) == 0 {
+			break
+		}
+		cursor = *page.Next
+	}
+	return durable.ConversationRecord{Id: id}
+}
+
+func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durableharness.Harness, rec durable.ConversationRecord) (DurableConversationSummary, bool, error) {
 	summary := DurableConversationSummary{
 		ID:     strconv.FormatInt(int64(rec.Id), 10),
 		Title:  defaultDurableTitle,
@@ -330,36 +534,42 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 
 	conv, err := h.Conversation(ctx, rec.Id)
 	if err != nil || conv == nil {
-		return summary, nil
+		return summary, false, nil
 	}
 
 	page, err := conv.Entries(ctx, durable.EntryQuery{}, defaultDurableEntryLimit, nil)
 	if err != nil {
-		return summary, nil
+		return summary, false, nil
 	}
 
-	// Walk chronologically (oldest -> newest) so explicit title or first user prompt wins.
+	// Walk chronologically (oldest -> newest) so the latest explicit title or deletion wins.
 	var metaTitle string
 	var firstUserText string
 	var createdAt int64
 	var updatedAt int64
+	var deleted bool
 	count := 0
 
 	for i := len(page.Items) - 1; i >= 0; i-- {
 		entry := page.Items[i]
 		if entry.Kind == durableMetaEntryKind {
-			if t, ts := extractDurableMeta(entry.Data); t != "" || ts > 0 {
-				if t != "" && metaTitle == "" {
-					metaTitle = t
+			meta := extractDurableMeta(entry.Data)
+			if meta.Title != "" {
+				metaTitle = meta.Title
+			}
+			if meta.Deleted != nil {
+				deleted = *meta.Deleted
+			}
+			if meta.CreatedAt > 0 {
+				if createdAt == 0 || meta.CreatedAt < createdAt {
+					createdAt = meta.CreatedAt
 				}
-				if ts > 0 {
-					if createdAt == 0 || ts < createdAt {
-						createdAt = ts
-					}
-					if ts > updatedAt {
-						updatedAt = ts
-					}
+				if meta.CreatedAt > updatedAt {
+					updatedAt = meta.CreatedAt
 				}
+			}
+			if meta.UpdatedAt > 0 && meta.UpdatedAt > updatedAt {
+				updatedAt = meta.UpdatedAt
 			}
 			continue
 		}
@@ -389,7 +599,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	case rec.Parent != nil:
 		summary.Title = fmt.Sprintf("Fork of #%d", rec.Parent.ConversationId)
 	}
-	return summary, nil
+	return summary, deleted, nil
 }
 
 func entryRecordToView(rec durable.EntryRecord, parentID string) DurableEntryView {
@@ -511,22 +721,27 @@ func extractSystemContentText(content ai.SystemContent) string {
 	}
 }
 
-func extractDurableMeta(data durable.JsonValue) (title string, createdAt int64) {
+type durableMetaPayload struct {
+	Title     string `json:"title"`
+	CreatedAt int64  `json:"createdAt"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Deleted   *bool  `json:"deleted"`
+}
+
+func extractDurableMeta(data durable.JsonValue) durableMetaPayload {
 	if data == nil {
-		return "", 0
+		return durableMetaPayload{}
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return "", 0
+		return durableMetaPayload{}
 	}
-	var m struct {
-		Title     string `json:"title"`
-		CreatedAt int64  `json:"createdAt"`
-	}
+	var m durableMetaPayload
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return "", 0
+		return durableMetaPayload{}
 	}
-	return strings.TrimSpace(m.Title), m.CreatedAt
+	m.Title = strings.TrimSpace(m.Title)
+	return m
 }
 
 func parseDurableConversationID(raw string) (durable.ConversationId, error) {

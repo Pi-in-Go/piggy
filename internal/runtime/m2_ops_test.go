@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,16 +57,20 @@ func TestSecretsVaultRoundTripAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat vault.key: %v", err)
 	}
-	if mode := keyInfo.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("expected vault.key mode 0600, got %o", mode)
+	if runtime.GOOS != "windows" {
+		if mode := keyInfo.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("expected vault.key mode 0600, got %o", mode)
+		}
 	}
 
 	vaultInfo, err := os.Stat(vaultPath)
 	if err != nil {
 		t.Fatalf("stat secrets.vault: %v", err)
 	}
-	if mode := vaultInfo.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("expected secrets.vault mode 0600, got %o", mode)
+	if runtime.GOOS != "windows" {
+		if mode := vaultInfo.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("expected secrets.vault mode 0600, got %o", mode)
+		}
 	}
 
 	vaultBytes, err := os.ReadFile(vaultPath)
@@ -135,6 +140,9 @@ func TestProvidersConfigPersistenceAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runtime.Start (1): %v", err)
 	}
+	t.Cleanup(func() {
+		_ = rt1.Close(context.Background())
+	})
 
 	want := ProvidersConfig{
 		DefaultModel:    "claude-sonnet-4-5",
@@ -161,8 +169,10 @@ func TestProvidersConfigPersistenceAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat providers.json: %v", err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("expected providers.json mode 0600, got %o", mode)
+	if runtime.GOOS != "windows" {
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("expected providers.json mode 0600, got %o", mode)
+		}
 	}
 
 	if err := rt1.Close(ctx); err != nil {

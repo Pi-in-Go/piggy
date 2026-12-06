@@ -27,7 +27,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -961,19 +960,6 @@ func ListInstances(homeOverride string) ([]InstanceSummary, error) {
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
-}
-
-// IsProcessAlive checks whether pid currently exists on this machine.
-func IsProcessAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 func discoverPluginsOnDisk(builtinDir, userDir string, dirtySet map[string]bool, failed map[string]string) []PluginInfo {

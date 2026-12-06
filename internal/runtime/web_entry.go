@@ -1824,6 +1824,15 @@ function createPiggyShell(): PiggyShell & {
         run: () => { void openSwitchWorkspacePrompt(); },
       },
       {
+        id: "open-git-diff",
+        label: "Open Git Diff & Commit",
+        category: "Workspace",
+        keywords: "git commit stage diff status",
+        run: () => {
+          applyNavigationTarget({ route: "coding", tab: "diff" });
+        },
+      },
+      {
         id: "export-durable-md",
         label: "Export Current Durable (.md)",
         category: "Session",
@@ -1850,6 +1859,14 @@ function createPiggyShell(): PiggyShell & {
         category: "Runtime",
         keywords: "reload rebuild hot-reload",
         run: () => { void applyPlugins(); },
+      },
+      {
+        id: "keyboard-shortcuts",
+        label: "Keyboard Shortcuts",
+        category: "Help",
+        shortcut: "Cmd+/",
+        keywords: "hotkeys keybindings help cheat sheet",
+        run: () => { openShortcutsModal(); },
       },
     ];
   }
@@ -2022,17 +2039,192 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
+  let shortcutsEscCleanup: (() => void) | null = null;
+
+  function closeShortcutsModal() {
+    if (shortcutsEscCleanup) {
+      const fn = shortcutsEscCleanup;
+      shortcutsEscCleanup = null;
+      fn();
+    }
+    const existing = document.getElementById("piggy-shortcuts-overlay");
+    if (existing) existing.remove();
+  }
+
+  function openShortcutsModal() {
+    closeCmdKOverlay();
+    closeShortcutsModal();
+    const overlay = document.createElement("div");
+    overlay.id = "piggy-shortcuts-overlay";
+    overlay.className = "piggy-shortcuts-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Keyboard Shortcuts");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;" +
+      "padding:min(12vh, 96px) 16px 24px;background:rgba(0,0,0,0.52);backdrop-filter:blur(4px);";
+
+    const modal = document.createElement("div");
+    modal.style.cssText =
+      "width:min(540px, 100%);max-height:min(76vh, 580px);display:flex;flex-direction:column;" +
+      "background:var(--bg-elev);color:var(--text);border:1px solid var(--border);border-radius:14px;" +
+      "box-shadow:0 24px 64px rgba(0,0,0,0.45);overflow:hidden;";
+
+    const header = document.createElement("div");
+    header.style.cssText =
+      "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;" +
+      "border-bottom:1px solid var(--border);background:var(--bg);";
+    const title = document.createElement("div");
+    title.textContent = "Keyboard Shortcuts";
+    title.style.cssText = "font-size:14px;font-weight:700;color:var(--text);";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Close keyboard shortcuts");
+    closeBtn.textContent = "×";
+    closeBtn.style.cssText =
+      "width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;" +
+      "border:1px solid var(--border);background:var(--bg-elev);color:var(--text-muted);font-size:16px;line-height:1;cursor:pointer;";
+    header.append(title, closeBtn);
+
+    const body = document.createElement("div");
+    body.style.cssText =
+      "flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:16px;";
+
+    const groups: Array<{ title: string; items: Array<{ keys: string[]; label: string; sep?: string }> }> = [
+      {
+        title: "Navigation",
+        items: [
+          { keys: ["Cmd+1"], label: "Home" },
+          { keys: ["Cmd+2"], label: "Coding" },
+          { keys: ["Cmd+3"], label: "Admin" },
+          { keys: ["Cmd+K"], label: "Command Palette" },
+          { keys: ["Cmd+/"], label: "Keyboard Shortcuts" },
+        ],
+      },
+      {
+        title: "Workspace",
+        items: [
+          { keys: ["Cmd+O"], label: "Open Workspace (Desktop)" },
+          { keys: ["/"], label: "Slash Commands in Composer" },
+          { keys: ["@"], label: "Mention Workspace File" },
+        ],
+      },
+      {
+        title: "Composer",
+        items: [
+          { keys: ["Enter", "Shift+Enter"], sep: " / ", label: "Send / Newline" },
+          { keys: ["↑", "↓"], sep: " / ", label: "Prompt History Recall" },
+          { keys: ["Esc"], label: "Dismiss Autocomplete / Modal" },
+        ],
+      },
+    ];
+
+    groups.forEach((group) => {
+      const section = document.createElement("div");
+      section.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+
+      const heading = document.createElement("div");
+      heading.textContent = group.title;
+      heading.style.cssText =
+        "font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);padding-bottom:2px;";
+      section.appendChild(heading);
+
+      group.items.forEach((item) => {
+        const row = document.createElement("div");
+        row.style.cssText =
+          "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px;" +
+          "border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:12.5px;";
+        const labelEl = document.createElement("span");
+        labelEl.textContent = item.label;
+        labelEl.style.cssText = "color:var(--text);font-weight:500;";
+
+        const keysWrap = document.createElement("span");
+        keysWrap.style.cssText = "display:inline-flex;align-items:center;gap:4px;flex-shrink:0;";
+        item.keys.forEach((k, idx) => {
+          if (idx > 0 && item.sep) {
+            const sep = document.createElement("span");
+            sep.textContent = item.sep.trim();
+            sep.style.cssText = "font-size:11px;color:var(--text-muted);";
+            keysWrap.appendChild(sep);
+          }
+          const kbd = document.createElement("kbd");
+          kbd.textContent = k;
+          kbd.style.cssText =
+            "font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:5px;" +
+            "border:1px solid var(--border);color:var(--text-muted);background:var(--bg-elev);font-family:var(--font-mono, monospace);";
+          keysWrap.appendChild(kbd);
+        });
+        row.append(labelEl, keysWrap);
+        section.appendChild(row);
+      });
+
+      body.appendChild(section);
+    });
+
+    const footer = document.createElement("div");
+    footer.style.cssText =
+      "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 16px;" +
+      "border-top:1px solid var(--border);background:var(--bg);font-size:11px;color:var(--text-muted);";
+    footer.textContent = "Cmd+/ Toggle · Esc Close";
+
+    modal.append(header, body, footer);
+    overlay.appendChild(modal);
+
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeShortcutsModal();
+      }
+    };
+    shortcutsEscCleanup = () => {
+      window.removeEventListener("keydown", onEsc, true);
+    };
+    closeBtn.onclick = () => closeShortcutsModal();
+    overlay.onclick = (ev: MouseEvent) => {
+      if (ev.target === overlay) closeShortcutsModal();
+    };
+    window.addEventListener("keydown", onEsc, true);
+
+    document.body.appendChild(overlay);
+    closeBtn.focus();
+  }
+
+  function toggleShortcutsModal() {
+    if (document.getElementById("piggy-shortcuts-overlay")) {
+      closeShortcutsModal();
+    } else {
+      openShortcutsModal();
+    }
+  }
+
+  window.addEventListener("piggy:open-shortcuts", () => {
+    openShortcutsModal();
+  });
+
   window.addEventListener("keydown", (ev: KeyboardEvent) => {
     const mod = ev.metaKey || ev.ctrlKey;
     const key = ev.key.toLowerCase();
     if (mod && key === "k") {
       ev.preventDefault();
+      closeShortcutsModal();
       toggleCmdKOverlay();
       return;
+    }
+    if (mod && !ev.altKey && (ev.key === "/" || ev.code === "Slash")) {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName?.toUpperCase() || "";
+      const isEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!activeEl?.isContentEditable;
+      if (ev.metaKey || !isEditable) {
+        ev.preventDefault();
+        toggleShortcutsModal();
+        return;
+      }
     }
     if (mod && !ev.shiftKey && !ev.altKey && (ev.key === "1" || ev.key === "2" || ev.key === "3")) {
       ev.preventDefault();
       closeCmdKOverlay();
+      closeShortcutsModal();
       setRoute(ev.key === "1" ? "home" : ev.key === "2" ? "coding" : "admin");
       return;
     }

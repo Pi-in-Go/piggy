@@ -1458,15 +1458,23 @@ export default defineFacet(() => {
 			header.append(heading, newBtn);
 
 			const searchWrap = document.createElement("div");
-			searchWrap.style.cssText = "padding:8px 10px;border-bottom:1px solid var(--border);";
+			searchWrap.style.cssText =
+				"display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);";
 			const search = document.createElement("input");
 			search.type = "search";
 			search.placeholder = "Filter sessions...";
 			search.value = persistedSessionFilter;
+			search.setAttribute("aria-label", "Filter sessions");
 			search.style.cssText =
-				"width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+				"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
 				"border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;";
-			searchWrap.append(search);
+			const countBadge = document.createElement("span");
+			countBadge.textContent = "0";
+			countBadge.title = "Matching sessions";
+			countBadge.style.cssText =
+				"font-family:var(--mono);font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:999px;" +
+				"background:var(--bg);color:var(--text-dim);border:1px solid var(--border);flex-shrink:0;";
+			searchWrap.append(search, countBadge);
 			const list = document.createElement("div");
 			list.style.cssText = "flex:1;overflow-y:auto;padding:8px;";
 
@@ -1572,7 +1580,10 @@ export default defineFacet(() => {
 				const q = search.value.trim().toLowerCase();
 				list.innerHTML = "";
 				let shown = 0;
-
+				let totalSessions = durableConvs.length;
+				for (const g of groups) {
+					totalSessions += Array.isArray(g.sessions) ? g.sessions.length : 0;
+				}
 				// Durable Conversations section at top of sidebar
 				const durSection = document.createElement("div");
 				durSection.style.cssText =
@@ -1793,6 +1804,7 @@ export default defineFacet(() => {
 					if (!q) return true;
 					return (
 						(s.title || "").toLowerCase().includes(q) ||
+						(s.id || "").toLowerCase().includes(q) ||
 						(s.project || "").toLowerCase().includes(q) ||
 						(s.harness || "").toLowerCase().includes(q) ||
 						(s.cwd || "").toLowerCase().includes(q)
@@ -1844,6 +1856,9 @@ export default defineFacet(() => {
 					list.append(groupEl);
 				}
 
+				countBadge.textContent = q ? (shown + "/" + totalSessions) : String(totalSessions);
+				countBadge.style.color = q ? "var(--accent)" : "var(--text-dim)";
+				countBadge.style.borderColor = q ? "var(--accent)" : "var(--border)";
 				if (shown === 0) {
 					const empty = document.createElement("div");
 					empty.textContent = q ? "No matching sessions." : "No sessions discovered yet.";
@@ -1856,6 +1871,26 @@ export default defineFacet(() => {
 				persistedSessionFilter = search.value;
 				renderList();
 			};
+			const onSidebarKeydown = (ev: KeyboardEvent) => {
+				if (ev.key === "Escape" && search.value) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					search.value = "";
+					persistedSessionFilter = "";
+					renderList();
+					return;
+				}
+				if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+					const target = ev.target as HTMLElement | null;
+					const tag = target ? target.tagName : "";
+					if (tag !== "INPUT" && tag !== "TEXTAREA" && !(target && target.isContentEditable)) {
+						ev.preventDefault();
+						search.focus();
+						search.select();
+					}
+				}
+			};
+			el.addEventListener("keydown", onSidebarKeydown);
 
 			const loadDurable = async () => {
 				try {
@@ -1933,6 +1968,7 @@ export default defineFacet(() => {
 				if (typeof unsub === "function") unsub();
 				window.removeEventListener("piggy:durable-updated", onDurableUpdated);
 				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
+				el.removeEventListener("keydown", onSidebarKeydown);
 				el.innerHTML = "";
 			};
 		},
@@ -2026,10 +2062,22 @@ export default defineFacet(() => {
 				}
 			};
 
-			const fetchJSON = async (path: string) => {
-				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
-				const res = await fetch(path);
-				return res.json();
+			const fetchJSON = async (path: string, opts?: RequestInit) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, opts);
+				const res = await fetch(path, opts);
+				const data = await res.json().catch(() => null);
+				if (!res.ok) {
+					throw new Error((data && data.error) ? String(data.error) : ("HTTP " + res.status));
+				}
+				return data;
+			};
+
+			const postJSON = async (path: string, payload: Record<string, any>) => {
+				return fetchJSON(path, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+				});
 			};
 
 			const currentCWD = (): string => {
@@ -2190,14 +2238,42 @@ export default defineFacet(() => {
 			const renderDiff = async () => {
 				const cwd = currentCWD();
 				const baseQ = cwd ? "?cwd=" + encodeURIComponent(cwd) : "";
-				const [statusData, initialDiff] = await Promise.all([
+				const [statusInit, initialDiff] = await Promise.all([
 					fetchJSON("/api/workspace/status" + baseQ).catch(() => null),
 					fetchJSON("/api/workspace/diff" + baseQ).catch(() => null),
 				]);
 				if (disposed) return;
 				body.innerHTML = "";
 
+				let statusData: any = statusInit;
+				let statusFiles: Array<{ path: string; status: string; staged?: boolean }> = Array.isArray(statusData?.files)
+					? statusData.files
+					: [];
 				let selectedFile = "";
+				let discardConfirmPath = "";
+				let discardTimer: number | null = null;
+				let busy = false;
+				let commitsExpanded = false;
+				let commitsLoaded = false;
+				let recentCommits: Array<{ hash: string; subject: string; author: string; date: string }> = [];
+
+				const formatRelativeDate = (raw: string): string => {
+					const s = String(raw || "").trim();
+					if (!s) return "";
+					const ms = Date.parse(s);
+					if (!Number.isFinite(ms)) return s;
+					const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+					if (sec < 60) return "just now";
+					const min = Math.floor(sec / 60);
+					if (min < 60) return min + "m ago";
+					const hr = Math.floor(min / 60);
+					if (hr < 24) return hr + "h ago";
+					const day = Math.floor(hr / 24);
+					if (day < 30) return day + "d ago";
+					const mo = Math.floor(day / 30);
+					if (mo < 12) return mo + "mo ago";
+					return Math.floor(mo / 12) + "y ago";
+				};
 
 				const statusHeader = document.createElement("div");
 				statusHeader.style.cssText =
@@ -2207,30 +2283,101 @@ export default defineFacet(() => {
 				const branchRow = document.createElement("div");
 				branchRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
 
+				const branchLeft = document.createElement("div");
+				branchLeft.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+
 				const branchBadge = document.createElement("span");
-				const branchName = String(statusData?.branch || "HEAD");
-				branchBadge.textContent = "⎇ " + branchName;
 				branchBadge.style.cssText =
 					"display:inline-flex;align-items:center;font-family:var(--mono);font-size:11px;font-weight:700;" +
 					"padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);" +
 					"border:1px solid var(--accent);";
 
-				const statusFiles: Array<{ path: string; status: string; staged?: boolean }> = Array.isArray(statusData?.files)
-					? statusData.files
-					: [];
 				const stateLabel = document.createElement("span");
-				stateLabel.textContent = statusFiles.length > 0
-					? (statusFiles.length + (statusFiles.length === 1 ? " changed file" : " changed files"))
-					: (statusData?.dirty ? "Dirty" : "Clean");
 				stateLabel.style.cssText = "font-size:11px;color:var(--text-muted);font-weight:600;";
 
-				branchRow.append(branchBadge, stateLabel);
-				statusHeader.append(branchRow);
+				branchLeft.append(branchBadge, stateLabel);
 
-				const chipsRow = document.createElement("div");
-				chipsRow.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+				const bulkActions = document.createElement("div");
+				bulkActions.style.cssText = "display:flex;align-items:center;gap:4px;";
+
+				const makeMiniBtn = (label: string, titleText: string): HTMLButtonElement => {
+					const btn = document.createElement("button");
+					btn.type = "button";
+					btn.textContent = label;
+					btn.title = titleText;
+					btn.style.cssText =
+						"font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:6px;cursor:pointer;" +
+						"border:1px solid var(--border);background:var(--bg);color:var(--text);";
+					return btn;
+				};
+
+				const stageAllBtn = makeMiniBtn("Stage All", "Stage all changes");
+				const unstageAllBtn = makeMiniBtn("Unstage All", "Unstage all staged changes");
+				bulkActions.append(stageAllBtn, unstageAllBtn);
+
+				branchRow.append(branchLeft, bulkActions);
+
+				const filesWrap = document.createElement("div");
+				filesWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+
+				const commitForm = document.createElement("form");
+				commitForm.style.cssText = "display:flex;align-items:center;gap:6px;padding-top:4px;border-top:1px solid var(--border);";
+
+				const commitInput = document.createElement("input");
+				commitInput.type = "text";
+				commitInput.placeholder = "Commit message...";
+				commitInput.setAttribute("aria-label", "Commit message");
+				commitInput.style.cssText =
+					"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+					"border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none;";
+
+				const commitBtn = document.createElement("button");
+				commitBtn.type = "submit";
+				commitBtn.textContent = "Commit";
+				commitBtn.style.cssText =
+					"background:var(--accent);color:var(--on-accent);border:0;border-radius:6px;" +
+					"padding:4px 10px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
+
+				commitForm.append(commitInput, commitBtn);
+
+				const feedbackEl = document.createElement("div");
+				feedbackEl.style.cssText = "display:none;font-size:11px;font-family:var(--mono);padding:2px 4px;border-radius:4px;";
+				let feedbackTimer: number | null = null;
+
+				const showFeedback = (msg: string, isError: boolean) => {
+					if (feedbackTimer !== null) {
+						window.clearTimeout(feedbackTimer);
+						feedbackTimer = null;
+					}
+					feedbackEl.textContent = msg;
+					feedbackEl.style.display = "block";
+					feedbackEl.style.color = isError ? "var(--diff-del-fg, #f4a19a)" : "var(--diff-add-fg, #7fe0bf)";
+					feedbackEl.style.background = isError ? "var(--diff-del-bg, #3a2220)" : "var(--diff-add-bg, #12342a)";
+					feedbackTimer = window.setTimeout(() => {
+						feedbackTimer = null;
+						if (!disposed) feedbackEl.style.display = "none";
+					}, isError ? 5000 : 3500);
+				};
+
+				statusHeader.append(branchRow, filesWrap, commitForm, feedbackEl);
 
 				const diffContainer = document.createElement("div");
+
+				const commitsWrap = document.createElement("div");
+				commitsWrap.style.cssText =
+					"margin-top:10px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;";
+
+				const commitsToggle = document.createElement("button");
+				commitsToggle.type = "button";
+				commitsToggle.style.cssText =
+					"width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+					"padding:7px 10px;background:transparent;border:0;color:var(--text);cursor:pointer;" +
+					"font-size:11.5px;font-weight:600;text-align:left;";
+
+				const commitsListEl = document.createElement("div");
+				commitsListEl.style.cssText = "display:none;flex-direction:column;gap:4px;padding:0 10px 8px;border-top:1px solid var(--border);";
+
+				commitsWrap.append(commitsToggle, commitsListEl);
 
 				const paintDiffText = (diffText: string) => {
 					diffContainer.innerHTML = "";
@@ -2265,7 +2412,7 @@ export default defineFacet(() => {
 
 				const loadFilteredDiff = async (filePath: string) => {
 					selectedFile = filePath;
-					renderChips();
+					renderStatusUI();
 					diffContainer.textContent = "Loading diff...";
 					const params: string[] = [];
 					if (cwd) params.push("cwd=" + encodeURIComponent(cwd));
@@ -2280,40 +2427,284 @@ export default defineFacet(() => {
 					}
 				};
 
-				const renderChips = () => {
-					chipsRow.innerHTML = "";
-					if (statusFiles.length === 0) return;
-					const makeChip = (label: string, filePath: string, titleText: string) => {
-						const chip = document.createElement("button");
-						chip.type = "button";
-						const active = selectedFile === filePath;
-						chip.textContent = label;
-						chip.title = titleText;
-						chip.style.cssText =
-							"font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;cursor:pointer;" +
-							"max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
-							"border:1px solid " + (active ? "var(--accent)" : "var(--border)") + ";" +
-							"background:" + (active ? "var(--accent-soft)" : "var(--bg)") + ";" +
-							"color:" + (active ? "var(--accent)" : "var(--text)") + ";";
-						chip.onclick = () => {
-							const next = filePath && selectedFile === filePath ? "" : filePath;
-							void loadFilteredDiff(next);
-						};
-						return chip;
-					};
-					chipsRow.append(makeChip("All", "", "Show diff for all changed files"));
-					for (const f of statusFiles) {
-						const stTag = (f.staged ? "● " : "") + String(f.status || "M") + " ";
-						chipsRow.append(makeChip(stTag + f.path, f.path, (f.staged ? "Staged · " : "") + f.path));
+				const renderCommitsUI = () => {
+					const arrow = commitsExpanded ? "▾" : "▸";
+					const suffix = commitsLoaded ? (" (" + recentCommits.length + ")") : "";
+					commitsToggle.textContent = arrow + " Recent Commits" + suffix;
+					commitsListEl.style.display = commitsExpanded ? "flex" : "none";
+					if (!commitsExpanded) return;
+					commitsListEl.innerHTML = "";
+					if (!commitsLoaded) {
+						const loading = document.createElement("div");
+						loading.textContent = "Loading commits...";
+						loading.style.cssText = "font-size:11px;color:var(--text-muted);padding-top:6px;";
+						commitsListEl.append(loading);
+						return;
+					}
+					if (recentCommits.length === 0) {
+						const none = document.createElement("div");
+						none.textContent = "No commits found.";
+						none.style.cssText = "font-size:11px;color:var(--text-muted);padding-top:6px;";
+						commitsListEl.append(none);
+						return;
+					}
+					for (const c of recentCommits) {
+						const row = document.createElement("div");
+						row.style.cssText =
+							"display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-top:6px;" +
+							"font-size:11.5px;border-bottom:1px solid var(--border);padding-bottom:4px;";
+						const left = document.createElement("div");
+						left.style.cssText = "display:flex;align-items:baseline;gap:6px;min-width:0;flex:1;overflow:hidden;";
+						const hashEl = document.createElement("span");
+						hashEl.textContent = String(c.hash || "").slice(0, 8);
+						hashEl.style.cssText = "font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--accent);flex-shrink:0;";
+						const subjEl = document.createElement("span");
+						subjEl.textContent = String(c.subject || "");
+						subjEl.title = String(c.subject || "");
+						subjEl.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);";
+						left.append(hashEl, subjEl);
+
+						const meta = document.createElement("span");
+						const rel = formatRelativeDate(c.date);
+						meta.textContent = (c.author ? (c.author + (rel ? " · " : "")) : "") + rel;
+						meta.title = c.date || "";
+						meta.style.cssText = "font-size:10.5px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;";
+						row.append(left, meta);
+						commitsListEl.append(row);
 					}
 				};
 
-				if (statusFiles.length > 0) {
-					renderChips();
-					statusHeader.append(chipsRow);
-				}
+				const loadRecentCommits = async () => {
+					const params = ["limit=10"];
+					if (cwd) params.push("cwd=" + encodeURIComponent(cwd));
+					try {
+						const res = await fetchJSON("/api/workspace/git/log?" + params.join("&"));
+						if (disposed) return;
+						recentCommits = Array.isArray(res?.commits) ? res.commits : [];
+						commitsLoaded = true;
+						renderCommitsUI();
+					} catch {
+						if (disposed) return;
+						recentCommits = [];
+						commitsLoaded = true;
+						renderCommitsUI();
+					}
+				};
 
-				body.append(statusHeader, diffContainer);
+				commitsToggle.onclick = () => {
+					commitsExpanded = !commitsExpanded;
+					renderCommitsUI();
+					if (commitsExpanded && !commitsLoaded) {
+						void loadRecentCommits();
+					}
+				};
+
+				const applyStatus = (nextStatus: any) => {
+					if (nextStatus && typeof nextStatus === "object") {
+						statusData = nextStatus;
+						statusFiles = Array.isArray(nextStatus.files) ? nextStatus.files : [];
+						if (selectedFile && !statusFiles.some((f) => f.path === selectedFile)) {
+							selectedFile = "";
+						}
+					}
+				};
+
+				const runGitAction = async (
+					endpoint: string,
+					payload: Record<string, any>,
+					onSuccess?: (res: any) => void
+				) => {
+					if (busy) return;
+					busy = true;
+					renderStatusUI();
+					try {
+						const bodyPayload = cwd ? { ...payload, cwd } : payload;
+						const res = await postJSON(endpoint, bodyPayload);
+						if (disposed) return;
+						if (res?.status) {
+							applyStatus(res.status);
+						} else {
+							const refreshed = await fetchJSON("/api/workspace/status" + baseQ).catch(() => null);
+							if (!disposed && refreshed) applyStatus(refreshed);
+						}
+						if (onSuccess) onSuccess(res);
+						await loadFilteredDiff(selectedFile);
+					} catch (err) {
+						if (!disposed) {
+							showFeedback("Git error: " + String(err), true);
+						}
+					} finally {
+						busy = false;
+						if (!disposed) renderStatusUI();
+					}
+				};
+
+				stageAllBtn.onclick = () => {
+					void runGitAction("/api/workspace/git/stage", { path: "" });
+				};
+				unstageAllBtn.onclick = () => {
+					void runGitAction("/api/workspace/git/unstage", { path: "" });
+				};
+
+				commitForm.onsubmit = (ev: Event) => {
+					ev.preventDefault();
+					const msg = commitInput.value.trim();
+					if (!msg || busy) return;
+					void runGitAction("/api/workspace/git/commit", { message: msg, stageAll: false }, (res) => {
+						commitInput.value = "";
+						const hash = String(res?.hash || "").slice(0, 8);
+						showFeedback(hash ? ("Committed " + hash) : "Committed", false);
+						if (commitsLoaded || commitsExpanded) {
+							void loadRecentCommits();
+						}
+					});
+				};
+
+				const statusColor = (code: string): string => {
+					const c = code.trim().toUpperCase();
+					if (c.includes("A") || c === "?") return "var(--diff-add-fg, #7fe0bf)";
+					if (c.includes("D")) return "var(--diff-del-fg, #f4a19a)";
+					return "var(--warn, #f0c674)";
+				};
+
+				const renderStatusUI = () => {
+					const branchName = String(statusData?.branch || "HEAD");
+					branchBadge.textContent = "⎇ " + branchName;
+					const stagedCount = statusFiles.filter((f) => Boolean(f.staged)).length;
+					stateLabel.textContent = statusFiles.length > 0
+						? (statusFiles.length + (statusFiles.length === 1 ? " changed" : " changed") +
+							(stagedCount > 0 ? (" · " + stagedCount + " staged") : ""))
+						: (statusData?.dirty ? "Dirty" : "Clean");
+
+					stageAllBtn.disabled = busy || statusFiles.length === 0;
+					unstageAllBtn.disabled = busy || stagedCount === 0;
+					commitBtn.disabled = busy || !commitInput.value.trim();
+
+					filesWrap.innerHTML = "";
+					if (statusFiles.length === 0) {
+						return;
+					}
+
+					const allBtn = document.createElement("button");
+					allBtn.type = "button";
+					const allActive = selectedFile === "";
+					allBtn.textContent = "All changes (" + statusFiles.length + ")";
+					allBtn.style.cssText =
+						"align-self:flex-start;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;cursor:pointer;" +
+						"border:1px solid " + (allActive ? "var(--accent)" : "var(--border)") + ";" +
+						"background:" + (allActive ? "var(--accent-soft)" : "var(--bg)") + ";" +
+						"color:" + (allActive ? "var(--accent)" : "var(--text)") + ";";
+					allBtn.onclick = () => {
+						void loadFilteredDiff("");
+					};
+					filesWrap.append(allBtn);
+
+					for (const f of statusFiles) {
+						const active = selectedFile === f.path;
+						const row = document.createElement("div");
+						row.style.cssText =
+							"display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;" +
+							"border-radius:6px;border:1px solid " + (active ? "var(--accent)" : "var(--border)") + ";" +
+							"background:" + (active ? "var(--accent-soft)" : "var(--bg)") + ";";
+
+						const fileBtn = document.createElement("button");
+						fileBtn.type = "button";
+						fileBtn.title = (f.staged ? "Staged · " : "") + f.path;
+						fileBtn.style.cssText =
+							"flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:transparent;border:0;" +
+							"padding:0;cursor:pointer;text-align:left;color:" + (active ? "var(--accent)" : "var(--text)") + ";" +
+							"font-family:var(--mono);font-size:11px;overflow:hidden;";
+
+						const codeStr = String(f.status || "M").trim() || "M";
+						const codeBadge = document.createElement("span");
+						codeBadge.textContent = codeStr;
+						codeBadge.style.cssText =
+							"font-weight:700;flex-shrink:0;width:14px;text-align:center;color:" + statusColor(codeStr) + ";";
+
+						const pathSpan = document.createElement("span");
+						pathSpan.textContent = f.path;
+						pathSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+
+						fileBtn.append(codeBadge, pathSpan);
+						if (f.staged) {
+							const stagedBadge = document.createElement("span");
+							stagedBadge.textContent = "staged";
+							stagedBadge.style.cssText =
+								"font-size:9.5px;font-weight:700;padding:0 5px;border-radius:999px;flex-shrink:0;" +
+								"background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);";
+							fileBtn.append(stagedBadge);
+						}
+						fileBtn.onclick = () => {
+							const next = selectedFile === f.path ? "" : f.path;
+							void loadFilteredDiff(next);
+						};
+
+						const actions = document.createElement("div");
+						actions.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
+
+						const stageBtn = document.createElement("button");
+						stageBtn.type = "button";
+						stageBtn.disabled = busy;
+						stageBtn.textContent = f.staged ? "-" : "+";
+						stageBtn.title = f.staged ? ("Unstage " + f.path) : ("Stage " + f.path);
+						stageBtn.style.cssText =
+							"font-family:var(--mono);font-size:11px;font-weight:700;min-width:20px;height:20px;" +
+							"padding:0 5px;border-radius:5px;cursor:pointer;border:1px solid var(--border);" +
+							"background:var(--bg-panel);color:var(--text);";
+						stageBtn.onclick = (ev: MouseEvent) => {
+							ev.stopPropagation();
+							const ep = f.staged ? "/api/workspace/git/unstage" : "/api/workspace/git/stage";
+							void runGitAction(ep, { path: f.path });
+						};
+
+						const isConfirming = discardConfirmPath === f.path;
+						const discardBtn = document.createElement("button");
+						discardBtn.type = "button";
+						discardBtn.disabled = busy;
+						discardBtn.textContent = isConfirming ? "Discard?" : "✕";
+						discardBtn.title = isConfirming ? ("Click again to discard " + f.path) : ("Discard changes to " + f.path);
+						discardBtn.style.cssText =
+							"font-family:var(--mono);font-size:10.5px;font-weight:700;min-width:20px;height:20px;" +
+							"padding:0 5px;border-radius:5px;cursor:pointer;" +
+							"border:1px solid " + (isConfirming ? "var(--diff-del-fg, #f4a19a)" : "var(--border)") + ";" +
+							"background:" + (isConfirming ? "var(--diff-del-bg, #3a2220)" : "var(--bg-panel)") + ";" +
+							"color:" + (isConfirming ? "var(--diff-del-fg, #f4a19a)" : "var(--text-muted)") + ";";
+						discardBtn.onclick = (ev: MouseEvent) => {
+							ev.stopPropagation();
+							if (discardConfirmPath !== f.path) {
+								discardConfirmPath = f.path;
+								if (discardTimer !== null) window.clearTimeout(discardTimer);
+								discardTimer = window.setTimeout(() => {
+									discardTimer = null;
+									if (discardConfirmPath === f.path) {
+										discardConfirmPath = "";
+										if (!disposed) renderStatusUI();
+									}
+								}, 4000);
+								renderStatusUI();
+								return;
+							}
+							discardConfirmPath = "";
+							if (discardTimer !== null) {
+								window.clearTimeout(discardTimer);
+								discardTimer = null;
+							}
+							void runGitAction("/api/workspace/git/discard", { path: f.path });
+						};
+
+						actions.append(stageBtn, discardBtn);
+						row.append(fileBtn, actions);
+						filesWrap.append(row);
+					}
+				};
+
+				commitInput.oninput = () => {
+					commitBtn.disabled = busy || !commitInput.value.trim();
+				};
+
+				renderStatusUI();
+				renderCommitsUI();
+				body.append(statusHeader, diffContainer, commitsWrap);
 				paintDiffText(String(initialDiff?.diff || ""));
 			};
 

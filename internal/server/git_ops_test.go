@@ -32,6 +32,7 @@ func initTestGitRepo(t *testing.T) (string, *Server) {
 	run("config", "user.name", "Piggy Test")
 	run("config", "user.email", "piggy@example.com")
 	run("config", "commit.gpgsign", "false")
+	run("config", "core.autocrlf", "false")
 
 	srv, err := New(Config{
 		Host:    "127.0.0.1",

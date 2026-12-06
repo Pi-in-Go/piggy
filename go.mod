@@ -2,7 +2,7 @@ module github.com/Pi-in-Go/piggy
 
 go 1.27.0
 
-require github.com/MichaelKinsy/PiG v0.0.0
+require github.com/MichaelKinsy/PiG v0.9.0
 
 require (
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
@@ -28,5 +28,3 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
 )
-
-replace github.com/MichaelKinsy/PiG => /Users/kinsy/tmp/pig-piglet-lock

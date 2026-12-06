@@ -1041,6 +1041,28 @@ const HARNESS_BADGES: Record<string, { label: string; color: string }> = {
 	codewhale: { label: "CodeWhale", color: "#0ea5e9" },
 	opencode: { label: "OpenCode", color: "#f59e0b" },
 };
+const PINNED_SESSIONS_KEY = "piggy.pinnedSessions";
+let persistedSessionFilter = "";
+
+function loadPinnedSessions(): Set<string> {
+	try {
+		const raw = localStorage.getItem(PINNED_SESSIONS_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw);
+			if (Array.isArray(parsed)) {
+				return new Set(parsed.filter((v: any) => typeof v === "string" && v));
+			}
+		}
+	} catch {}
+	return new Set();
+}
+
+function savePinnedSessions(pinned: Set<string>): void {
+	try {
+		localStorage.setItem(PINNED_SESSIONS_KEY, JSON.stringify(Array.from(pinned)));
+	} catch {}
+}
+
 
 export default defineFacet(() => {
 	return registerView({
@@ -1087,11 +1109,11 @@ export default defineFacet(() => {
 			const search = document.createElement("input");
 			search.type = "search";
 			search.placeholder = "Filter sessions...";
+			search.value = persistedSessionFilter;
 			search.style.cssText =
 				"width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
 				"border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;";
 			searchWrap.append(search);
-
 			const list = document.createElement("div");
 			list.style.cssText = "flex:1;overflow-y:auto;padding:8px;";
 
@@ -1104,6 +1126,17 @@ export default defineFacet(() => {
 			let activeID = (sh && typeof sh.getState === "function" && sh.getState().activeSessionId) || "";
 			let activeDurableID = (sh && typeof sh.getState === "function" && sh.getState().activeDurableId) || "";
 			let disposed = false;
+			const pinnedSessions = loadPinnedSessions();
+			const togglePin = (sessionId: string) => {
+				if (!sessionId) return;
+				if (pinnedSessions.has(sessionId)) {
+					pinnedSessions.delete(sessionId);
+				} else {
+					pinnedSessions.add(sessionId);
+				}
+				savePinnedSessions(pinnedSessions);
+				renderList();
+			};
 
 			const formatSessionTitle = (s: SessionItem): string => {
 				const raw = (s.title || "").trim();
@@ -1278,16 +1311,125 @@ export default defineFacet(() => {
 					}
 				}
 				list.append(durSection);
+				const renderSessionRow = (s: SessionItem) => {
+					shown++;
+					const isPinned = pinnedSessions.has(s.id);
+					const isActive = activeDurableID === "" && activeID !== "" && activeID === s.id;
+					const row = document.createElement("div");
+					row.role = "button";
+					row.tabIndex = 0;
+					row.style.cssText =
+						"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
+						"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
+						"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
+						"background:" + (isActive ? "var(--accent-soft)" : "transparent") + ";color:var(--text);";
+
+					const pinBtn = document.createElement("button");
+					pinBtn.type = "button";
+					pinBtn.textContent = isPinned ? "★" : "☆";
+					pinBtn.title = isPinned ? "Unpin session" : "Pin session to top";
+					pinBtn.setAttribute("aria-label", isPinned ? "Unpin session" : "Pin session");
+					pinBtn.setAttribute("aria-pressed", isPinned ? "true" : "false");
+					pinBtn.style.cssText =
+						"background:transparent;border:0;padding:0 2px;cursor:pointer;font-size:12px;line-height:1;flex-shrink:0;" +
+						"color:" + (isPinned ? "var(--accent)" : "var(--text-dim)") + ";" +
+						"opacity:" + (isPinned ? "1" : "0.55") + ";";
+					pinBtn.onclick = (ev: MouseEvent) => {
+						ev.stopPropagation();
+						togglePin(s.id);
+					};
+
+					const labelText = formatSessionTitle(s);
+					const titleSpan = document.createElement("span");
+					titleSpan.textContent = labelText;
+					titleSpan.title = s.title || s.id;
+					titleSpan.style.cssText =
+						"font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" +
+						(isActive ? "font-weight:600;color:var(--accent);" : "");
+
+					const badgeMeta = HARNESS_BADGES[(s.harness || "pig").toLowerCase()] || {
+						label: s.harness || "pig",
+						color: "var(--accent)",
+					};
+					const badge = document.createElement("span");
+					badge.textContent = badgeMeta.label;
+					badge.style.cssText =
+						"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
+						"border:1px solid " + badgeMeta.color + ";color:" + badgeMeta.color + ";";
+
+					row.append(pinBtn, titleSpan, badge);
+					const selectRow = () => {
+						activeID = s.id;
+						renderList();
+						if (sh && typeof sh.selectSession === "function") {
+							void sh.selectSession({
+								id: s.id,
+								harness: s.harness,
+								cwd: s.cwd,
+								path: s.filePath,
+								filePath: s.filePath,
+								title: labelText,
+								project: s.project,
+								updatedAt: s.updatedAt,
+							});
+						} else if (sh && typeof sh.setState === "function") {
+							sh.setState({
+								activeSessionId: s.id,
+								activeSessionPath: s.filePath || null,
+								activeSessionTitle: labelText,
+								cwd: s.cwd || undefined,
+								activeRoute: "coding",
+							});
+						}
+						window.dispatchEvent(new CustomEvent("piggy:session-select", { detail: s }));
+					};
+					row.onclick = selectRow;
+					row.onkeydown = (ev: KeyboardEvent) => {
+						if (ev.key === "Enter" || ev.key === " ") {
+							ev.preventDefault();
+							selectRow();
+						}
+					};
+					return row;
+				};
+
+				const matchesQuery = (s: SessionItem) => {
+					if (!q) return true;
+					return (
+						(s.title || "").toLowerCase().includes(q) ||
+						(s.project || "").toLowerCase().includes(q) ||
+						(s.harness || "").toLowerCase().includes(q) ||
+						(s.cwd || "").toLowerCase().includes(q)
+					);
+				};
+
+				const pinnedList: SessionItem[] = [];
+				const seenPinned = new Set<string>();
 				for (const g of groups) {
-					const matching = (g.sessions || []).filter((s) => {
-						if (!q) return true;
-						return (
-							(s.title || "").toLowerCase().includes(q) ||
-							(s.project || "").toLowerCase().includes(q) ||
-							(s.harness || "").toLowerCase().includes(q) ||
-							(s.cwd || "").toLowerCase().includes(q)
-						);
-					});
+					for (const s of g.sessions || []) {
+						if (pinnedSessions.has(s.id) && !seenPinned.has(s.id) && matchesQuery(s)) {
+							seenPinned.add(s.id);
+							pinnedList.push(s);
+						}
+					}
+				}
+				if (pinnedList.length > 0) {
+					const pinnedEl = document.createElement("div");
+					pinnedEl.style.cssText = "margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);";
+					const pinnedTitle = document.createElement("div");
+					pinnedTitle.textContent = "★ Pinned";
+					pinnedTitle.style.cssText =
+						"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;" +
+						"color:var(--accent);padding:2px 6px 5px;";
+					pinnedEl.append(pinnedTitle);
+					for (const s of pinnedList) {
+						pinnedEl.append(renderSessionRow(s));
+					}
+					list.append(pinnedEl);
+				}
+
+				for (const g of groups) {
+					const matching = (g.sessions || []).filter((s) => !pinnedSessions.has(s.id) && matchesQuery(s));
 					if (matching.length === 0) continue;
 
 					const groupEl = document.createElement("div");
@@ -1301,61 +1443,7 @@ export default defineFacet(() => {
 					groupEl.append(groupTitle);
 
 					for (const s of matching) {
-						shown++;
-						const row = document.createElement("button");
-						row.type = "button";
-						const isActive = activeDurableID === "" && activeID !== "" && activeID === s.id;
-						row.style.cssText =
-							"width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;" +
-							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
-							"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
-							"background:" + (isActive ? "var(--accent-soft)" : "transparent") + ";color:var(--text);";
-
-						const labelText = formatSessionTitle(s);
-						const titleSpan = document.createElement("span");
-						titleSpan.textContent = labelText;
-						titleSpan.title = s.title || s.id;
-						titleSpan.style.cssText =
-							"font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" +
-							(isActive ? "font-weight:600;color:var(--accent);" : "");
-
-						const badgeMeta = HARNESS_BADGES[(s.harness || "pig").toLowerCase()] || {
-							label: s.harness || "pig",
-							color: "var(--accent)",
-						};
-						const badge = document.createElement("span");
-						badge.textContent = badgeMeta.label;
-						badge.style.cssText =
-							"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
-							"border:1px solid " + badgeMeta.color + ";color:" + badgeMeta.color + ";";
-
-						row.append(titleSpan, badge);
-						row.onclick = () => {
-							activeID = s.id;
-							renderList();
-							if (sh && typeof sh.selectSession === "function") {
-								void sh.selectSession({
-									id: s.id,
-									harness: s.harness,
-									cwd: s.cwd,
-									path: s.filePath,
-									filePath: s.filePath,
-									title: labelText,
-									project: s.project,
-									updatedAt: s.updatedAt,
-								});
-							} else if (sh && typeof sh.setState === "function") {
-								sh.setState({
-									activeSessionId: s.id,
-									activeSessionPath: s.filePath || null,
-									activeSessionTitle: labelText,
-									cwd: s.cwd || undefined,
-									activeRoute: "coding",
-								});
-							}
-							window.dispatchEvent(new CustomEvent("piggy:session-select", { detail: s }));
-						};
-						groupEl.append(row);
+						groupEl.append(renderSessionRow(s));
 					}
 					list.append(groupEl);
 				}
@@ -1368,7 +1456,10 @@ export default defineFacet(() => {
 				}
 			};
 
-			search.oninput = renderList;
+			search.oninput = () => {
+				persistedSessionFilter = search.value;
+				renderList();
+			};
 
 			const loadDurable = async () => {
 				try {

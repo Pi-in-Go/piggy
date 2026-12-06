@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -307,24 +309,43 @@ func TestDiscoverModelsParsesTableAndCaches(t *testing.T) {
 	t.Cleanup(ResetModelCache)
 
 	binDir := t.TempDir()
-	countFile := filepath.Join(binDir, "invocations")
-	fakePig := filepath.Join(binDir, "pig")
-	script := fmt.Sprintf(`#!/bin/sh
-echo x >> %q
-cat <<'EOF'
-provider        model               context  max-out  thinking  images
+	fakePigName := "pig"
+	if runtime.GOOS == "windows" {
+		fakePigName = "pig.exe"
+	}
+	fakePig := filepath.Join(binDir, fakePigName)
+	if err := os.WriteFile(fakePig, []byte("fake-pig-binary\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	const table = `provider        model               context  max-out  thinking  images
 github-copilot  claude-sonnet-5.5   1M       128K     yes       yes
 mainstai        qwen3.8-27b         256.8K   32.8K    yes       no
 mainstai        claude-opus-4.8     264K     32.8K    no        no
-EOF
-`, countFile)
-	if err := os.WriteFile(fakePig, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+`
+
+	var invocations atomic.Int32
+	var seenPath atomic.Value
+	runModelProbeMu.Lock()
+	prevProbe := runModelProbe
+	runModelProbe = func(_ context.Context, pigBin string) ([]byte, error) {
+		invocations.Add(1)
+		seenPath.Store(pigBin)
+		return []byte(table), nil
 	}
+	runModelProbeMu.Unlock()
+	t.Cleanup(func() {
+		runModelProbeMu.Lock()
+		runModelProbe = prevProbe
+		runModelProbeMu.Unlock()
+	})
 
 	models := DiscoverModels(binDir)
 	if len(models) != 3 {
 		t.Fatalf("DiscoverModels() len = %d, want 3: %+v", len(models), models)
+	}
+	if gotPath, _ := seenPath.Load().(string); gotPath != fakePig {
+		t.Fatalf("probe received pigBin = %q, want %q", gotPath, fakePig)
 	}
 	if models[0].ID != "github-copilot/claude-sonnet-5.5" || models[0].Provider != "github-copilot" ||
 		models[0].Model != "claude-sonnet-5.5" || models[0].Context != "1M" || models[0].MaxOut != "128K" ||
@@ -343,11 +364,7 @@ EOF
 	if len(models2) != 3 {
 		t.Fatalf("cached DiscoverModels() len = %d, want 3", len(models2))
 	}
-	rawCount, err := os.ReadFile(countFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := len(strings.Fields(string(rawCount))); got != 1 {
+	if got := invocations.Load(); got != 1 {
 		t.Fatalf("expected pig --list-models to run once due to cache, ran %d times", got)
 	}
 }

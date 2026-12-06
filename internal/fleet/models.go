@@ -21,7 +21,7 @@ type ModelOption struct {
 
 const (
 	modelCacheTTL     = 60 * time.Second
-	modelProbeTimeout = 5 * time.Second
+	modelProbeTimeout = 15 * time.Second
 )
 
 type modelCacheEntry struct {
@@ -32,10 +32,19 @@ type modelCacheEntry struct {
 var (
 	modelCacheMu sync.Mutex
 	modelCache   = make(map[string]modelCacheEntry)
+	// runModelProbe executes `<pigBin> --list-models`; overridden in tests for fast,
+	// cross-platform deterministic verification without spawning external processes.
+	runModelProbeMu sync.RWMutex
+	runModelProbe   = defaultRunModelProbe
 )
 
+func defaultRunModelProbe(ctx context.Context, pigBin string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, pigBin, "--list-models")
+	return cmd.Output()
+}
+
 // DiscoverModels locates the pig binary via DiscoverHarnesses(binDirs...), invokes
-// `pig --list-models` with a 5s timeout, parses the tabular output, and caches
+// `pig --list-models` with a 15s timeout, parses the tabular output, and caches
 // the result in memory for 60s.
 func DiscoverModels(binDirs ...string) []ModelOption {
 	pigBin := findPigBinary(binDirs...)
@@ -56,8 +65,11 @@ func DiscoverModels(binDirs ...string) []ModelOption {
 	ctx, cancel := context.WithTimeout(context.Background(), modelProbeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, pigBin, "--list-models")
-	raw, err := cmd.Output()
+	runModelProbeMu.RLock()
+	probe := runModelProbe
+	runModelProbeMu.RUnlock()
+
+	raw, err := probe(ctx, pigBin)
 	if err != nil {
 		return []ModelOption{}
 	}

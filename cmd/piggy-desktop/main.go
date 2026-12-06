@@ -90,14 +90,17 @@ func runDesktop(args []string) int {
 
 	openMainWindow := func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:           windowTitle,
-			URL:             baseURL,
-			Width:           1360,
-			Height:          860,
-			MinWidth:        760,
-			MinHeight:       540,
-			StateKey:        "piggy-main-window",
-			BackgroundColor: "#101c1a",
+			Title:                windowTitle,
+			URL:                  baseURL,
+			Width:                1360,
+			Height:               860,
+			MinWidth:             760,
+			MinHeight:            540,
+			StateKey:             "piggy-main-window",
+			BackgroundColor:      "#101c1a",
+			TitleBarStyle:        mygo.TitleBarHiddenInset,
+			TitleBarHeight:       42,
+			TrafficLightPosition: &mygo.Point{X: 14, Y: 14},
 			Page: mygo.PageOptions{
 				Untrusted: true,
 				DevTools:  dt,
@@ -107,7 +110,6 @@ func runDesktop(args []string) int {
 		page.OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
 		page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 			if e.URL == "about:blank" || originOf(e.URL) == allowedOrigin {
-				return
 			}
 			e.PreventDefault()
 			if e.UserInitiated {

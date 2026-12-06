@@ -193,14 +193,15 @@ export default defineFacet(() => {
 			el.innerHTML = "";
 			const bar = document.createElement("header");
 			bar.className = "piggy-chrome-bar";
+			const isMacDesktop = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") && !/Chrome|Firefox/i.test(navigator.userAgent || "");
 			bar.style.cssText =
 				"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-				"height:52px;padding:0 12px;background:var(--bg-elev);border-bottom:1px solid var(--border);" +
-				"flex-shrink:0;user-select:none;overflow:hidden;";
+				"height:42px;padding:0 12px 0 " + (isMacDesktop ? "78px" : "12px") + ";" +
+				"background:var(--bg-elev);border-bottom:1px solid var(--border);" +
+				"flex-shrink:0;user-select:none;overflow:hidden;-webkit-app-region:drag;";
 
 			const left = document.createElement("div");
-			left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;";
-
+			left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;-webkit-app-region:no-drag;";
 			const drawerBtn = document.createElement("button");
 			drawerBtn.type = "button";
 			drawerBtn.className = "piggy-btn piggy-mobile-toggle";
@@ -259,7 +260,8 @@ export default defineFacet(() => {
 			left.append(drawerBtn, brand, sessionBadge, workersBadge);
 
 			const right = document.createElement("div");
-			right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+			right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;-webkit-app-region:no-drag;";
+			const harnessSelect = document.createElement("select");
 			harnessSelect.title = "Select backend harness";
 			harnessSelect.style.cssText =
 				"background:var(--bg-panel);color:var(--text);border:1px solid var(--border);" +
@@ -455,9 +457,10 @@ interface GridState {
 }
 
 function loadGrid(): GridState {
+	// Match upstream apps/p4 Coding 2-pane default (left rail + main session view; right inspector opens on demand).
 	const defaults: GridState = {
 		sidebarOpen: true,
-		inspectorOpen: typeof window !== "undefined" ? window.innerWidth >= 1180 : true,
+		inspectorOpen: false,
 		sidebarWidth: 270,
 		inspectorWidth: 340,
 	};
@@ -499,8 +502,7 @@ export default defineFacet(() => {
 			const frame = document.createElement("div");
 			frame.className = "piggy-app-frame";
 			frame.style.cssText =
-				"display:grid;height:calc(100dvh - 52px);width:100%;overflow:hidden;position:relative;background:var(--bg);";
-
+				"display:grid;height:calc(100dvh - 42px);width:100%;overflow:hidden;position:relative;background:var(--bg);";
 			const sidebar = document.createElement("aside");
 			sidebar.dataset.slot = "sidebar";
 			sidebar.className = "piggy-pane-sidebar";

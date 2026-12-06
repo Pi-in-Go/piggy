@@ -586,12 +586,28 @@ export interface ToolCardSpec {
     tool: { id: string; name: string; args: string; result: string; status: "running" | "ok" | "err" }
   ) => void | (() => void);
 }
+export interface PaletteActionSpec {
+  id: string;
+  label: string;
+  category: string;
+  shortcut?: string;
+  keywords?: string;
+  run: () => void;
+}
+
+export interface ShortcutHelpSpec {
+  group: string;
+  keys: string;
+  description: string;
+}
 
 export interface FacetHost {
   shell: PiggyShell;
   registerView: (spec: ViewSpec) => () => void;
   registerTheme: (tokens: Record<string, string>) => () => void;
   registerToolCard: (spec: ToolCardSpec) => () => void;
+  registerPaletteAction: (action: PaletteActionSpec) => () => void;
+  registerShortcutHelp: (group: string, keys: string, description: string) => () => void;
   onDispose: (fn: () => void) => void;
 }
 
@@ -601,6 +617,8 @@ export interface PiggyShell {
   registerTheme(tokens: Record<string, string>): () => void;
   registerToolCard(spec: ToolCardSpec): () => void;
   getToolCard(toolName: string): ToolCardSpec | null;
+  registerPaletteAction(action: PaletteActionSpec): () => void;
+  registerShortcutHelp(group: string, keys: string, description: string): () => void;
   getViews(slot?: SlotName): Array<ViewSpec & { pluginName: string }>;
   getState(): ShellState;
   setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)): void;
@@ -650,6 +668,14 @@ export function getToolCard(toolName: string): ToolCardSpec | null {
   return getShell().getToolCard(toolName);
 }
 
+export function registerPaletteAction(action: PaletteActionSpec): () => void {
+  return getShell().registerPaletteAction(action);
+}
+
+export function registerShortcutHelp(group: string, keys: string, description: string): () => void {
+  return getShell().registerShortcutHelp(group, keys, description);
+}
+
 export function getState(): ShellState {
   return getShell().getState();
 }
@@ -688,6 +714,8 @@ import type {
   FacetHost,
   ModelInfo,
   PiggyShell,
+  PaletteActionSpec,
+  ShortcutHelpSpec,
   SessionInfo,
   ShellState,
   SlotName,
@@ -700,6 +728,12 @@ interface RegisteredView extends ViewSpec {
 }
 
 interface RegisteredToolCard extends ToolCardSpec {
+  pluginName: string;
+}
+interface RegisteredPaletteAction extends PaletteActionSpec {
+  pluginName: string;
+}
+interface RegisteredShortcutHelp extends ShortcutHelpSpec {
   pluginName: string;
 }
 interface PluginRecord {
@@ -762,6 +796,9 @@ function createPiggyShell(): PiggyShell & {
   const listeners = new Set<(s: ShellState) => void>();
   const views = new Map<string, RegisteredView>();
   const toolCards = new Map<string, RegisteredToolCard>();
+  const paletteActions = new Map<string, RegisteredPaletteAction>();
+  const shortcutHelps = new Map<string, RegisteredShortcutHelp>();
+  let shortcutHelpSeq = 0;
   const plugins = new Map<string, PluginRecord>();
   const renderCleanups = new Map<string, () => void>();
   let currentPluginName = "core";
@@ -842,6 +879,28 @@ function createPiggyShell(): PiggyShell & {
       } catch (_) {}
     }
     return null;
+  }
+
+  function registerPaletteAction(action: PaletteActionSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + action.id;
+    paletteActions.set(key, { ...action, pluginName });
+    const dispose = () => {
+      paletteActions.delete(key);
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    return dispose;
+  }
+
+  function registerShortcutHelp(group: string, keys: string, description: string): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + group + "::" + keys + "::" + String(++shortcutHelpSeq);
+    shortcutHelps.set(key, { group, keys, description, pluginName });
+    const dispose = () => {
+      shortcutHelps.delete(key);
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    return dispose;
   }
 
   function registerTheme(tokens: Record<string, string>): () => void {
@@ -930,6 +989,8 @@ function createPiggyShell(): PiggyShell & {
         registerView,
         registerTheme,
         registerToolCard,
+        registerPaletteAction,
+        registerShortcutHelp,
         onDispose(fn: () => void) { disposers.push(fn); },
       };
       if (exported && typeof exported.setup === "function") {
@@ -1682,60 +1743,6 @@ function createPiggyShell(): PiggyShell & {
     const h = window.location.hash.replace(/^#\/?/, "");
     if (h) handleDeepLink("https://pig.local/" + h);
   });
-  async function switchWorkspacePath(targetPath: string) {
-    const trimmed = String(targetPath || "").trim();
-    if (!trimmed) return;
-    try {
-      const res = await apiFetch<any>("/api/workspace/select", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: trimmed }),
-      });
-      const nextCwd = typeof res?.cwd === "string" && res.cwd ? res.cwd : trimmed;
-      window.dispatchEvent(new CustomEvent("piggy:workspace-changed", {
-        detail: { cwd: nextCwd, recent: Array.isArray(res?.recent) ? res.recent : undefined },
-      }));
-    } catch (err) {
-      console.error("[piggy] workspace select failed:", err);
-    }
-  }
-
-  async function openSwitchWorkspacePrompt() {
-    let recentList: Array<{ path?: string; name?: string }> = [];
-    try {
-      const res = await apiFetch<any>("/api/workspace/recent");
-      if (Array.isArray(res?.recent)) recentList = res.recent;
-    } catch (_) {}
-    const recentHint = recentList.length > 0
-      ? "\n\nRecent workspaces:\n" + recentList.slice(0, 8).map((r, i) => String(i + 1) + ". " + (r.path || r.name || "")).join("\n") + "\n\nEnter a folder path or recent number:"
-      : "\n\nEnter a workspace folder path:";
-    const raw = window.prompt("Switch Workspace" + recentHint, state.cwd || "");
-    if (raw === null) return;
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    const idx = Number(trimmed);
-    if (Number.isInteger(idx) && idx >= 1 && idx <= recentList.length && recentList[idx - 1]?.path) {
-      await switchWorkspacePath(String(recentList[idx - 1].path));
-      return;
-    }
-    await switchWorkspacePath(trimmed);
-  }
-
-  function exportCurrentDurableMarkdown() {
-    const convId = state.activeDurableId;
-    if (!convId) {
-      setState({ lastApplyMessage: "No active durable conversation to export." });
-      return;
-    }
-    const url = "/api/durable/conversations/" + encodeURIComponent(convId) + "/export?format=md";
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "conversation-" + convId + ".md";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
 
   window.addEventListener("piggy:workspace-changed", (ev: Event) => {
     const detail = (ev as CustomEvent).detail || {};
@@ -1815,30 +1822,7 @@ function createPiggyShell(): PiggyShell & {
         keywords: "sqlite conversation durable",
         run: () => { void createDurableConversation(); },
       },
-      {
-        id: "switch-workspace",
-        label: "Switch Workspace...",
-        category: "Workspace",
-        shortcut: "Cmd+O",
-        keywords: "folder directory cwd project recent open",
-        run: () => { void openSwitchWorkspacePrompt(); },
-      },
-      {
-        id: "open-git-diff",
-        label: "Open Git Diff & Commit",
-        category: "Workspace",
-        keywords: "git commit stage diff status",
-        run: () => {
-          applyNavigationTarget({ route: "coding", tab: "diff" });
-        },
-      },
-      {
-        id: "export-durable-md",
-        label: "Export Current Durable (.md)",
-        category: "Session",
-        keywords: "markdown download conversation save durable export",
-        run: () => { exportCurrentDurableMarkdown(); },
-      },
+      ...Array.from(paletteActions.values()),
       {
         id: "toggle-inspector",
         label: "Toggle Inspector",
@@ -2118,6 +2102,17 @@ function createPiggyShell(): PiggyShell & {
         ],
       },
     ];
+    for (const extra of shortcutHelps.values()) {
+      const targetGroup = extra.group || "Plugins";
+      let grp = groups.find((g) => g.title.toLowerCase() === targetGroup.toLowerCase());
+      if (!grp) {
+        grp = { title: targetGroup, items: [] };
+        groups.push(grp);
+      }
+      if (!grp.items.some((it) => it.keys.join("+") === extra.keys && it.label === extra.description)) {
+        grp.items.push({ keys: [extra.keys], label: extra.description });
+      }
+    }
 
     groups.forEach((group) => {
       const section = document.createElement("div");
@@ -2970,6 +2965,8 @@ function createPiggyShell(): PiggyShell & {
     registerTheme,
     registerToolCard,
     getToolCard,
+    registerPaletteAction,
+    registerShortcutHelp,
     getViews,
     getState: () => state,
     setState,

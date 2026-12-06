@@ -87,6 +87,8 @@ type Options struct {
 	URL     string // Public HTTP URL of the Piggy server (can be set later via SetURL).
 	// DisableChord skips starting chord/nextnode/app (useful for unit tests that only need durable/instance state).
 	DisableChord bool
+	// Minimal skips seeding additive Piggy extras plugins (also enabled via PIGGY_MINIMAL=1|true).
+	Minimal bool
 	// Harness supplies model, tool registry, and environment collaborators for native work.
 	Harness durableharness.HarnessOptions
 }
@@ -323,6 +325,17 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	if err := SeedOpsP4Plugins(builtinDir); err != nil {
 		return nil, fmt.Errorf("seed ops p4 plugins: %w", err)
+	}
+	minimal := opts.Minimal
+	if !minimal {
+		if v := strings.TrimSpace(os.Getenv("PIGGY_MINIMAL")); v == "1" || strings.EqualFold(v, "true") {
+			minimal = true
+		}
+	}
+	if !minimal {
+		if err := SeedExtrasPlugins(builtinDir); err != nil {
+			return nil, fmt.Errorf("seed extras plugins: %w", err)
+		}
 	}
 
 	apiModulePath := filepath.Join(apiDir, "v1.mjs")

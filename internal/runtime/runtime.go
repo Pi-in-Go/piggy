@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/chord/delta"
 	"github.com/MichaelKinsy/PiG/chord/next/contracts"
 	"github.com/MichaelKinsy/PiG/chord/next/data"
@@ -16,7 +17,7 @@ import (
 	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
 	nodesurfaces "github.com/MichaelKinsy/PiG/chord/nextnode/surfaces"
 	"github.com/MichaelKinsy/PiG/durable"
-	durablesession "github.com/MichaelKinsy/PiG/durable/session"
+	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
 	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
 	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
 	"net/http"
@@ -87,6 +88,8 @@ type Options struct {
 	URL     string // Public HTTP URL of the Piggy server (can be set later via SetURL).
 	// DisableChord skips starting chord/nextnode/app (useful for unit tests that only need durable/instance state).
 	DisableChord bool
+	// Harness supplies model, tool registry, and environment collaborators for native work.
+	Harness durableharness.HarnessOptions
 }
 
 // InstanceMetadata is persisted atomically to <dataDir>/instance.json while running.
@@ -210,7 +213,7 @@ type Runtime struct {
 	chordErrors []string
 
 	durableStorage *durablesqlite.SqliteStorage
-	durableSession *durablesession.SessionImpl
+	durableSession durableharness.Harness
 	durableActive  bool
 	durableError   string
 
@@ -347,15 +350,26 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		failedPlugins:     map[string]string{},
 	}
 
-	// 1. Open real Durable SQLite storage + Session kernel (pure-Go modernc.org/sqlite).
+	// One Harness owns the SQLite session line and recovers persisted work before serving.
 	storage, err := durablenode.OpenNodeSqliteStorage(durablePath, durablenode.NodeSqliteStorageOptions{})
 	if err != nil {
-		rt.durableError = err.Error()
-	} else {
-		rt.durableStorage = storage
-		rt.durableSession = durablesession.CreateSession(storage)
-		rt.durableActive = true
+		return nil, fmt.Errorf("open durable storage: %w", err)
 	}
+	harnessOptions := opts.Harness
+	if harnessOptions.Models == nil && harnessOptions.ModelsFunc == nil {
+		harnessOptions.Models = ai.CreateModels()
+	}
+	if harnessOptions.Registry == nil {
+		harnessOptions.Registry = durableharness.CreateRegistry()
+	}
+	h, err := durableharness.OpenHarness(ctx, storage, harnessOptions)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("open durable harness: %w", err), storage.Close(ctx))
+	}
+	rt.durableStorage = storage
+	rt.durableSession = h
+	rt.durableActive = true
+	h.Resume()
 
 	// 2. Boot real chord/nextnode/app server on 127.0.0.1:0.
 	if !opts.DisableChord {
@@ -583,7 +597,14 @@ func (r *Runtime) PluginsDir() string { return r.userPluginsDir }
 func (r *Runtime) BuiltinPluginsDir() string { return r.builtinPluginsDir }
 
 // DurableSession returns the underlying Durable session kernel (nil if Durable failed to open).
-func (r *Runtime) DurableSession() *durablesession.SessionImpl {
+func (r *Runtime) DurableSession() durable.Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.durableSession
+}
+
+// DurableHarness returns the native conversation and task engine.
+func (r *Runtime) DurableHarness() durableharness.Harness {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.durableSession

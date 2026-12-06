@@ -415,9 +415,21 @@ export interface SessionInfo {
   harness: string;
   cwd: string;
   path?: string;
+  filePath?: string;
   title?: string;
+  project?: string;
   updatedAt?: string;
   messageCount?: number;
+}
+
+export interface ModelInfo {
+  id: string;
+  provider?: string;
+  model?: string;
+  context?: string;
+  maxOut?: string;
+  thinking?: boolean;
+  images?: boolean;
 }
 
 export interface ChatMessage {
@@ -427,18 +439,22 @@ export interface ChatMessage {
   harness?: string;
   timestamp: string;
   streaming?: boolean;
-  toolCalls?: Array<{ name: string; input?: string; output?: string; status?: string }>;
+  thinking?: string;
+  toolCalls?: Array<{ id?: string; name: string; input?: string; output?: string; status?: string }>;
 }
 
 export interface ShellState {
   theme: "dark" | "light";
   activeRoute: "home" | "coding" | "sessions" | "plugins";
   activeHarness: string;
+  models: ModelInfo[];
+  activeModel: string;
   cwd: string;
   harnesses: HarnessInfo[];
   sessions: SessionInfo[];
   activeSessionId: string | null;
   activeSessionPath: string | null;
+  activeSessionTitle: string | null;
   messages: ChatMessage[];
   streaming: boolean;
   activeRunId: string | null;
@@ -487,13 +503,14 @@ export interface PiggyShell {
   apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T>;
   applyPlugins(): Promise<any>;
   refreshData(): Promise<void>;
-  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string }): Promise<void>;
+  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string }): Promise<void>;
   stopRun(runId?: string): Promise<void>;
-  selectSession(session: SessionInfo): void;
+  selectSession(session: SessionInfo): Promise<void>;
   selectFile(relPath: string): Promise<void>;
   toggleTheme(): void;
   setRoute(route: ShellState["activeRoute"]): void;
   setHarness(harnessId: string): void;
+  setModel(modelId: string): void;
 }
 
 export function getShell(): PiggyShell {
@@ -551,6 +568,7 @@ import * as piggyWebAPI from "./piggy-web-api.ts";
 import type {
   ChatMessage,
   FacetHost,
+  ModelInfo,
   PiggyShell,
   SessionInfo,
   ShellState,
@@ -586,15 +604,21 @@ function createPiggyShell(): PiggyShell & {
   syncWebScripts: (set?: WebScriptSet | null) => Promise<void>;
   mount: (root: HTMLElement) => void;
 } {
+  const savedModel = (() => {
+    try { return localStorage.getItem("piggy.model") || ""; } catch { return ""; }
+  })();
   let state: ShellState = {
     theme: (localStorage.getItem("piggy.theme") === "light" ? "light" : "dark"),
-    activeRoute: "coding",
+    activeRoute: "home",
     activeHarness: "pig",
+    models: [],
+    activeModel: savedModel,
     cwd: "",
     harnesses: [],
     sessions: [],
     activeSessionId: null,
     activeSessionPath: null,
+    activeSessionTitle: null,
     messages: [],
     streaming: false,
     activeRunId: null,
@@ -828,10 +852,11 @@ function createPiggyShell(): PiggyShell & {
 
   async function refreshData() {
     try {
-      const [rt, fl, sess] = await Promise.all([
+      const [rt, fl, sess, mdl] = await Promise.all([
         apiFetch<any>("/api/runtime").catch(() => null),
         apiFetch<any>("/api/fleet").catch(() => null),
         apiFetch<any>("/api/sessions").catch(() => null),
+        apiFetch<any>("/api/models").catch(() => null),
       ]);
       const harnesses = Array.isArray(fl?.harnesses) ? fl.harnesses : state.harnesses;
       let activeHarness = state.activeHarness;
@@ -839,13 +864,25 @@ function createPiggyShell(): PiggyShell & {
         const pig = harnesses.find((h: any) => h.id === "pig");
         activeHarness = pig ? pig.id : harnesses[0].id;
       }
+      const models: ModelInfo[] = Array.isArray(mdl?.models) ? mdl.models : state.models;
+      let activeModel = state.activeModel;
+      if (!activeModel && typeof mdl?.defaultModel === "string" && mdl.defaultModel) {
+        activeModel = mdl.defaultModel;
+      }
       const cwd = state.cwd || rt?.cwd || "";
+      const flatSessions: SessionInfo[] = Array.isArray(sess?.sessions)
+        ? sess.sessions
+        : Array.isArray(sess?.groups)
+          ? sess.groups.flatMap((g: any) => Array.isArray(g?.sessions) ? g.sessions : [])
+          : state.sessions;
       setState({
         runtime: rt ?? state.runtime,
         harnesses,
         activeHarness,
+        models,
+        activeModel,
         cwd,
-        sessions: Array.isArray(sess?.sessions) ? sess.sessions : state.sessions,
+        sessions: flatSessions,
       });
       if (rt?.webScripts) {
         await syncWebScripts(rt.webScripts);
@@ -887,10 +924,11 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
-  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string }) {
+  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string }) {
     const text = (prompt || "").trim();
     if (!text || state.streaming) return;
     const harness = opts?.harness || state.activeHarness || "pig";
+    const model = opts?.model !== undefined ? opts.model : state.activeModel;
     const userMsg: ChatMessage = {
       id: "u-" + Date.now(),
       role: "user",
@@ -924,6 +962,7 @@ function createPiggyShell(): PiggyShell & {
           prompt: text,
           cwd: opts?.cwd || state.cwd,
           sessionPath: opts?.sessionPath || state.activeSessionPath || "",
+          model: model || "",
         }),
       });
       const runId = res.headers.get("X-Piggy-Run-ID");
@@ -986,14 +1025,52 @@ function createPiggyShell(): PiggyShell & {
     setState({ streaming: false, activeRunId: null });
   }
 
-  function selectSession(session: SessionInfo) {
+  async function selectSession(session: SessionInfo) {
+    const sessPath = session.path || session.filePath || "";
+    const sessTitle = session.title || session.id;
     setState({
       activeSessionId: session.id,
-      activeSessionPath: session.path || null,
+      activeSessionPath: sessPath || null,
+      activeSessionTitle: sessTitle,
       activeHarness: session.harness || state.activeHarness,
       cwd: session.cwd || state.cwd,
       activeRoute: "coding",
     });
+    let loadedMsgs: any[] = [];
+    if (sessPath) {
+      try {
+        const res = await apiFetch<any>("/api/sessions/messages?path=" + encodeURIComponent(sessPath));
+        if (Array.isArray(res?.messages)) {
+          loadedMsgs = res.messages;
+        }
+      } catch (err) {
+        console.error("[piggy] failed to load session messages:", err);
+      }
+    }
+    const normalized: ChatMessage[] = loadedMsgs.map((m: any, idx: number) => ({
+      id: String(m.id || ("m-" + idx)),
+      role: (m.role === "user" || m.role === "system" ? m.role : "assistant"),
+      content: String(m.text ?? m.content ?? ""),
+      harness: session.harness || state.activeHarness,
+      timestamp: String(m.timestamp || ""),
+      thinking: m.thinking ? String(m.thinking) : "",
+      toolCalls: Array.isArray(m.tools)
+        ? m.tools.map((t: any) => ({
+            id: t.id ? String(t.id) : undefined,
+            name: String(t.name || "tool"),
+            input: t.args ? String(t.args) : "",
+            output: t.result ? String(t.result) : "",
+            status: t.status ? String(t.status) : "done",
+          }))
+        : [],
+    }));
+    setState({
+      messages: normalized,
+      activeRoute: "coding",
+    });
+    window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
+      detail: { session: { ...session, path: sessPath }, messages: loadedMsgs },
+    }));
   }
 
   async function selectFile(relPath: string) {
@@ -1021,6 +1098,11 @@ function createPiggyShell(): PiggyShell & {
     setState({ activeHarness: harnessId });
   }
 
+  function setModel(modelId: string) {
+    const val = String(modelId || "");
+    try { localStorage.setItem("piggy.model", val); } catch {}
+    setState({ activeModel: val });
+  }
   function renderSlotViews(container: HTMLElement, slot: SlotName): number {
     const slotViews = getViews(slot);
     container.innerHTML = "";
@@ -1052,32 +1134,48 @@ function createPiggyShell(): PiggyShell & {
     const insViews = getViews("inspector");
     if (insViews.length === 0) return 0;
     if (!activeInspectorId || !insViews.some((v) => v.id === activeInspectorId)) {
-      activeInspectorId = insViews[0].id;
+      const primary = insViews.find((v) => v.id === "piggy.coding.inspector") || insViews[0];
+      activeInspectorId = primary.id;
     }
+    container.innerHTML = "";
     const bar = document.createElement("div");
-    bar.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--bg-elev);flex-shrink:0;";
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);" +
+      "background:var(--bg-elev);flex-shrink:0;";
+    const lbl = document.createElement("span");
+    lbl.textContent = "Panel";
+    lbl.style.cssText =
+      "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);flex-shrink:0;";
+    const sel = document.createElement("select");
+    sel.title = "Select inspector panel";
+    sel.style.cssText =
+      "flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+      "border-radius:7px;padding:5px 8px;font-size:12px;font-weight:600;cursor:pointer;outline:none;";
     for (const v of insViews) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = v.title || v.id;
-      const isAct = v.id === activeInspectorId;
-      b.style.cssText =
-        "padding:4px 9px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid " +
-        (isAct ? "var(--accent)" : "var(--border)") +
-        ";background:" + (isAct ? "var(--accent)" : "var(--bg)") +
-        ";color:" + (isAct ? "var(--on-accent)" : "var(--text-muted)") + ";";
-      b.onclick = () => {
-        activeInspectorId = v.id;
-        scheduleRender();
-      };
-      bar.appendChild(b);
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.title || v.id;
+      if (v.id === activeInspectorId) opt.selected = true;
+      sel.appendChild(opt);
     }
+    sel.onchange = () => {
+      activeInspectorId = sel.value;
+      scheduleRender();
+    };
+    bar.append(lbl, sel);
     container.appendChild(bar);
+
     const bodyEl = document.createElement("div");
-    bodyEl.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:10px;";
+    bodyEl.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
     const chosen = insViews.find((v) => v.id === activeInspectorId) || insViews[0];
+    const oldCleanup = renderCleanups.get("inspector:" + chosen.id);
+    if (oldCleanup) {
+      renderCleanups.delete("inspector:" + chosen.id);
+      try { oldCleanup(); } catch (_) {}
+    }
     const hostEl = document.createElement("div");
     hostEl.className = "pg-slot-view";
+    hostEl.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;";
     hostEl.dataset.viewId = chosen.id;
     hostEl.dataset.plugin = chosen.pluginName;
     bodyEl.appendChild(hostEl);
@@ -1092,22 +1190,32 @@ function createPiggyShell(): PiggyShell & {
   }
 
   function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
+    mainEl.innerHTML = "";
     const mainScroll = document.createElement("div");
     mainScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px;";
-    if (state.messages.length === 0 && getViews("home").length > 0 && state.activeRoute !== "coding") {
+    const showHome = state.activeRoute === "home" && !state.activeSessionId && state.messages.length === 0 && getViews("home").length > 0;
+    if (showHome) {
       renderSlotViews(mainScroll, "home");
-    } else if (renderSlotViews(mainScroll, "transcript") === 0) {
+      const homeView = mainScroll.firstElementChild as HTMLElement | null;
+      if (homeView) {
+        homeView.style.cssText = "flex:1;min-height:100%;display:flex;align-items:center;justify-content:center;";
+      }
+    } else if (renderSlotViews(mainScroll, "transcript") > 0) {
+      const trView = mainScroll.firstElementChild as HTMLElement | null;
+      if (trView) {
+        trView.style.cssText = "flex:1;min-height:100%;display:flex;flex-direction:column;";
+      }
+    } else {
       renderSlotViews(mainScroll, "home");
     }
     mainEl.appendChild(mainScroll);
     const composerWrap = document.createElement("div");
-    composerWrap.style.cssText = "flex-shrink:0;border-top:1px solid var(--border);background:var(--bg-elev);padding:10px 14px;";
+    composerWrap.style.cssText = "flex-shrink:0;border-top:1px solid var(--border);background:var(--bg-elev);";
     renderSlotViews(composerWrap, "composer");
     const ta = composerWrap.querySelector<HTMLTextAreaElement>("textarea");
     if (ta && draftValue && !ta.value) ta.value = draftValue;
     mainEl.appendChild(composerWrap);
   }
-
   function renderDefaultShell(root: HTMLElement) {
     // Preserve composer draft across re-renders
     const existingInput = root.querySelector<HTMLTextAreaElement>("textarea");
@@ -1341,6 +1449,7 @@ function createPiggyShell(): PiggyShell & {
     toggleTheme,
     setRoute,
     setHarness,
+    setModel,
     loadPluginFacet,
     syncWebScripts,
     mount(root: HTMLElement) {

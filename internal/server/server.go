@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/plugins/apply", s.handlePluginsApply)
 	s.mux.HandleFunc("/api/fleet", s.handleFleet)
 	s.mux.HandleFunc("/api/sessions", s.handleSessions)
+	s.mux.HandleFunc("/api/sessions/messages", s.handleSessionMessages)
+	s.mux.HandleFunc("/api/models", s.handleModels)
 	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("/api/workspace/file", s.handleWorkspaceFile)
 	s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
@@ -416,6 +419,61 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"sessions": sessions,
 		"groups":   groups,
 		"count":    len(sessions),
+	})
+}
+
+func (s *Server) handleSessionMessages(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	sessionPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if sessionPath == "" {
+		writeJSONError(w, http.StatusBadRequest, "missing path query parameter")
+		return
+	}
+	maxMessages := fleet.DefaultMaxSessionMessages
+	if rawMax := strings.TrimSpace(r.URL.Query().Get("max")); rawMax != "" {
+		if n, err := strconv.Atoi(rawMax); err == nil && n > 0 {
+			if n > 2000 {
+				n = 2000
+			}
+			maxMessages = n
+		}
+	}
+	messages, err := fleet.ReadSessionMessagesInHome(sessionPath, s.cfg.HomeDir, maxMessages)
+	if err != nil {
+		switch {
+		case errors.Is(err, fleet.ErrPathOutsideSessionRoots):
+			writeJSONError(w, http.StatusForbidden, err.Error())
+		case os.IsNotExist(err):
+			writeJSONError(w, http.StatusNotFound, "session file not found")
+		default:
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":     sessionPath,
+		"messages": messages,
+		"count":    len(messages),
+	})
+}
+
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	models := fleet.DiscoverModels(s.cfg.BinDirs...)
+	defaultModel := ""
+	if len(models) > 0 {
+		defaultModel = models[0].ID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"models":       models,
+		"count":        len(models),
+		"defaultModel": defaultModel,
 	})
 }
 

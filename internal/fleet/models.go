@@ -1,0 +1,163 @@
+package fleet
+
+import (
+	"context"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ModelOption describes an available LLM model discovered from the pig CLI.
+type ModelOption struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Context  string `json:"context"`
+	MaxOut   string `json:"maxOut"`
+	Thinking bool   `json:"thinking"`
+	Images   bool   `json:"images"`
+}
+
+const (
+	modelCacheTTL     = 60 * time.Second
+	modelProbeTimeout = 5 * time.Second
+)
+
+type modelCacheEntry struct {
+	models    []ModelOption
+	fetchedAt time.Time
+}
+
+var (
+	modelCacheMu sync.Mutex
+	modelCache   = make(map[string]modelCacheEntry)
+)
+
+// DiscoverModels locates the pig binary via DiscoverHarnesses(binDirs...), invokes
+// `pig --list-models` with a 5s timeout, parses the tabular output, and caches
+// the result in memory for 60s.
+func DiscoverModels(binDirs ...string) []ModelOption {
+	pigBin := findPigBinary(binDirs...)
+	if pigBin == "" {
+		return []ModelOption{}
+	}
+
+	now := time.Now()
+	modelCacheMu.Lock()
+	if entry, ok := modelCache[pigBin]; ok && now.Sub(entry.fetchedAt) < modelCacheTTL {
+		out := make([]ModelOption, len(entry.models))
+		copy(out, entry.models)
+		modelCacheMu.Unlock()
+		return out
+	}
+	modelCacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), modelProbeTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, pigBin, "--list-models")
+	raw, err := cmd.Output()
+	if err != nil {
+		return []ModelOption{}
+	}
+
+	models := parseModelsTable(string(raw))
+
+	modelCacheMu.Lock()
+	modelCache[pigBin] = modelCacheEntry{
+		models:    models,
+		fetchedAt: time.Now(),
+	}
+	modelCacheMu.Unlock()
+
+	out := make([]ModelOption, len(models))
+	copy(out, models)
+	return out
+}
+
+// ResetModelCache clears the in-memory model discovery cache (useful for tests).
+func ResetModelCache() {
+	modelCacheMu.Lock()
+	modelCache = make(map[string]modelCacheEntry)
+	modelCacheMu.Unlock()
+}
+
+func findPigBinary(binDirs ...string) string {
+	harnesses := DiscoverHarnesses(binDirs...)
+	// Prefer exact "pig" binary first.
+	for _, h := range harnesses {
+		if h.ID == "pig" && h.BinaryPath != "" {
+			return h.BinaryPath
+		}
+	}
+	// Fallback to any pig-* harness binary if exact "pig" is not present.
+	if len(harnesses) > 0 && harnesses[0].BinaryPath != "" {
+		return harnesses[0].BinaryPath
+	}
+	// Only fall back to PATH lookup when caller didn't constrain binDirs.
+	if len(binDirs) == 0 {
+		if p, err := exec.LookPath("pig"); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func parseModelsTable(raw string) []ModelOption {
+	lines := strings.Split(raw, "\n")
+	models := make([]ModelOption, 0, len(lines))
+	seen := make(map[string]bool)
+
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		// Skip header row ("provider  model  context  max-out  thinking  images")
+		if strings.EqualFold(fields[0], "provider") && strings.EqualFold(fields[1], "model") {
+			continue
+		}
+		// Skip decorative separator lines (e.g. "----")
+		if strings.Trim(fields[0], "-=_") == "" {
+			continue
+		}
+
+		provider := fields[0]
+		model := fields[1]
+		id := provider + "/" + model
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+
+		opt := ModelOption{
+			ID:       id,
+			Provider: provider,
+			Model:    model,
+		}
+		if len(fields) >= 3 {
+			opt.Context = fields[2]
+		}
+		if len(fields) >= 4 {
+			opt.MaxOut = fields[3]
+		}
+		if len(fields) >= 5 {
+			opt.Thinking = parseBoolField(fields[4])
+		}
+		if len(fields) >= 6 {
+			opt.Images = parseBoolField(fields[5])
+		}
+		models = append(models, opt)
+	}
+	return models
+}
+
+func parseBoolField(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "yes", "true", "1", "y":
+		return true
+	default:
+		return false
+	}
+}

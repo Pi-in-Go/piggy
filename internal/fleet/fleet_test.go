@@ -2,8 +2,11 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -200,4 +203,151 @@ func TestWorkspacePathContainmentAndPreview(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = GitDiff(ctx, root)
+}
+
+func TestReadSessionMessagesFormatsAndContainment(t *testing.T) {
+	home := t.TempDir()
+	outside := t.TempDir()
+
+	// 1. PiG v3 session with text, thinking, toolCall, and toolResult
+	pigDir := filepath.Join(home, ".pig", "agent", "sessions", "proj")
+	if err := os.MkdirAll(pigDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pigFile := filepath.Join(pigDir, "s1.jsonl")
+	pigContent := strings.Join([]string{
+		`{"type":"session","version":3,"id":"s1","cwd":"/tmp/proj"}`,
+		`{"type":"message","id":"sys1","timestamp":"2026-12-05T01:00:00Z","message":{"role":"system","content":"internal prompt"}}`,
+		`{"type":"message","id":"u1","timestamp":"2026-12-05T01:00:01Z","message":{"role":"user","content":[{"type":"text","text":"Check main.go"}]}}`,
+		`{"type":"message","id":"a1","timestamp":"2026-12-05T01:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Inspecting file"},{"type":"text","text":"Reading main.go now."},{"type":"toolCall","id":"tc1","name":"read","arguments":{"path":"main.go"}}]}}`,
+		`{"type":"message","id":"tr1","timestamp":"2026-12-05T01:00:03Z","message":{"role":"toolResult","toolCallId":"tc1","toolName":"read","isError":false,"content":[{"type":"text","text":"package main"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(pigFile, []byte(pigContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	msgs, err := ReadSessionMessagesInHome(pigFile, home, 50)
+	if err != nil {
+		t.Fatalf("ReadSessionMessagesInHome(pig) failed: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 messages (system skipped, toolResult merged), got %d: %+v", len(msgs), msgs)
+	}
+	if msgs[0].Role != "user" || msgs[0].Text != "Check main.go" || msgs[0].ID != "u1" {
+		t.Errorf("unexpected user message: %+v", msgs[0])
+	}
+	if msgs[1].Role != "assistant" || msgs[1].Text != "Reading main.go now." || msgs[1].Thinking != "Inspecting file" {
+		t.Errorf("unexpected assistant message: %+v", msgs[1])
+	}
+	if len(msgs[1].Tools) != 1 || msgs[1].Tools[0].Name != "read" || msgs[1].Tools[0].Status != "done" || msgs[1].Tools[0].Result != "package main" {
+		t.Errorf("unexpected assistant tools: %+v", msgs[1].Tools)
+	}
+
+	// 2. Codex rollout session
+	codexDir := filepath.Join(home, ".codex", "sessions", "2026", "12", "05")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	codexFile := filepath.Join(codexDir, "rollout-abc.jsonl")
+	codexContent := strings.Join([]string{
+		`{"type":"session_meta","timestamp":"2026-12-05T02:00:00Z","payload":{"id":"abc","cwd":"/tmp/proj"}}`,
+		`{"type":"response_item","timestamp":"2026-12-05T02:00:01Z","payload":{"type":"message","id":"c1","role":"user","content":[{"type":"input_text","text":"Fix bug"}]}}`,
+		`{"type":"response_item","timestamp":"2026-12-05T02:00:02Z","payload":{"type":"message","id":"c2","role":"assistant","content":[{"type":"output_text","text":"Fixed it."}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(codexFile, []byte(codexContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	codexMsgs, err := ReadSessionMessagesInHome(codexFile, home, 50)
+	if err != nil {
+		t.Fatalf("ReadSessionMessagesInHome(codex) failed: %v", err)
+	}
+	if len(codexMsgs) != 2 || codexMsgs[0].Text != "Fix bug" || codexMsgs[1].Text != "Fixed it." {
+		t.Fatalf("unexpected codex messages: %+v", codexMsgs)
+	}
+
+	// 3. DSH v4 session + maxMessages cap (keeps most recent)
+	dshDir := filepath.Join(home, ".dsh", "sessions")
+	if err := os.MkdirAll(dshDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dshFile := filepath.Join(dshDir, "dsh1.jsonl")
+	var dshLines []string
+	for i := 1; i <= 5; i++ {
+		dshLines = append(dshLines, fmt.Sprintf(`{"type":"user/message","id":"d%d","timestamp":"2026-12-05T03:00:0%dZ","data":{"text":"msg %d"}}`, i, i, i))
+	}
+	if err := os.WriteFile(dshFile, []byte(strings.Join(dshLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dshMsgs, err := ReadSessionMessagesInHome(dshFile, home, 2)
+	if err != nil {
+		t.Fatalf("ReadSessionMessagesInHome(dsh) failed: %v", err)
+	}
+	if len(dshMsgs) != 2 || dshMsgs[0].Text != "msg 4" || dshMsgs[1].Text != "msg 5" {
+		t.Fatalf("expected last 2 DSH messages, got %+v", dshMsgs)
+	}
+
+	// 4. Security: outside root and symlink escape must be rejected with ErrPathOutsideSessionRoots
+	secretFile := filepath.Join(outside, "secret.jsonl")
+	if err := os.WriteFile(secretFile, []byte(`{"role":"user","content":"secret"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	escapeLink := filepath.Join(pigDir, "escape.jsonl")
+	_ = os.Symlink(secretFile, escapeLink)
+
+	for _, bad := range []string{secretFile, escapeLink, "/etc/passwd", filepath.Join(home, ".ssh", "id_rsa"), ""} {
+		if _, err := ReadSessionMessagesInHome(bad, home, 50); !errors.Is(err, ErrPathOutsideSessionRoots) {
+			t.Errorf("ReadSessionMessagesInHome(%q) err = %v, want ErrPathOutsideSessionRoots", bad, err)
+		}
+	}
+}
+
+func TestDiscoverModelsParsesTableAndCaches(t *testing.T) {
+	ResetModelCache()
+	t.Cleanup(ResetModelCache)
+
+	binDir := t.TempDir()
+	countFile := filepath.Join(binDir, "invocations")
+	fakePig := filepath.Join(binDir, "pig")
+	script := fmt.Sprintf(`#!/bin/sh
+echo x >> %q
+cat <<'EOF'
+provider        model               context  max-out  thinking  images
+github-copilot  claude-sonnet-5.5   1M       128K     yes       yes
+mainstai        qwen3.8-27b         256.8K   32.8K    yes       no
+mainstai        claude-opus-4.8     264K     32.8K    no        no
+EOF
+`, countFile)
+	if err := os.WriteFile(fakePig, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	models := DiscoverModels(binDir)
+	if len(models) != 3 {
+		t.Fatalf("DiscoverModels() len = %d, want 3: %+v", len(models), models)
+	}
+	if models[0].ID != "github-copilot/claude-sonnet-5.5" || models[0].Provider != "github-copilot" ||
+		models[0].Model != "claude-sonnet-5.5" || models[0].Context != "1M" || models[0].MaxOut != "128K" ||
+		!models[0].Thinking || !models[0].Images {
+		t.Errorf("unexpected first model: %+v", models[0])
+	}
+	if models[1].ID != "mainstai/qwen3.8-27b" || !models[1].Thinking || models[1].Images {
+		t.Errorf("unexpected second model: %+v", models[1])
+	}
+	if models[2].ID != "mainstai/claude-opus-4.8" || models[2].Thinking || models[2].Images {
+		t.Errorf("unexpected third model: %+v", models[2])
+	}
+
+	// Second call should hit 60s in-memory cache without re-executing pig.
+	models2 := DiscoverModels(binDir)
+	if len(models2) != 3 {
+		t.Fatalf("cached DiscoverModels() len = %d, want 3", len(models2))
+	}
+	rawCount, err := os.ReadFile(countFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(strings.Fields(string(rawCount))); got != 1 {
+		t.Fatalf("expected pig --list-models to run once due to cache, ran %d times", got)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -209,4 +210,78 @@ func TestSeedCoreP4Plugins(t *testing.T) {
 	if err != nil || string(gotMarker) != "keep-me" {
 		t.Fatalf("expected existing plugin dir preserved, got %q err=%v", string(gotMarker), err)
 	}
+}
+
+// TestResolveSkinHarnessBootRace executes the real resolveSkinHarness implementation from
+// piggyWebEntryTS in Node (when available) to prove missingHarness stays null until the
+// harness list has loaded once, then resolves to null when installed or wanted when absent.
+func TestResolveSkinHarnessBootRace(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("web_entry.go")); err != nil {
+		t.Fatalf("web_entry.go not readable: %v", err)
+	}
+	// Extract resolveSkinHarness function directly from piggyWebEntryTS so the test exercises the real code.
+	start := strings.Index(piggyWebEntryTS, "function resolveSkinHarness(")
+	if start < 0 {
+		t.Fatal("resolveSkinHarness not found in piggyWebEntryTS")
+	}
+	end := strings.Index(piggyWebEntryTS[start:], "\n  }\n")
+	if end < 0 {
+		t.Fatal("could not find end of resolveSkinHarness in piggyWebEntryTS")
+	}
+	fnSrc := piggyWebEntryTS[start : start+end+4]
+	if !strings.Contains(fnSrc, "loaded") || !strings.Contains(piggyWebEntryTS, "harnessesLoaded = true") {
+		t.Fatalf("expected harnessesLoaded guard in resolveSkinHarness and refreshData; got:\n%s", fnSrc)
+	}
+	// Verify refreshData re-resolves active skin harness after syncWebScripts.
+	syncIdx := strings.Index(piggyWebEntryTS, "await syncWebScripts(rt.webScripts)")
+	if syncIdx < 0 {
+		t.Fatal("await syncWebScripts(rt.webScripts) not found in piggyWebEntryTS")
+	}
+	afterSync := piggyWebEntryTS[syncIdx : syncIdx+450]
+	if !strings.Contains(afterSync, "resolveSkinHarness(postSkin, state.harnesses, true)") {
+		t.Fatalf("expected post-syncWebScripts resolveSkinHarness re-resolution, got:\n%s", afterSync)
+	}
+	// Also run the extracted function in node if node is on PATH (fails on the old unguarded order).
+	nodePath, err := lookPathNode()
+	if err != nil {
+		return
+	}
+	// Strip TS type annotations for direct execution in node.
+	jsFn := strings.ReplaceAll(fnSrc, "skin: RegisteredSkin | undefined, harnesses: Array<{ id: string }>, loaded = harnessesLoaded): { activeHarness?: string; missingHarness: string | null }", "skin, harnesses, loaded = harnessesLoaded)")
+	script := `let harnessesLoaded = false;` + "\n" + jsFn + `
+const skin = { id: "s1", harnessId: "pig-opencode" };
+// 1. Before /api/fleet loads (harnessesLoaded=false, harnesses=[]): must NOT flag missingHarness.
+const rBoot = resolveSkinHarness(skin, []);
+if (rBoot.missingHarness !== null) {
+  console.error("BOOT RACE: expected missingHarness=null before load, got", rBoot);
+  process.exit(1);
+}
+// 2. After /api/fleet loads with harness installed: activeHarness selected, missingHarness=null.
+harnessesLoaded = true;
+const rInstalled = resolveSkinHarness(skin, [{ id: "pig" }, { id: "pig-opencode" }]);
+if (rInstalled.activeHarness !== "pig-opencode" || rInstalled.missingHarness !== null) {
+  console.error("INSTALLED: unexpected", rInstalled);
+  process.exit(2);
+}
+// 3. After /api/fleet loads without harness: missingHarness="pig-opencode".
+const rAbsent = resolveSkinHarness(skin, [{ id: "pig" }]);
+if (rAbsent.missingHarness !== "pig-opencode") {
+  console.error("ABSENT: expected missingHarness=pig-opencode, got", rAbsent);
+  process.exit(3);
+}
+`
+	out, err := runNodeScript(nodePath, script)
+	if err != nil {
+		t.Fatalf("node resolveSkinHarness check failed: %v\n%s", err, out)
+	}
+}
+
+func lookPathNode() (string, error) {
+	return exec.LookPath("node")
+}
+
+func runNodeScript(nodePath, script string) (string, error) {
+	cmd := exec.Command(nodePath, "-e", script)
+	b, err := cmd.CombinedOutput()
+	return string(b), err
 }

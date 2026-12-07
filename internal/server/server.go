@@ -31,27 +31,28 @@ var staticFS embed.FS
 
 // Config configures the Piggy HTTP server.
 type Config struct {
-	Host         string
-	Port         int
-	AllowRemote  bool
-	CWD          string
-	HomeDir      string
-	IsolatedRoot string
-	BinDirs      []string
-	Runtime      *runtime.Runtime
-	OnStop       func()
+	Host                string
+	Port                int
+	AllowRemote         bool
+	AllowRemoteTerminal bool
+	CWD                 string
+	HomeDir             string
+	IsolatedRoot        string
+	BinDirs             []string
+	Runtime             *runtime.Runtime
+	OnStop              func()
 }
 
 // Server serves the Piggy multi-harness web UI and REST/SSE API.
 type Server struct {
-	cfg    Config
-	runner *harness.Runner
-	mux    *http.ServeMux
-	http   *http.Server
+	cfg       Config
+	runner    *harness.Runner
+	terminals *terminalManager
+	mux       *http.ServeMux
+	http      *http.Server
 
-	cwdMu     sync.RWMutex
-	activeCWD string
-
+	cwdMu      sync.RWMutex
+	activeCWD  string
 	proxyMu    sync.Mutex
 	proxyURL   string
 	chordProxy *httputil.ReverseProxy
@@ -119,6 +120,7 @@ func New(cfg Config) (*Server, error) {
 		cfg:       cfg,
 		activeCWD: cfg.CWD,
 		runner:    harness.NewRunner(),
+		terminals: newTerminalManager(defaultMaxTerminals),
 		mux:       http.NewServeMux(),
 	}
 	s.registerRoutes()
@@ -203,6 +205,7 @@ func (s *Server) Serve(ln net.Listener) error {
 // Shutdown cancels active harness runs and gracefully shuts down the HTTP server.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.runner.Stop("")
+	s.terminals.closeAll()
 	return s.http.Shutdown(ctx)
 }
 
@@ -243,6 +246,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/chat/pending", s.handleChatPending)
 	s.mux.HandleFunc("/api/chat/respond", s.guardMutation(s.handleChatRespond))
 	s.mux.HandleFunc("/api/chat/steer", s.guardMutation(s.handleChatSteer))
+	s.mux.HandleFunc("/api/terminals", s.handleTerminals)
+	s.mux.HandleFunc("/api/terminals/", s.handleTerminalSubroute)
 	s.mux.HandleFunc("/plugins/", s.handlePluginAsset)
 	s.mux.HandleFunc("/api/durable/conversations", s.guardMutation(s.handleDurableConversations))
 	s.mux.HandleFunc("/api/durable/conversations/", s.guardMutation(s.handleDurableConversationSubroute))
@@ -994,6 +999,8 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 		s.handleDurableConversationFork(w, r, convID)
 	case "archive":
 		s.handleDurableConversationArchive(w, r, convID)
+	case "pin":
+		s.handleDurableConversationPin(w, r, convID)
 	case "compact":
 		s.handleDurableConversationCompact(w, r, convID)
 	case "export":

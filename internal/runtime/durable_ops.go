@@ -35,6 +35,7 @@ type DurableConversationSummary struct {
 	UpdatedAt   int64  `json:"updatedAt"`
 	Active      bool   `json:"active"`
 	Archived    bool   `json:"archived,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
 }
 
 // DurableEntryView is the JSON view of one Durable transcript entry.
@@ -418,6 +419,50 @@ func (r *Runtime) ArchiveDurableConversation(ctx context.Context, convID string,
 	return summary, nil
 }
 
+// PinDurableConversation sets or clears the pinned flag on an existing Durable conversation.
+func (r *Runtime) PinDurableConversation(ctx context.Context, convID string, pinned bool) (DurableConversationSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	if _, deleted, err := r.buildDurableConversationSummary(ctx, h, rec); err == nil && deleted {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	nowMs := time.Now().UnixMilli()
+	_, err = durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: durableMetaEntryKind,
+			Data: map[string]any{
+				"pinned":    pinned,
+				"updatedAt": nowMs,
+			},
+		})
+	})
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("pin durable conversation %d: %w", id, err)
+	}
+	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	return summary, nil
+}
+
 // CompactDurableConversation appends a compaction summary entry to a Durable conversation.
 func (r *Runtime) CompactDurableConversation(ctx context.Context, convID, summaryText string) (DurableEntryView, error) {
 	if ctx == nil {
@@ -643,6 +688,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	var updatedAt int64
 	var deleted bool
 	var archived bool
+	var pinned bool
 	count := 0
 
 	for i := len(page.Items) - 1; i >= 0; i-- {
@@ -657,6 +703,9 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 			}
 			if meta.Archived != nil {
 				archived = *meta.Archived
+			}
+			if meta.Pinned != nil {
+				pinned = *meta.Pinned
 			}
 			if meta.CreatedAt > 0 {
 				if createdAt == 0 || meta.CreatedAt < createdAt {
@@ -690,6 +739,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	summary.CreatedAt = createdAt
 	summary.UpdatedAt = updatedAt
 	summary.Archived = archived
+	summary.Pinned = pinned
 	switch {
 	case metaTitle != "":
 		summary.Title = truncateDurableTitle(metaTitle)
@@ -826,6 +876,7 @@ type durableMetaPayload struct {
 	UpdatedAt int64  `json:"updatedAt"`
 	Deleted   *bool  `json:"deleted"`
 	Archived  *bool  `json:"archived"`
+	Pinned    *bool  `json:"pinned"`
 }
 
 func extractDurableMeta(data durable.JsonValue) durableMetaPayload {

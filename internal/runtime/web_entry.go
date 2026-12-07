@@ -520,8 +520,23 @@ export interface DurableConversation {
   updatedAt?: string;
   title?: string;
   active?: boolean;
+  archived?: boolean;
+  pinned?: boolean;
 }
 
+export interface TerminalInfo {
+  id: string;
+  cwd: string;
+  cols: number;
+  rows: number;
+  createdAt: string;
+}
+
+export interface OpenTerminalResult {
+  id: string;
+  wsUrl: string;
+  terminal: TerminalInfo;
+}
 export interface TokenUsage {
   input?: number;
   output?: number;
@@ -834,6 +849,7 @@ export interface PiggyShell {
   forkDurableConversation(conversationId: string, entryId: string): Promise<DurableConversation | null>;
   renameSession(id: string, title: string): Promise<DurableConversation | null>;
   archiveSession(id: string, archived?: boolean): Promise<DurableConversation | null>;
+  pinSession(id: string, pinned?: boolean): Promise<DurableConversation | null>;
   deleteSession(id: string): Promise<void>;
   compactSession(id: string, summary?: string): Promise<any>;
   revertTurn(id: string, entryId: string): Promise<DurableConversation | null>;
@@ -849,6 +865,10 @@ export interface PiggyShell {
   gitUnstage(paths: string | string[]): Promise<any>;
   gitDiscard(paths: string | string[]): Promise<any>;
   gitCommit(message: string, opts?: { stageAll?: boolean }): Promise<any>;
+  openTerminal(opts?: { cwd?: string; cols?: number; rows?: number }): Promise<OpenTerminalResult>;
+  closeTerminal(id: string): Promise<void>;
+  resizeTerminal(id: string, cols: number, rows: number): Promise<void>;
+  listTerminals(): Promise<{ supported: boolean; reason?: string; terminals: TerminalInfo[]; max: number }>;
   pluginAssetUrl(pluginName: string, assetPath: string): string;
   selectSession(session: SessionInfo): Promise<void>;
   selectFile(relPath: string): Promise<void>;
@@ -2139,6 +2159,69 @@ function createPiggyShell(): PiggyShell & {
     return res?.conversation || null;
   }
 
+  async function pinSession(id: string, pinned = true): Promise<DurableConversation | null> {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/pin", {
+      method: "POST",
+      body: JSON.stringify({ pinned }),
+    });
+    await refreshDurableConversations();
+    return res?.conversation || null;
+  }
+
+  async function openTerminal(opts?: { cwd?: string; cols?: number; rows?: number }): Promise<OpenTerminalResult> {
+    const res = await apiFetch<any>("/api/terminals", {
+      method: "POST",
+      body: JSON.stringify({
+        cwd: opts?.cwd || "",
+        cols: opts?.cols || 80,
+        rows: opts?.rows || 24,
+      }),
+    });
+    const wsPath = String(res?.wsUrl || "");
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = wsPath.startsWith("ws") ? wsPath : (proto + "//" + window.location.host + wsPath);
+    return {
+      id: String(res?.id || ""),
+      wsUrl,
+      terminal: res?.terminal,
+    };
+  }
+
+  async function closeTerminal(id: string): Promise<void> {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Terminal id is required");
+    await apiFetch("/api/terminals/" + encodeURIComponent(cleanId), { method: "DELETE" });
+  }
+
+  async function resizeTerminal(id: string, cols: number, rows: number): Promise<void> {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Terminal id is required");
+    await apiFetch("/api/terminals/" + encodeURIComponent(cleanId) + "/resize", {
+      method: "POST",
+      body: JSON.stringify({ cols, rows }),
+    });
+  }
+
+  async function listTerminals(): Promise<{ supported: boolean; reason?: string; terminals: TerminalInfo[]; max: number }> {
+    try {
+      const res = await apiFetch<any>("/api/terminals");
+      return {
+        supported: Boolean(res?.supported),
+        reason: typeof res?.reason === "string" ? res.reason : undefined,
+        terminals: Array.isArray(res?.terminals) ? res.terminals : [],
+        max: typeof res?.max === "number" ? res.max : 8,
+      };
+    } catch (err: any) {
+      return {
+        supported: false,
+        reason: String(err?.message || err || "terminal unavailable"),
+        terminals: [],
+        max: 0,
+      };
+    }
+  }
   async function deleteSession(id: string): Promise<void> {
     const cleanId = String(id || "").trim();
     if (!cleanId) throw new Error("Session id is required");
@@ -3614,6 +3697,7 @@ function createPiggyShell(): PiggyShell & {
     forkDurableConversation,
     renameSession,
     archiveSession,
+    pinSession,
     deleteSession,
     compactSession,
     revertTurn,
@@ -3629,6 +3713,10 @@ function createPiggyShell(): PiggyShell & {
     gitUnstage,
     gitDiscard,
     gitCommit,
+    openTerminal,
+    closeTerminal,
+    resizeTerminal,
+    listTerminals,
     pluginAssetUrl,
     selectSession,
     selectFile,

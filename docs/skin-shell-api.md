@@ -125,8 +125,8 @@ toolCalls?: ToolCallItem[];
 ```ts
 shell.renameSession(id: string, title: string): Promise<DurableConversation | null>;
 shell.archiveSession(id: string, archived?: boolean): Promise<DurableConversation | null>;
+shell.pinSession(id: string, pinned?: boolean): Promise<DurableConversation | null>; // persisted in durable metadata; exposed as DurableConversation.pinned
 shell.deleteSession(id: string): Promise<void>;
-shell.compactSession(id: string, summary?: string): Promise<any>;
 shell.revertTurn(id: string, entryId: string): Promise<DurableConversation | null>; // forks at entryId
 shell.steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
 shell.stopRun(runId?: string): Promise<void>;
@@ -141,8 +141,8 @@ shell.gitCommit(message: string, opts?: { stageAll?: boolean }): Promise<any>;
 Endpoints (all new mutating endpoints enforce same-origin + loopback/auth guard):
 - `PATCH /api/durable/conversations/<id>` (`{ title }`)
 - `POST /api/durable/conversations/<id>/archive` (`{ archived?: boolean }`)
+- `POST /api/durable/conversations/<id>/pin` (`{ pinned?: boolean }`)
 - `DELETE /api/durable/conversations/<id>`
-- `POST /api/durable/conversations/<id>/compact` (`{ summary?: string }`)
 - `POST /api/durable/conversations/<id>/fork` (`{ entryId }`)
 - `POST /api/chat/steer` (`{ runId, text, mode: "steer" | "queue" | "interrupt" }`)
 - `POST /api/chat/stop` (`{ runId? }`)
@@ -170,13 +170,50 @@ registerSkin({
 });
 ```
 
-## 6. Integrated PTY Terminal (Deferred)
+## 6. Integrated PTY Terminal
 
-Not yet shipped in this milestone. Planned design:
-- `POST /api/terminal` (`{ cwd? }`) confined to `currentCWD()` and guarded by `requireMutationGuard`, returning `{ id, wsUrl }`.
-- `GET /api/terminal/<id>/ws` WebSocket (via `github.com/gorilla/websocket`, same-origin `CheckOrigin`) backed by Unix PTY (`github.com/creack/pty` or OS-specific build tags `pty_unix.go`) and explicit `{ supported: false, reason: "PTY unsupported on Windows" }` on `pty_windows.go` (until ConPTY is added).
-- `DELETE /api/terminal/<id>` to terminate the PTY session; shell actions `shell.openTerminal(opts?)` and `shell.closeTerminal(id)`.
+### Shell Actions & Types
+```ts
+export interface TerminalInfo {
+  id: string;
+  cwd: string;
+  cols: number;
+  rows: number;
+  createdAt: string;
+}
 
+export interface OpenTerminalResult {
+  id: string;
+  wsUrl: string; // includes single-use ?ticket=<token>
+  terminal: TerminalInfo;
+}
+
+shell.openTerminal(opts?: { cwd?: string; cols?: number; rows?: number }): Promise<OpenTerminalResult>;
+shell.closeTerminal(id: string): Promise<void>;
+shell.resizeTerminal(id: string, cols: number, rows: number): Promise<void>;
+shell.listTerminals(): Promise<{ supported: boolean; reason?: string; terminals: TerminalInfo[]; max: number }>;
+```
+- **Endpoints:**
+  - `GET /api/terminals` — returns `{ supported, reason?, terminals, count, max }`. On Windows, `supported` is `false` (ConPTY not yet implemented) and `POST /api/terminals` returns `501 Not Implemented`.
+  - `POST /api/terminals` (`{ cwd?, cols?, rows? }`) — spawns a Unix PTY (`setsid` process group), returns `{ id, terminal, ticket, wsUrl }`. Returns `400` on malformed JSON (empty body is allowed).
+  - `GET /api/terminals/<id>/ws?ticket=<token>` — WebSocket carrying raw PTY bytes (binary frames both ways, 1 MiB read limit) plus JSON resize control messages (`{"type":"resize","cols":N,"rows":M}` on text frames).
+  - `POST /api/terminals/<id>/resize` (`{ cols, rows }`) — HTTP resize fallback.
+  - `DELETE /api/terminals/<id>` — kills the PTY process group and closes the WebSocket.
+- **Threat model & guards:**
+  - **Cross-site WebSocket hijacking (CSWSH):** browsers do not apply CORS to WebSocket upgrades. Both `POST /api/terminals` and `GET /api/terminals/<id>/ws` enforce `requireMutationGuard` (Host check against DNS rebinding, strict `http`/`https` same-origin `Origin` check rejecting `null` and foreign origins) plus `websocket.Upgrader.CheckOrigin`.
+  - **One-time ticket:** `POST /api/terminals` issues a cryptographically random, 60 s TTL, single-use ticket that travels in the WebSocket URL query string (`?ticket=<token>`) and is consumed atomically on upgrade; missing, expired, or reused tickets return `401`. Unattached sessions are reaped automatically when their ticket expires (killing the PTY process group and freeing the slot).
+  - **Loopback-only by default (`--allow-remote-terminal`):** even when `--allow-remote` is enabled, non-loopback requests to any `/api/terminals*` route are refused (`403`, `supported: false` with a reason) unless the server is explicitly started with `--allow-remote-terminal`, because a remote shell bypasses the harness's tool-approval policy.
+  - **Scope & non-goals (not a sandbox):** the `cwd` check constrains **only the starting directory** (symlink-resolved under the workspace root); once started, the shell runs with the user's full privileges and can `cd` anywhere. `--isolated-root` is test isolation, not a sandbox, and does not confine a running terminal. Environment is filtered to a minimal allow-list (`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `LANG`, `PIG_CODING_AGENT_DIR`, etc.). Concurrent terminals are capped (default 8; excess returns `429`), WebSocket reads are capped at 1 MiB, and every PTY process group is killed on `DELETE`, WebSocket disconnect, ticket expiry, and server shutdown.
+Example:
+```ts
+const { supported } = await shell.listTerminals();
+if (supported) {
+  const { id, wsUrl } = await shell.openTerminal({ cols: 100, rows: 30 });
+  const ws = new WebSocket(wsUrl);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => ws.send(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
+}
+```
 ## 7. Security
 
 All mutating `/api/*` endpoints (`/api/runtime/stop`, `/api/plugins/apply`, `/api/chat/stream`, `/api/chat/stop`, `/api/chat/respond`, `/api/chat/steer`, `/api/durable/conversations*`, `/api/workspace/select`, `/api/workspace/recent`, `/api/workspace/git/*`, `/api/secrets`, `/api/providers`, `/api/things*`, `/api/tools`, `/api/backup/import`) are wrapped in `guardMutation` (`requireMutationGuard`):

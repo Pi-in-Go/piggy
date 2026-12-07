@@ -100,7 +100,7 @@ func PrintUsage(hasDesktop bool) {
 Usage:
   piggy [--pi default | --dir PATH] [--cwd .] [--devtools]                 Launch native Piggy desktop window
   piggy start   [--pi default | --dir PATH] [--isolated-root PATH] [--port N] [--cwd .]  Start supervised background server
-  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
+  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote] [--allow-remote-terminal]
   piggy restart [--pi default | --dir PATH] [--port N] [--wait 10]         Stop then start in background
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
@@ -121,7 +121,7 @@ Options (legacy aliases --name / --data-dir also accepted):
 
 Usage:
   piggy [start] [--pi default | --dir PATH] [--isolated-root PATH] [--port N] [--cwd .]  Start supervised background server
-  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
+  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote] [--allow-remote-terminal]
   piggy restart [--pi default | --dir PATH] [--port N] [--wait 10]         Stop then start in background
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
@@ -245,6 +245,7 @@ func RunServer(args []string) int {
 	cwd := fs.String("cwd", ".", "workspace directory")
 	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup (sessions, harnesses, agent dir, data) under PATH (env: PIGGY_ISOLATED_ROOT)")
 	allowRemote := fs.Bool("allow-remote", false, "allow binding to non-loopback addresses")
+	allowRemoteTerminal := fs.Bool("allow-remote-terminal", false, "allow non-loopback clients to open integrated PTY terminals (default off; bypasses harness approvals)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -325,15 +326,16 @@ func RunServer(args []string) int {
 	}()
 
 	srv, err := server.New(server.Config{
-		Host:         *host,
-		Port:         bindPort,
-		AllowRemote:  *allowRemote,
-		CWD:          *cwd,
-		HomeDir:      homeDirOverride,
-		IsolatedRoot: isolatedRoot,
-		BinDirs:      binDirsOverride,
-		Runtime:      rt,
-		OnStop:       stop,
+		Host:                *host,
+		Port:                bindPort,
+		AllowRemote:         *allowRemote,
+		AllowRemoteTerminal: *allowRemoteTerminal,
+		CWD:                 *cwd,
+		HomeDir:             homeDirOverride,
+		IsolatedRoot:        isolatedRoot,
+		BinDirs:             binDirsOverride,
+		Runtime:             rt,
+		OnStop:              stop,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy: %v\n", err)

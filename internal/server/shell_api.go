@@ -260,6 +260,42 @@ func (s *Server) handleDurableConversationArchive(w http.ResponseWriter, r *http
 	})
 }
 
+func (s *Server) handleDurableConversationPin(w http.ResponseWriter, r *http.Request, convID string) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !s.requireMutationGuard(w, r) {
+		return
+	}
+	var req struct {
+		Pinned *bool `json:"pinned"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req)
+	}
+	pinned := true
+	if req.Pinned != nil {
+		pinned = *req.Pinned
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	conv, err := s.cfg.Runtime.PinDurableConversation(ctx, convID, pinned)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "invalid") {
+			status = http.StatusBadRequest
+		}
+		writeJSONError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"conversation": conv,
+	})
+}
+
 func (s *Server) handleDurableConversationCompact(w http.ResponseWriter, r *http.Request, convID string) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")

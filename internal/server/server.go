@@ -193,6 +193,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/p4/", s.handleChordWeb)
 	s.mux.HandleFunc("/_chord/", s.handleChordProxy)
 	s.mux.HandleFunc("/chord", s.handleChordProxy)
+	s.mux.HandleFunc("/_p4/signed-in", s.handleSignedInProbe)
 	s.mux.HandleFunc("/logo.png", s.handleLogo)
 	s.mux.HandleFunc("/api/health", s.handleHealth)
 	s.mux.HandleFunc("/api/runtime", s.handleRuntime)
@@ -1519,6 +1520,22 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		resp["ownerLink"] = ownerLink
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSignedInProbe serves GET /_p4/signed-in (apps/p4/src/server.ts:571):
+// proxies to Chord's p4.signed-in core facet when Chord is active (so invalid/revoked
+// tokens receive Chord's 401), or returns 401 when Chord is inactive and no bearer
+// token is presented.
+func (s *Server) handleSignedInProbe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if proxy, _ := s.getChordProxy(); proxy != nil {
+		proxy.ServeHTTP(w, r)
+		return
+	}
+	writeJSONError(w, http.StatusUnauthorized, "not signed in")
 }
 
 func isLoopbackRemoteAddr(remoteAddr string) bool {

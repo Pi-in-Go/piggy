@@ -3,11 +3,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"os"
-	"sort"
-	"strings"
-	"time"
-
 	"github.com/MichaelKinsy/PiG/chord/delta"
 	"github.com/MichaelKinsy/PiG/chord/next/contracts"
 	"github.com/MichaelKinsy/PiG/chord/next/data"
@@ -15,6 +10,11 @@ import (
 	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"github.com/Pi-in-Go/piggy/internal/base"
+	"os"
+	"sort"
+	"strings"
+	"time"
 )
 
 const (
@@ -28,16 +28,8 @@ const (
 	DefaultWorkerIdleTimeout = 5 * time.Minute
 )
 
-// SessionHostKind is Piggy's per-session Chord worker host kind.
-var SessionHostKind = mustSessionHostKind()
-
-func mustSessionHostKind() *contracts.HostKind {
-	kind, err := contracts.NewHostKind("session", contracts.Prop("id", contracts.Str()))
-	if err != nil {
-		panic(fmt.Sprintf("piggy: define session host kind: %v", err))
-	}
-	return kind
-}
+// SessionHostKind is Piggy's per-session Chord worker host kind (`session`, param `session`).
+var SessionHostKind = base.SessionHostKind
 
 // WorkerStatus describes the runtime's Chord worker configuration and live worker count.
 type WorkerStatus struct {
@@ -47,7 +39,12 @@ type WorkerStatus struct {
 	IdleMs        int64    `json:"idleMs"`
 }
 
-func buildWorkerKinds(apiModulePath, webAPIModulePath string) []chordapp.AppWorkerKind {
+// SessionAccessChecker evaluates whether a principal may reach a session worker.
+// When non-nil, it backs AppWorkerKind.Authorize alongside the Chord route admission
+// (base.AdmitRoute / base.SessionAccess).
+type SessionAccessChecker func(principal data.Principal, session base.SessionId) bool
+
+func buildWorkerKinds(apiModulePath, webAPIModulePath string, checkAccess SessionAccessChecker) []chordapp.AppWorkerKind {
 	exe, err := os.Executable()
 	if err != nil || strings.TrimSpace(exe) == "" {
 		return nil
@@ -65,13 +62,36 @@ func buildWorkerKinds(apiModulePath, webAPIModulePath string) []chordapp.AppWork
 			Env:      env,
 			Facet:    "worker",
 			Start: func(address contracts.Address, _ context.Context) (delta.JsonValue, error) {
+				sess, _ := address.Params.Value("session").(string)
 				return delta.JsonObjectOf(
 					"kind", address.Kind,
 					"key", address.Key,
+					"session", sess,
 				), nil
 			},
-			Authorize: func(data.Principal, contracts.Address) bool { return true },
-			IdleMs:    func() time.Duration { return DefaultWorkerIdleTimeout },
+			Authorize: func(principal data.Principal, address contracts.Address) bool {
+				parsed, ok := base.ParsePrincipal(principal)
+				if !ok {
+					return false
+				}
+				switch parsed.Kind {
+				case "server":
+					return true
+				case "worker":
+					// A worker never reaches another session's worker (apps/p4/src/server.ts:658).
+					return false
+				case "person":
+					if checkAccess == nil {
+						// Until a sessions plugin serves SessionAccess, no person reaches a worker.
+						return false
+					}
+					sess, _ := address.Params.Value("session").(string)
+					return checkAccess(principal, base.SessionId(sess))
+				default:
+					return false
+				}
+			},
+			IdleMs: func() time.Duration { return DefaultWorkerIdleTimeout },
 		},
 	}
 }

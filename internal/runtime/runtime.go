@@ -20,11 +20,15 @@ import (
 	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
 	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
 	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+	"github.com/Pi-in-Go/piggy/internal/base"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +95,14 @@ type Options struct {
 	Minimal bool
 	// Harness supplies model, tool registry, and environment collaborators for native work.
 	Harness durableharness.HarnessOptions
+	// ExtraFacets are additional Go Chord facets loaded on the server host (wired by plugin owners).
+	ExtraFacets []chordhost.HostFacet
+	// SessionAccess optionally supplies a live session access check for worker route authorization.
+	SessionAccess SessionAccessChecker
+	// Version is reported over server.sock status.
+	Version string
+	// OnStop is invoked when the `stop` server command arrives over server.sock.
+	OnStop func()
 }
 
 // InstanceMetadata is persisted atomically to <dataDir>/instance.json while running.
@@ -224,6 +236,18 @@ type Runtime struct {
 	lastApplyError string
 	failedPlugins  map[string]string
 
+	applyRecords   *base.ApplyRecords
+	pluginFailures *base.PluginFailures
+	signInLinks    *base.SignInLinks
+	currentWorkers *base.CurrentWorkers
+	serverRuntime  *base.ServerRuntime
+	serverSocket   base.HeldSocket
+	extraFacets    []chordhost.HostFacet
+	sessionAccess  SessionAccessChecker
+	version        string
+	onStop         func()
+	port           int
+
 	minimal bool
 	closed  bool
 }
@@ -353,6 +377,16 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("prepare web-base files: %w", err)
 	}
 
+	applyRecs, _ := base.OpenApplyRecords(dataDir, nil)
+	failures := base.NewPluginFailures()
+	signInLinks := base.NewSignInLinks()
+	currentWorkers := base.NewCurrentWorkers()
+
+	ver := opts.Version
+	if ver == "" {
+		ver = "0.2.0"
+	}
+
 	rt := &Runtime{
 		name:              name,
 		pid:               os.Getpid(),
@@ -366,8 +400,29 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		instanceFile:      instanceFile,
 		startedAt:         time.Now().UTC(),
 		failedPlugins:     map[string]string{},
+		applyRecords:      applyRecs,
+		pluginFailures:    failures,
+		signInLinks:       signInLinks,
+		currentWorkers:    currentWorkers,
+		extraFacets:       opts.ExtraFacets,
+		sessionAccess:     opts.SessionAccess,
+		version:           ver,
+		onStop:            opts.OnStop,
 		minimal:           minimal,
 	}
+
+	// Acquire server.sock when socket path fits platform limits (apps/p4/src/server.ts:171).
+	if base.CheckSocketPaths(dataDir) == nil {
+		taken, sockErr := base.TakeSocket(base.ServerSocketPath(dataDir), ctx, rt.handleServerSocketRequest)
+		if sockErr == nil {
+			if taken.Kind == base.TakeHeld {
+				return nil, fmt.Errorf("p4: another server runs on %s", dataDir)
+			}
+			rt.serverSocket = taken.Socket
+		}
+	}
+
+	rt.initServerRuntime()
 
 	// One Harness owns the SQLite session line and recovers persisted work before serving.
 	storage, err := durablenode.OpenNodeSqliteStorage(durablePath, durablenode.NodeSqliteStorageOptions{})
@@ -487,7 +542,8 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 				},
 			}},
 		},
-		Workers: buildWorkerKinds(apiModulePath, webFiles.APIPath),
+		Workers: buildWorkerKinds(apiModulePath, webFiles.APIPath, r.sessionAccess),
+		Facets:  r.buildCoreFacets(),
 		Web: &chordapp.AppWeb{
 			Entry:  webFiles.EntryPath,
 			Paths:  []string{"/", "/*"},
@@ -497,10 +553,11 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 			},
 		},
 		Principal: chordapp.AppPrincipals{
-			Server: delta.JsonObjectOf("kind", "server"),
+			Server: base.ServerPrincipalValue,
 			Owner:  delta.JsonObjectOf("kind", "owner"),
 			Worker: func(address contracts.Address) data.Principal {
-				return delta.JsonObjectOf("kind", "worker", "key", address.Key)
+				sess, _ := address.Params.Value("session").(string)
+				return base.WorkerPrincipal(base.SessionId(sess))
 			},
 		},
 		OnError: func(appErr chordapp.AppError) {
@@ -599,10 +656,239 @@ func (r *Runtime) SetURL(serverURL string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.url = serverURL
+	if u, err := url.Parse(serverURL); err == nil {
+		if _, pStr, err := net.SplitHostPort(u.Host); err == nil {
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				r.port = p
+			}
+		}
+	}
 	if r.closed {
 		return nil
 	}
 	return r.writeInstanceFileLocked()
+}
+
+// SetOnStop registers the stop callback invoked by server.sock `stop` commands.
+func (r *Runtime) SetOnStop(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onStop = fn
+}
+
+// BaseRuntime returns the p4 ServerRuntime struct served via p4.server-runtime.
+func (r *Runtime) BaseRuntime() *base.ServerRuntime {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.serverRuntime
+}
+
+// ApplyRecords returns the persisted ApplyRecords store for this instance.
+func (r *Runtime) ApplyRecords() *base.ApplyRecords {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.applyRecords
+}
+
+// PluginFailures returns the per-host PluginFailures tracker for this instance.
+func (r *Runtime) PluginFailures() *base.PluginFailures {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pluginFailures
+}
+
+func (r *Runtime) initServerRuntime() {
+	username := ""
+	if u, err := user.Current(); err == nil {
+		username = u.Username
+	}
+	hostName, _ := os.Hostname()
+	home, _ := os.UserHomeDir()
+	workRoot := filepath.Join(home, "p4-work")
+
+	marks := base.NewFollowedValue(base.PluginMarks{
+		Dirty:   []base.PluginPath{},
+		Install: []base.PluginPath{},
+		Base:    []string{},
+	})
+	discovery := base.NewFollowedValue(base.DiscoveryRows{
+		Plugins:  []base.PluginRow{},
+		Problems: []base.ProblemRow{},
+	})
+	var lastApply *base.FollowedValue[*base.ApplyRecord]
+	if r.applyRecords != nil {
+		lastApply = r.applyRecords.Followed
+	} else {
+		lastApply = base.NewFollowedValue[*base.ApplyRecord](nil)
+	}
+
+	exe, _ := os.Executable()
+	r.serverRuntime = &base.ServerRuntime{
+		DataDir:  r.dataDir,
+		WorkRoot: workRoot,
+		Machine:  base.MachineInfo{User: username, Hostname: hostName},
+		Worker: base.WorkerLaunchConfig{
+			Entry:    exe,
+			ExecArgv: []string{"_worker"},
+		},
+		WorkerIdleMs: DefaultWorkerIdleTimeout.Milliseconds(),
+		Listening: func() *chordhttp.ListenAddress {
+			r.mu.Lock()
+			p := r.port
+			r.mu.Unlock()
+			if p <= 0 {
+				return nil
+			}
+			return &chordhttp.ListenAddress{Host: "127.0.0.1", Port: p}
+		},
+		Apply: func(ctx context.Context) (base.ApplyResult, error) {
+			_, err := r.Apply(ctx)
+			var rec base.ApplyRecord
+			if r.applyRecords != nil {
+				if cur := r.applyRecords.Followed.Value(); cur != nil {
+					rec = *cur
+				}
+			}
+			return base.ApplyResult{
+				RestartNeeded: rec.RestartNeeded,
+				Comparison:    rec.Comparison,
+				Record:        rec,
+			}, err
+		},
+		Plugins: base.PluginsView{
+			Marks:       marks,
+			Discovery:   discovery,
+			Failures:    r.pluginFailures.Followed,
+			LastApply:   lastApply,
+			RecordBases: func() {},
+		},
+		WorkerReported: func(session base.SessionId, report base.WorkerPluginsReport) {
+			r.pluginFailures.Worker(session, report)
+		},
+		CurrentWorker: func(session base.SessionId) (string, bool) {
+			return r.currentWorkers.Of(session)
+		},
+		Stop: func() {
+			r.mu.Lock()
+			fn := r.onStop
+			r.mu.Unlock()
+			if fn != nil {
+				fn()
+			}
+		},
+		CloseLinks: func(signIn base.SignInId) {
+			r.signInLinks.Close(signIn)
+		},
+	}
+}
+
+func (r *Runtime) buildCoreFacets() []chordhost.HostFacet {
+	facets := []chordhost.HostFacet{
+		{Name: "p4.server", Facet: base.ServerCoreFacet(r.serverRuntime, nil)},
+		{Name: "p4.signed-in", Facet: base.SignedInFacet()},
+	}
+	facets = append(facets, r.extraFacets...)
+	return facets
+}
+
+func (r *Runtime) handleServerSocketRequest(req any) (any, error) {
+	m, _ := req.(map[string]any)
+	kind, _ := m["kind"].(string)
+	statusFn := func() map[string]any {
+		r.mu.Lock()
+		p := r.port
+		ver := r.version
+		startedAt := base.EpochMs(r.startedAt.UnixMilli())
+		r.mu.Unlock()
+		workers := []int{}
+		if p <= 0 {
+			return map[string]any{
+				"kind":    "starting",
+				"pid":     os.Getpid(),
+				"workers": workers,
+			}
+		}
+		return map[string]any{
+			"kind":      "running",
+			"pid":       os.Getpid(),
+			"workers":   workers,
+			"port":      p,
+			"version":   ver,
+			"startedAt": startedAt,
+		}
+	}
+	switch kind {
+	case "status":
+		return statusFn(), nil
+	case "command":
+		name, _ := m["name"].(string)
+		if name == "" {
+			return map[string]any{"kind": "invalid"}, nil
+		}
+		// Check Chord ServerCommands registry first when active.
+		r.mu.Lock()
+		app := r.chordApp
+		r.mu.Unlock()
+		if app != nil && app.Host != nil {
+			regCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			regVal, err := app.Host.Registry(regCtx, base.EraseRegistry(base.ServerCommandsRegistry), chordhost.GetOptions{})
+			cancel()
+			if err == nil && regVal != nil {
+				if cmds, ok := regVal.Value().(map[string]base.ServerCommand); ok {
+					if cmd, found := cmds[name]; found && cmd.Run != nil {
+						val, err := cmd.Run(context.Background())
+						if err != nil {
+							return map[string]any{"kind": "failed", "error": err.Error()}, nil
+						}
+						return map[string]any{"kind": "answer", "value": val}, nil
+					}
+				}
+			}
+		}
+		// Built-in base fallback commands when control/sign-in plugins haven't contributed them yet.
+		switch name {
+		case "stop":
+			go func() {
+				time.Sleep(10 * time.Millisecond)
+				r.mu.Lock()
+				fn := r.onStop
+				r.mu.Unlock()
+				if fn != nil {
+					fn()
+				}
+			}()
+			return map[string]any{"kind": "answer", "value": "stopping"}, nil
+		case "apply":
+			res, _ := r.Apply(context.Background())
+			var rec base.ApplyRecord
+			if r.applyRecords != nil {
+				if cur := r.applyRecords.Followed.Value(); cur != nil {
+					rec = *cur
+				}
+			}
+			lines := []string{}
+			if len(res.ReloadedPlugins) > 0 {
+				lines = append(lines, "reloaded: "+strings.Join(res.ReloadedPlugins, ", "))
+			}
+			for _, e := range res.Errors {
+				lines = append(lines, "error: "+e)
+			}
+			ans := base.ApplyAnswer{ApplyRecord: rec, Lines: lines}
+			return map[string]any{"kind": "answer", "value": ans}, nil
+		case "owner-link":
+			r.mu.Lock()
+			link := r.ownerLink
+			r.mu.Unlock()
+			if link == "" {
+				return map[string]any{"kind": "unknown", "name": name}, nil
+			}
+			return map[string]any{"kind": "answer", "value": link}, nil
+		default:
+			return map[string]any{"kind": "unknown", "name": name}, nil
+		}
+	default:
+		return map[string]any{"kind": "invalid"}, nil
+	}
 }
 
 // Name returns the instance name.
@@ -820,6 +1106,46 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 	if !res.OK {
 		returnErr = errors.New(res.Error)
 	}
+	if r.applyRecords != nil {
+		steps := make([]base.ApplyStepRecord, 0, len(rollout.Steps))
+		for _, step := range rollout.Steps {
+			hosts := make([]base.AppliedHost, 0, len(step.Hosts))
+			for _, h := range step.Hosts {
+				switch h.Kind {
+				case plugins.RolloutReloaded:
+					hosts = append(hosts, base.AppliedHost{
+						Kind:   "reloaded",
+						Host:   h.Host,
+						Failed: base.FailedPluginsFrom(h.Report.Failed),
+					})
+				case plugins.RolloutStopped:
+					hosts = append(hosts, base.AppliedHost{Kind: "stopped", Host: h.Host})
+				case plugins.RolloutFailed:
+					hosts = append(hosts, base.AppliedHost{
+						Kind:  "failed",
+						Host:  h.Host,
+						Lines: base.LinesOf(h.Error),
+					})
+				}
+			}
+			steps = append(steps, base.ApplyStepRecord{Name: step.Name, Hosts: hosts})
+		}
+		var stopped *base.ApplyStopped
+		if rollout.Stopped != nil {
+			stopped = &base.ApplyStopped{
+				Step:  rollout.Stopped.Step,
+				Lines: base.LinesOf(rollout.Stopped.Error),
+			}
+		}
+		r.applyRecords.Record(base.ApplyRecord{
+			Seq:           r.applyRecords.Next(),
+			AppliedAt:     base.EpochNow(),
+			Steps:         steps,
+			Stopped:       stopped,
+			RestartNeeded: []string{},
+			Comparison:    base.BaseComparison{Kind: "compared"},
+		})
+	}
 	r.recordApplyOutcomeWithFailures(res, failedMap, returnErr)
 
 	r.mu.Lock()
@@ -869,6 +1195,8 @@ func (r *Runtime) Close(ctx context.Context) error {
 	durSess := r.durableSession
 	durStore := r.durableStorage
 	instanceFile := r.instanceFile
+	applyRecs := r.applyRecords
+	serverSock := r.serverSocket
 	r.mu.Unlock()
 
 	var errs []error
@@ -895,9 +1223,24 @@ func (r *Runtime) Close(ctx context.Context) error {
 		}
 	}
 
+	if err := r.CloseSecretsVault(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("close secrets vault: %w", err))
+	}
+
+	if applyRecs != nil {
+		applyRecs.Written()
+	}
+
 	if instanceFile != "" {
 		if err := os.Remove(instanceFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, fmt.Errorf("remove instance.json: %w", err))
+		}
+	}
+
+	// Release server.sock last, after stores and apply records have settled (apps/p4/src/server.ts:6).
+	if serverSock != nil {
+		if err := serverSock.Release(); err != nil {
+			errs = append(errs, fmt.Errorf("release server.sock: %w", err))
 		}
 	}
 

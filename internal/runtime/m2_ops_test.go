@@ -15,6 +15,8 @@ import (
 	"github.com/MichaelKinsy/PiG/chord/next/store"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/app"
 	"github.com/MichaelKinsy/PiG/chord/sqlite/node"
+
+	"github.com/Pi-in-Go/piggy/internal/secrets"
 )
 
 func TestSecretsVaultRoundTripAndPermissions(t *testing.T) {
@@ -32,6 +34,7 @@ func TestSecretsVaultRoundTripAndPermissions(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = rt.Close(context.Background())
+		_ = rt.CloseSecretsVault(context.Background())
 	})
 
 	const secretKey = "CUSTOM_TEST_KEY"
@@ -49,36 +52,40 @@ func TestSecretsVaultRoundTripAndPermissions(t *testing.T) {
 		t.Fatalf("expected masked value hiding plaintext, got %q", meta.MaskedValue)
 	}
 
-	// Verify key and vault files exist with 0600 permissions and vault contains NO plaintext.
-	keyPath := filepath.Join(dataDir, vaultKeyFileName)
-	vaultPath := filepath.Join(dataDir, vaultDataFileName)
+	// Verify protected key lives OUTSIDE dataDir with 0700 dir / 0600 key and
+	// secrets.sqlite contains NO plaintext secret value.
+	keyPath := secrets.FileVaultKeyPath(dataDir, secrets.DefaultVaultThingID)
+	dbPath := filepath.Join(dataDir, "secrets.sqlite")
 
-	keyInfo, err := os.Stat(keyPath)
+	keyDirInfo, err := os.Lstat(filepath.Dir(keyPath))
 	if err != nil {
-		t.Fatalf("stat vault.key: %v", err)
+		t.Fatalf("lstat key dir: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if mode := keyDirInfo.Mode().Perm(); mode != 0o700 {
+			t.Fatalf("expected key dir mode 0700, got %o", mode)
+		}
+	}
+
+	keyInfo, err := os.Lstat(keyPath)
+	if err != nil {
+		t.Fatalf("lstat protected key: %v", err)
 	}
 	if runtime.GOOS != "windows" {
 		if mode := keyInfo.Mode().Perm(); mode != 0o600 {
-			t.Fatalf("expected vault.key mode 0600, got %o", mode)
+			t.Fatalf("expected protected key mode 0600, got %o", mode)
 		}
 	}
-
-	vaultInfo, err := os.Stat(vaultPath)
-	if err != nil {
-		t.Fatalf("stat secrets.vault: %v", err)
-	}
-	if runtime.GOOS != "windows" {
-		if mode := vaultInfo.Mode().Perm(); mode != 0o600 {
-			t.Fatalf("expected secrets.vault mode 0600, got %o", mode)
-		}
+	if filepath.Dir(filepath.Dir(keyPath)) == dataDir {
+		t.Fatalf("protected key must live outside dataDir, got %s", keyPath)
 	}
 
-	vaultBytes, err := os.ReadFile(vaultPath)
+	dbBytes, err := os.ReadFile(dbPath)
 	if err != nil {
-		t.Fatalf("read secrets.vault: %v", err)
+		t.Fatalf("read secrets.sqlite: %v", err)
 	}
-	if bytes.Contains(vaultBytes, []byte(secretVal)) || bytes.Contains(vaultBytes, []byte(secretKey)) {
-		t.Fatalf("secrets.vault must not contain plaintext secret or key")
+	if bytes.Contains(dbBytes, []byte(secretVal)) {
+		t.Fatalf("secrets.sqlite must not contain plaintext secret")
 	}
 
 	// Verify env var detection & masking in ListSecrets

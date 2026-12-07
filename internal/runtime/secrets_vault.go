@@ -1,10 +1,10 @@
 package runtime
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +13,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/piggy/internal/secrets"
 )
 
 const (
@@ -34,6 +37,11 @@ var (
 		"DEEPSEEK_API_KEY",
 		"OPENROUTER_API_KEY",
 	}
+
+	// runtimeVaults maps each active *Runtime to its lazily opened Chord-backed
+	// secrets.NamedVault, avoiding edits to Runtime's struct in runtime.go.
+	runtimeVaultsMu sync.Mutex
+	runtimeVaults   = map[*Runtime]*secrets.NamedVault{}
 )
 
 // SecretMeta is the non-secret metadata returned by ListSecrets and SetSecret.
@@ -94,45 +102,9 @@ func (r *Runtime) vaultPaths() (keyPath, vaultPath string, err error) {
 	return filepath.Join(r.dataDir, vaultKeyFileName), filepath.Join(r.dataDir, vaultDataFileName), nil
 }
 
-func loadOrCreateVaultKey(keyPath string) ([]byte, error) {
-	raw, err := os.ReadFile(keyPath)
-	if err == nil {
-		if len(raw) != vaultKeySize {
-			return nil, fmt.Errorf("invalid vault key length: got %d bytes, want %d", len(raw), vaultKeySize)
-		}
-		_ = os.Chmod(keyPath, 0o600)
-		return raw, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read vault key: %w", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
-		return nil, fmt.Errorf("create vault directory: %w", err)
-	}
-	key := make([]byte, vaultKeySize)
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return nil, fmt.Errorf("generate vault key: %w", err)
-	}
-	if err := writeFileAtomic0600(keyPath, key); err != nil {
-		return nil, fmt.Errorf("write vault key: %w", err)
-	}
-	return key, nil
-}
-
-func loadExistingVaultKey(keyPath string) ([]byte, bool, error) {
-	raw, err := os.ReadFile(keyPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read vault key: %w", err)
-	}
-	if len(raw) != vaultKeySize {
-		return nil, false, fmt.Errorf("invalid vault key length: got %d bytes, want %d", len(raw), vaultKeySize)
-	}
-	return raw, true, nil
-}
-
+// encryptAESGCM and decryptAESGCM implement the legacy secrets.vault AES-256-GCM
+// format (12-byte random nonce prepended, nil AAD), retained for migrating
+// existing Piggy secrets.vault blobs on first open.
 func encryptAESGCM(key, plaintext []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -171,6 +143,8 @@ func decryptAESGCM(key, ciphertext []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
+// writeFileAtomic0600 writes data atomically to path with mode 0600 (shared
+// helper used by providers_ops.go).
 func writeFileAtomic0600(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -210,85 +184,83 @@ func writeFileAtomic0600(path string, data []byte) error {
 	return os.Chmod(path, 0o600)
 }
 
-func (r *Runtime) readVaultLocked() (vaultPayload, error) {
-	keyPath, vaultPath, err := r.vaultPaths()
+// openOrGetSecretsVault opens the Chord-backed secrets.NamedVault for r on
+// first use and automatically migrates any legacy `<dataDir>/secrets.vault`
+// and `<dataDir>/vault.key` into it.
+func (r *Runtime) openOrGetSecretsVault(ctx context.Context) (*secrets.NamedVault, error) {
+	if r == nil || strings.TrimSpace(r.dataDir) == "" {
+		return nil, errors.New("runtime data directory is unavailable")
+	}
+	runtimeVaultsMu.Lock()
+	if v, ok := runtimeVaults[r]; ok {
+		runtimeVaultsMu.Unlock()
+		return v, nil
+	}
+	runtimeVaultsMu.Unlock()
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	v, err := secrets.OpenNamedVault(ctx, r.dataDir)
 	if err != nil {
-		return vaultPayload{}, err
+		return nil, err
 	}
-	raw, err := os.ReadFile(vaultPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return vaultPayload{Version: 1, Secrets: map[string]vaultEntry{}}, nil
-		}
-		return vaultPayload{}, fmt.Errorf("read secrets vault: %w", err)
+	if _, err := secrets.MigrateLegacyVault(ctx, r.dataDir, v, decryptAESGCM); err != nil {
+		_ = v.Close(ctx)
+		return nil, err
 	}
-	if len(raw) == 0 {
-		return vaultPayload{Version: 1, Secrets: map[string]vaultEntry{}}, nil
+
+	runtimeVaultsMu.Lock()
+	if existing, ok := runtimeVaults[r]; ok {
+		runtimeVaultsMu.Unlock()
+		_ = v.Close(ctx)
+		return existing, nil
 	}
-	key, exists, err := loadExistingVaultKey(keyPath)
-	if err != nil {
-		return vaultPayload{}, err
-	}
-	if !exists {
-		return vaultPayload{}, errors.New("secrets vault exists without vault.key")
-	}
-	plain, err := decryptAESGCM(key, raw)
-	if err != nil {
-		return vaultPayload{}, err
-	}
-	var payload vaultPayload
-	if err := json.Unmarshal(plain, &payload); err != nil {
-		return vaultPayload{}, fmt.Errorf("decode secrets vault: %w", err)
-	}
-	if payload.Secrets == nil {
-		payload.Secrets = map[string]vaultEntry{}
-	}
-	if payload.Version == 0 {
-		payload.Version = 1
-	}
-	return payload, nil
+	runtimeVaults[r] = v
+	runtimeVaultsMu.Unlock()
+	return v, nil
 }
 
-func (r *Runtime) writeVaultLocked(payload vaultPayload) error {
-	keyPath, vaultPath, err := r.vaultPaths()
+// CloseSecretsVault closes and releases the Chord-backed secrets vault owned
+// by r, if one was opened. Safe to call multiple times.
+func (r *Runtime) CloseSecretsVault(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	runtimeVaultsMu.Lock()
+	v, ok := runtimeVaults[r]
+	delete(runtimeVaults, r)
+	runtimeVaultsMu.Unlock()
+	if !ok || v == nil {
+		return nil
+	}
+	return v.Close(ctx)
+}
+
+// SecretsClient returns the underlying Chord SecretsClient for Thing-scoped
+// put/get/replace/remove operations.
+func (r *Runtime) SecretsClient(ctx context.Context) (*secrets.SecretsClient, error) {
+	v, err := r.openOrGetSecretsVault(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key, err := loadOrCreateVaultKey(keyPath)
-	if err != nil {
-		return err
-	}
-	if payload.Version == 0 {
-		payload.Version = 1
-	}
-	if payload.Secrets == nil {
-		payload.Secrets = map[string]vaultEntry{}
-	}
-	plain, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("encode secrets vault: %w", err)
-	}
-	cipherBytes, err := encryptAESGCM(key, plain)
-	if err != nil {
-		return fmt.Errorf("encrypt secrets vault: %w", err)
-	}
-	if err := writeFileAtomic0600(vaultPath, cipherBytes); err != nil {
-		return fmt.Errorf("write secrets vault: %w", err)
-	}
-	return nil
+	return v.Secrets(), nil
 }
 
 // ListSecrets returns masked metadata for stored vault secrets and detected environment variables.
 // Raw plaintext secret values are never returned.
 func (r *Runtime) ListSecrets() ([]SecretMeta, error) {
-	r.mu.Lock()
-	payload, err := r.readVaultLocked()
-	r.mu.Unlock()
+	ctx := context.Background()
+	v, err := r.openOrGetSecretsVault(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := v.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	byKey := make(map[string]SecretMeta, len(payload.Secrets)+len(detectedSecretEnvVars))
+	byKey := make(map[string]SecretMeta, len(entries)+len(detectedSecretEnvVars))
 	for _, envKey := range detectedSecretEnvVars {
 		if val := os.Getenv(envKey); strings.TrimSpace(val) != "" {
 			byKey[envKey] = SecretMeta{
@@ -298,9 +270,9 @@ func (r *Runtime) ListSecrets() ([]SecretMeta, error) {
 			}
 		}
 	}
-	for k, entry := range payload.Secrets {
-		byKey[k] = SecretMeta{
-			Key:         k,
+	for _, entry := range entries {
+		byKey[entry.Key] = SecretMeta{
+			Key:         entry.Key,
 			MaskedValue: MaskSecretValue(entry.Value),
 			UpdatedAt:   entry.UpdatedAt,
 			Source:      "vault",
@@ -317,7 +289,8 @@ func (r *Runtime) ListSecrets() ([]SecretMeta, error) {
 	return out, nil
 }
 
-// SetSecret validates key, encrypts value with AES-256-GCM, and atomically persists secrets.vault.
+// SetSecret validates key, encrypts value with AES-256-GCM in the Chord-backed
+// secrets store, and persists it with the protected file-vault key.
 func (r *Runtime) SetSecret(key, value string) (SecretMeta, error) {
 	cleanKey, err := validateSecretKey(key)
 	if err != nil {
@@ -327,20 +300,13 @@ func (r *Runtime) SetSecret(key, value string) (SecretMeta, error) {
 		return SecretMeta{}, errors.New("secret value is required")
 	}
 
-	now := time.Now().UTC()
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	payload, err := r.readVaultLocked()
+	ctx := context.Background()
+	v, err := r.openOrGetSecretsVault(ctx)
 	if err != nil {
 		return SecretMeta{}, err
 	}
-	payload.Secrets[cleanKey] = vaultEntry{
-		Value:     value,
-		UpdatedAt: now,
-	}
-	if err := r.writeVaultLocked(payload); err != nil {
+	now := time.Now().UTC()
+	if err := v.Set(ctx, cleanKey, value, now); err != nil {
 		return SecretMeta{}, err
 	}
 	return SecretMeta{
@@ -351,25 +317,20 @@ func (r *Runtime) SetSecret(key, value string) (SecretMeta, error) {
 	}, nil
 }
 
-// DeleteSecret removes key from the encrypted vault.
+// DeleteSecret removes key from the encrypted vault without requiring the
+// vault key to be decrypted.
 func (r *Runtime) DeleteSecret(key string) error {
 	cleanKey, err := validateSecretKey(key)
 	if err != nil {
 		return err
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	payload, err := r.readVaultLocked()
+	ctx := context.Background()
+	v, err := r.openOrGetSecretsVault(ctx)
 	if err != nil {
 		return err
 	}
-	if _, ok := payload.Secrets[cleanKey]; !ok {
-		return nil
-	}
-	delete(payload.Secrets, cleanKey)
-	return r.writeVaultLocked(payload)
+	return v.Delete(ctx, cleanKey)
 }
 
 // ResolveSecret performs an internal server-side lookup for key, checking the encrypted vault
@@ -380,14 +341,15 @@ func (r *Runtime) ResolveSecret(key string) (string, bool, error) {
 		return "", false, err
 	}
 
-	r.mu.Lock()
-	payload, err := r.readVaultLocked()
-	r.mu.Unlock()
+	ctx := context.Background()
+	v, err := r.openOrGetSecretsVault(ctx)
 	if err != nil {
 		return "", false, err
 	}
-	if entry, ok := payload.Secrets[cleanKey]; ok && entry.Value != "" {
-		return entry.Value, true, nil
+	if val, _, ok, err := v.Get(ctx, cleanKey); err != nil {
+		return "", false, err
+	} else if ok && val != "" {
+		return val, true, nil
 	}
 	if envVal := os.Getenv(cleanKey); envVal != "" {
 		return envVal, true, nil

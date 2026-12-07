@@ -35,13 +35,13 @@ jobs:
 
       - name: Test root module (Unix)
         if: runner.os != 'Windows'
-        run: go test -count=1 -race ./internal/fleet ./internal/runtime ./internal/server
+        run: go test -count=1 -race ./...
 
       - name: Test root module (Windows)
         if: runner.os == 'Windows'
         env:
           CGO_ENABLED: "0"
-        run: go test -count=1 ./internal/fleet ./internal/runtime ./internal/server
+        run: go test -count=1 ./...
 
       - name: Vet desktop module
         working-directory: cmd/piggy-desktop

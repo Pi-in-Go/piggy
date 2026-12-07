@@ -989,16 +989,20 @@ html, body {
     display: none !important;
   }
 }
-.pg-state-box {
-  max-width: 744px;
-  width: 100%;
-  margin: 24px auto;
-  padding: 16px 20px;
-  color: var(--text-muted);
-  font-size: 14px;
+.pg-state-box,
+.pg-transcript-denied {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  inline-size: 100%;
+  max-inline-size: 744px;
+  margin: 0 auto;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.pg-transcript-denied {
+  color: var(--text-muted);
+  font-size: 14px;
 }
 .pg-failed-notice {
   display: flex;
@@ -1031,6 +1035,228 @@ html, body {
 }
 .pg-mobile-rail-btn:hover {
   background: var(--bg-hover);
+}
+/* Shared Things UI Primitives (upstream apps/p4/plugins/things/) */
+.pg-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.pg-sheet-backdrop[data-narrow="true"] {
+  align-items: flex-end;
+  padding: 0;
+}
+.pg-sheet-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  outline: none;
+}
+.pg-sheet-frame[data-sheet-frame="modal"] {
+  inline-size: min(40rem, 100%);
+  max-block-size: 85dvh;
+}
+.pg-sheet-frame[data-sheet-frame="drawer"] {
+  --drawer-top: max(
+    var(--safe-area-inset-top, 0px),
+    calc(var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 0px))
+  );
+  inline-size: 100%;
+  block-size: calc(100dvh - var(--drawer-top));
+  border: none;
+  border-radius: 0;
+}
+.pg-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.pg-sheet-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pg-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.pg-sheet-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pg-sheet-body {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
+.pg-things-empty {
+  margin: auto;
+  max-width: 400px;
+  width: 100%;
+  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  color: var(--text-muted);
+}
+.pg-things-empty-icon {
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pg-things-empty-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pg-things-empty-desc {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.pg-things-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-things-rename-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pg-things-rename-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 140px;
+}
+.pg-things-rename-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pg-things-rename-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.pg-things-rename-input:focus {
+  border-color: var(--accent);
+}
+.pg-things-rename-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pg-things-rename-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pg-things-error {
+  margin: 0;
+  color: var(--err);
+  font: var(--semantic-typography-ui-secondary, 400 13px/1.4 var(--pg-font-ui, system-ui, sans-serif));
+}
+.pg-sender-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.pg-queued-row {
+  opacity: 0.68;
+}
+.pg-queued-footer {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.pg-rail-level-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+}
+.pg-rail-fold-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.pg-rail-fold-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pg-rail-plus-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.pg-rail-plus-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
 }
 `
 
@@ -1542,6 +1768,272 @@ export function apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T> 
 
 export function applyPlugins(): Promise<any> {
   return getShell().applyPlugins();
+}
+
+// Shared Things UI Primitives (upstream apps/p4/plugins/things/: sheet-frame.tsx, not-available.tsx, rename-field.tsx, action-error.tsx)
+export interface ActionErrorHandle {
+  readonly el: HTMLElement;
+  set(text?: string | null): void;
+  clear(): void;
+}
+
+export function createActionError(initialText?: string): ActionErrorHandle {
+  const p = document.createElement("p");
+  p.className = "pg-things-error";
+  p.dataset.thingsError = "";
+  const set = (text?: string | null) => {
+    const clean = text === undefined || text === null ? "" : String(text).trim();
+    if (!clean) {
+      p.textContent = "";
+      p.hidden = true;
+    } else {
+      p.textContent = "That didn't work: " + clean;
+      p.hidden = false;
+    }
+  };
+  set(initialText);
+  return { el: p, set, clear: () => set(null) };
+}
+
+export function createNotAvailable(): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "pg-things-empty";
+  root.dataset.thingsNotAvailable = "";
+  const ill = document.createElement("div");
+  ill.className = "pg-things-empty-icon";
+  ill.setAttribute("aria-hidden", "true");
+  ill.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const title = document.createElement("h2");
+  title.className = "pg-things-empty-title";
+  title.textContent = "Not available";
+  root.append(ill, title);
+  return root;
+}
+
+export function createNoView(): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "pg-things-empty";
+  root.dataset.thingsNoView = "";
+  const desc = document.createElement("p");
+  desc.className = "pg-things-empty-desc";
+  desc.textContent = "Nothing here shows this yet.";
+  root.append(desc);
+  return root;
+}
+
+export interface RenameFieldOptions {
+  name: string;
+  onRename: (nextName: string) => Promise<unknown>;
+  onCancel?: () => void;
+  compact?: boolean;
+}
+
+export interface RenameFieldHandle {
+  readonly el: HTMLElement;
+  readonly input: HTMLInputElement;
+  setName(name: string): void;
+}
+
+export function createRenameField(opts: RenameFieldOptions): RenameFieldHandle {
+  let committedName = String(opts.name ?? "");
+  let draft: string | undefined = undefined;
+  let pending = false;
+
+  const root = document.createElement("div");
+  root.className = "pg-things-rename";
+
+  const row = document.createElement("div");
+  row.className = "pg-things-rename-row";
+
+  const field = document.createElement("div");
+  field.className = "pg-things-rename-field";
+
+  const inputId = "pg-rename-" + Math.random().toString(36).slice(2, 8);
+  if (!opts.compact) {
+    const label = document.createElement("label");
+    label.className = "pg-things-rename-label";
+    label.htmlFor = inputId;
+    label.textContent = "Name";
+    field.append(label);
+  }
+
+  const input = document.createElement("input");
+  input.id = inputId;
+  input.type = "text";
+  input.className = "pg-things-rename-input";
+  input.dataset.thingsRenameInput = "";
+  input.setAttribute("aria-label", "Name");
+  input.value = committedName;
+  field.append(input);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pg-things-rename-btn";
+  btn.dataset.thingsRename = "";
+  btn.textContent = "Rename";
+
+  const errView = createActionError();
+
+  const syncDisabled = () => {
+    const next = draft === undefined ? undefined : draft.trim();
+    btn.disabled = next === undefined || next === "" || next === committedName || pending;
+  };
+
+  const runRename = async () => {
+    const saved = draft;
+    const next = saved === undefined ? undefined : saved.trim();
+    if (next === undefined || next === "" || next === committedName || pending) return;
+    pending = true;
+    errView.clear();
+    syncDisabled();
+    try {
+      await opts.onRename(next);
+      committedName = next;
+      if (draft === saved) {
+        draft = undefined;
+        input.value = committedName;
+      }
+    } catch (err: any) {
+      errView.set(err?.message ? String(err.message) : String(err));
+    } finally {
+      pending = false;
+      syncDisabled();
+    }
+  };
+
+  input.oninput = () => {
+    draft = input.value;
+    syncDisabled();
+  };
+  input.onkeydown = (ev: KeyboardEvent) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      void runRename();
+    } else if (ev.key === "Escape" && opts.onCancel) {
+      ev.preventDefault();
+      opts.onCancel();
+    }
+  };
+  btn.onclick = () => {
+    void runRename();
+  };
+
+  row.append(field, btn);
+  root.append(row, errView.el);
+  syncDisabled();
+
+  return {
+    el: root,
+    input,
+    setName(name: string) {
+      committedName = String(name ?? "");
+      if (draft === undefined) {
+        input.value = committedName;
+      }
+      syncDisabled();
+    },
+  };
+}
+
+export interface SheetFrameOptions {
+  title: string;
+  onClose: () => void;
+  children: HTMLElement | DocumentFragment;
+  triggerEl?: HTMLElement | null;
+}
+
+export interface SheetFrameHandle {
+  readonly backdrop: HTMLElement;
+  readonly frame: HTMLElement;
+  readonly body: HTMLElement;
+  close(): void;
+}
+
+export function openSheetFrame(opts: SheetFrameOptions): SheetFrameHandle {
+  const returnFocusTo = opts.triggerEl || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const mq = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)") : null;
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "pg-sheet-backdrop";
+
+  const frame = document.createElement("div");
+  frame.className = "pg-sheet-frame";
+  frame.setAttribute("role", "dialog");
+  frame.setAttribute("aria-modal", "true");
+  frame.tabIndex = -1;
+
+  const titleId = "pg-sheet-title-" + Math.random().toString(36).slice(2, 8);
+  frame.setAttribute("aria-labelledby", titleId);
+
+  const head = document.createElement("div");
+  head.className = "pg-sheet-head";
+
+  const titleEl = document.createElement("h2");
+  titleEl.id = titleId;
+  titleEl.className = "pg-sheet-title";
+  titleEl.textContent = opts.title;
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "pg-sheet-close";
+  closeBtn.dataset.sheetClose = "";
+  closeBtn.setAttribute("aria-label", "Close");
+  closeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
+  const body = document.createElement("div");
+  body.className = "pg-sheet-body";
+  body.append(opts.children);
+
+  head.append(titleEl, closeBtn);
+  frame.append(head, body);
+  backdrop.append(frame);
+
+  const syncMode = () => {
+    const narrow = mq ? mq.matches : window.innerWidth < 768;
+    backdrop.dataset.narrow = narrow ? "true" : "false";
+    frame.dataset.sheetFrame = narrow ? "drawer" : "modal";
+  };
+  syncMode();
+
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKeyDown, true);
+    if (mq && typeof mq.removeEventListener === "function") {
+      mq.removeEventListener("change", syncMode);
+    }
+    backdrop.remove();
+    if (returnFocusTo && returnFocusTo.isConnected) {
+      try { returnFocusTo.focus(); } catch {}
+    }
+  };
+  const requestClose = () => {
+    if (closed) return;
+    cleanup();
+    opts.onClose();
+  };
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      requestClose();
+    }
+  };
+
+  closeBtn.onclick = () => requestClose();
+  backdrop.onclick = (ev: MouseEvent) => {
+    if (ev.target === backdrop) requestClose();
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  if (mq && typeof mq.addEventListener === "function") {
+    mq.addEventListener("change", syncMode);
+  }
+  document.body.append(backdrop);
+  const firstFocus = frame.querySelector<HTMLElement>("input, select, textarea, button:not([data-sheet-close])") || frame;
+  try { firstFocus.focus(); } catch {}
+
+  return { backdrop, frame, body, close: cleanup };
 }
 
 export function escapeHtml(s: string): string {
@@ -3874,8 +4366,7 @@ function createPiggyShell(): PiggyShell & {
         hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
       }
     } else {
-      body.style.padding = "18px";
-      body.textContent = "Admin views loading...";
+      body.appendChild(piggyWebAPI.createNoView());
     }
 
     leafEl.appendChild(body);

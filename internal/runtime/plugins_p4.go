@@ -1192,7 +1192,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4SessionsWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4SessionsWebTS = `import { defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
 
 interface SessionItem {
 	id: string;
@@ -1294,6 +1294,7 @@ export default defineFacet(() => {
 				: [];
 			let activeID = (sh && typeof sh.getState === "function" && sh.getState().activeSessionId) || "";
 			let activeDurableID = (sh && typeof sh.getState === "function" && sh.getState().activeDurableId) || "";
+			const collapsedGroups = new Set<string>();
 			let disposed = false;
 			const sidebarExts = () => (sh && typeof sh.getSessionSidebarExts === "function" ? sh.getSessionSidebarExts() : []);
 			const isPinnedByExt = (sessionId: string): boolean => {
@@ -1778,25 +1779,122 @@ export default defineFacet(() => {
 					list.append(pinnedEl);
 				}
 
-				for (const g of groups) {
-					const matching = (g.sessions || []).filter((s) => !isPinnedByExt(s.id) && matchesQuery(s));
+				const sortedGroups = [...groups].sort((a, b) =>
+					(a.project || a.cwd || "").localeCompare(b.project || b.cwd || "", undefined, { sensitivity: "base" })
+				);
+				for (const g of sortedGroups) {
+					const matching = (g.sessions || [])
+						.filter((s) => !isPinnedByExt(s.id) && matchesQuery(s))
+						.sort((a, b) => Date.parse(b.updatedAt || "0") - Date.parse(a.updatedAt || "0"));
 					if (matching.length === 0) continue;
+					const groupKey = g.cwd || g.project || "(workspace)";
+					const isCollapsed = collapsedGroups.has(groupKey);
 					const groupEl = document.createElement("div");
+					groupEl.dataset.codingLevel = groupKey;
 					groupEl.style.cssText = "margin-bottom:12px;";
-					const groupTitle = document.createElement("div");
+					const levelRow = document.createElement("div");
+					levelRow.className = "pg-rail-level-row";
+					levelRow.dataset.codingLevelRow = groupKey;
+					const foldBtn = document.createElement("button");
+					foldBtn.type = "button";
+					foldBtn.className = "pg-rail-fold-btn";
+					foldBtn.dataset.codingFold = groupKey;
+					foldBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+					foldBtn.setAttribute("aria-label", (isCollapsed ? "Expand " : "Collapse ") + (g.project || g.cwd || "workspace"));
+					foldBtn.textContent = isCollapsed ? "▸" : "▾";
+					foldBtn.onclick = () => {
+						if (collapsedGroups.has(groupKey)) collapsedGroups.delete(groupKey);
+						else collapsedGroups.add(groupKey);
+						renderList();
+					};
+					const groupTitle = document.createElement("span");
 					groupTitle.textContent = g.project || g.cwd || "(workspace)";
 					groupTitle.title = g.cwd || "";
 					groupTitle.style.cssText =
-						"font-size:11px;font-weight:700;color:var(--text-dim);padding:2px 6px 5px;" +
+						"flex:1;min-width:0;font-size:11px;font-weight:700;color:var(--text-dim);" +
 						"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-					groupEl.append(groupTitle);
+					const plusBtn = document.createElement("button");
+					plusBtn.type = "button";
+					plusBtn.className = "pg-rail-plus-btn";
+					plusBtn.dataset.codingPlus = groupKey;
+					plusBtn.title = "New session in " + (g.project || g.cwd || "workspace");
+					plusBtn.setAttribute("aria-label", "New session in " + (g.project || g.cwd || "workspace"));
+					plusBtn.textContent = "+";
+					plusBtn.onclick = (ev: MouseEvent) => {
+						ev.stopPropagation();
+						const form = document.createElement("form");
+						form.dataset.codingNewSessionSheet = groupKey;
+						form.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+						const nameLabel = document.createElement("label");
+						nameLabel.className = "pg-things-rename-label";
+						nameLabel.textContent = "Name";
+						const nameInp = document.createElement("input");
+						nameInp.type = "text";
+						nameInp.className = "pg-things-rename-input";
+						nameInp.dataset.codingSessionName = "";
+						nameInp.value = "New session";
+						const submitBtn = document.createElement("button");
+						submitBtn.type = "submit";
+						submitBtn.dataset.codingMakeSession = "";
+						submitBtn.textContent = "Make";
+						submitBtn.style.cssText =
+							"align-self:flex-start;background:var(--accent);color:var(--on-accent);border:0;" +
+							"border-radius:7px;padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;";
+						const sheetErr = document.createElement("p");
+						sheetErr.setAttribute("role", "alert");
+						sheetErr.className = "pg-things-error";
+						sheetErr.hidden = true;
+						let sheetOpen = true;
+						let making = false;
+						const syncReady = () => {
+							submitBtn.disabled = making || !nameInp.value.trim();
+						};
+						nameInp.oninput = syncReady;
+						form.append(nameLabel, nameInp, submitBtn, sheetErr);
+						const sheet = openSheetFrame({
+							title: "New session",
+							children: form,
+							triggerEl: plusBtn,
+							onClose: () => { sheetOpen = false; },
+						});
+						form.onsubmit = async (fev: Event) => {
+							fev.preventDefault();
+							const title = nameInp.value.trim();
+							if (!title || making) return;
+							making = true;
+							sheetErr.textContent = "";
+							sheetErr.hidden = true;
+							syncReady();
+							try {
+								if (sh && typeof sh.createDurableConversation === "function") {
+									const conv = await sh.createDurableConversation({ title, cwd: g.cwd || undefined });
+									const st = sh.getState();
+									if (Array.isArray(st?.durableConversations)) durableConvs = st.durableConversations;
+									if (sheetOpen) {
+										sheet.close();
+										sheetOpen = false;
+									}
+									if (conv && conv.id) renderList();
+								}
+							} catch (err: any) {
+								sheetErr.textContent = err?.message ? String(err.message) : String(err);
+								sheetErr.hidden = false;
+							} finally {
+								making = false;
+								syncReady();
+							}
+						};
+					};
+					levelRow.append(foldBtn, groupTitle, plusBtn);
+					groupEl.append(levelRow);
 
-					for (const s of matching) {
-						groupEl.append(renderSessionRow(s));
+					if (!isCollapsed) {
+						for (const s of matching) {
+							groupEl.append(renderSessionRow(s));
+						}
 					}
 					list.append(groupEl);
 				}
-
 				for (const h of searchExtHandles) {
 					try { if (typeof h.updateCount === "function") h.updateCount(shown, totalSessions, q); } catch {}
 				}
@@ -2415,7 +2513,7 @@ export default defineFacet((host) => {
 // 8. @piggy/transcript (upstream apps/p4/plugins/transcript)
 // ---------------------------------------------------------------------------
 
-const p4TranscriptWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4TranscriptWebTS = `import { createActionError, createRenameField, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
 
 interface ToolCallItem {
 	id: string;
@@ -2443,6 +2541,8 @@ interface TurnItem {
 const transcriptState: {
 	turns: TurnItem[];
 	activeRunId: string;
+	runFailure: string;
+	queued: Array<{ id: string; text: string; mode: "steer" | "followUp" }>;
 	streaming: boolean;
 	loadState: "ready" | "loading" | "denied" | "missing";
 	listeners: Set<() => void>;
@@ -2450,6 +2550,8 @@ const transcriptState: {
 	turns: [],
 	activeRunId: "",
 	streaming: false,
+	runFailure: "",
+	queued: [],
 	loadState: "ready",
 	listeners: new Set(),
 };
@@ -2798,6 +2900,8 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 						assistantTurn.stopped = true;
 					} else if (ev.type === "error" && ev.error) {
 						assistantTurn.error = String(ev.error);
+					} else if (ev.type === "run_failed" && (ev.error || ev.detail)) {
+						transcriptState.runFailure = String(ev.detail || ev.error);
 					}
 					notifyTranscript();
 				} catch {}
@@ -2808,6 +2912,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 	} finally {
 		transcriptState.streaming = false;
 		transcriptState.activeRunId = "";
+		transcriptState.queued = [];
 		if (sh && typeof sh.setState === "function") {
 			sh.setState({ streaming: false, activeRunId: null });
 		}
@@ -3004,6 +3109,68 @@ function renderFileToolCard(tc: ToolCallItem): HTMLElement {
 function renderSearchToolCard(tc: ToolCallItem): HTMLElement {
 	return renderUpstreamCallCard(tc);
 }
+function renderCodemodeToolCard(tc: ToolCallItem): HTMLElement {
+	const card = document.createElement("div");
+	card.className = "pg-call-card";
+	card.dataset.transcriptCall = tc.name;
+	card.dataset.status = tc.status === "err" ? "error" : (tc.status === "running" ? "running" : "done");
+	const head = document.createElement("p");
+	head.className = "pg-call-head";
+	const words = document.createElement("span");
+	words.className = "pg-call-words";
+	words.textContent = tc.status === "running" ? "Running a script" : "Ran a script";
+	const status = document.createElement("span");
+	status.className = "pg-call-status";
+	status.textContent = tc.status === "running" ? "Running" : (tc.status === "err" ? "Failed" : "");
+	head.append(words, status);
+	card.append(head);
+	const detail = document.createElement("div");
+	detail.className = "pg-call-detail";
+	detail.dataset.transcriptScript = "";
+	const parsed = parseToolArgs(tc.args);
+	const code = parsed && typeof parsed.code === "string" ? parsed.code : "";
+	if (code) {
+		const cap = document.createElement("p");
+		cap.className = "pg-call-caption";
+		cap.textContent = "Script";
+		const pre = document.createElement("pre");
+		pre.className = "pg-call-snippet";
+		pre.textContent = code;
+		detail.append(cap, pre);
+	}
+	if (tc.result) {
+		const outCap = document.createElement("p");
+		outCap.className = "pg-call-caption";
+		outCap.textContent = "Output";
+		const outPre = document.createElement("pre");
+		outPre.className = "pg-call-snippet";
+		outPre.textContent = tc.result;
+		detail.append(outCap, outPre);
+	}
+	card.append(detail);
+	return card;
+}
+
+function renderSenderLine(sender: { kind: "person" | "agent" | "subagent"; name?: string; intent?: "answered" | "failed" }): HTMLElement {
+	const el = document.createElement("div");
+	el.className = "pg-sender-line";
+	el.dataset.transcriptSender = sender.kind;
+	if (sender.kind === "person") {
+		el.textContent = sender.name || "Someone";
+		return el;
+	}
+	const icon = document.createElement("span");
+	icon.setAttribute("aria-hidden", "true");
+	icon.textContent = "🤖";
+	const lbl = document.createElement("span");
+	if (sender.kind === "subagent") {
+		lbl.textContent = sender.intent === "failed" ? ((sender.name || "Subagent") + " (failed)") : (sender.name || "Subagent");
+	} else {
+		lbl.textContent = sender.name || "Agent";
+	}
+	el.append(icon, lbl);
+	return el;
+}
 
 function renderFallbackToolCard(tc: ToolCallItem): HTMLElement {
 	return renderUpstreamCallCard(tc);
@@ -3054,6 +3221,7 @@ export default defineFacet(() => {
 		reg("piggy.toolcard.bash", ["bash", "shell", "sh", "exec", "run_command"], 80, renderBashToolCard);
 		reg("piggy.toolcard.file", ["read", "write", "edit", "read_file", "write_file", "edit_file"], 80, renderFileToolCard);
 		reg("piggy.toolcard.search", ["grep", "glob", "search", "find"], 80, renderSearchToolCard);
+		reg("piggy.toolcard.codemode", ["codemode", "eval", "script"], 80, renderCodemodeToolCard);
 	}
 
 	const disposeTimeline = registerView({
@@ -3137,52 +3305,10 @@ export default defineFacet(() => {
 				"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
 				"border-radius:7px;padding:0;cursor:pointer;";
 
-			const settingsPopover = document.createElement("div");
-			settingsPopover.className = "piggy-session-settings-popover";
-			settingsPopover.style.cssText =
-				"display:none;position:absolute;top:calc(100% + 6px);right:0;z-index:40;width:260px;" +
-				"padding:10px;border-radius:10px;background:var(--bg-elev);border:1px solid var(--border);" +
-				"box-shadow:0 8px 24px rgba(0,0,0,0.35);flex-direction:column;gap:8px;";
-
-			const renameLabel = document.createElement("div");
-			renameLabel.textContent = "Conversation title";
-			renameLabel.style.cssText = "font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;";
-
-			const renameRow = document.createElement("div");
-			renameRow.style.cssText = "display:flex;gap:6px;align-items:center;";
-
-			const renameInput = document.createElement("input");
-			renameInput.type = "text";
-			renameInput.placeholder = "Conversation title...";
-			renameInput.style.cssText =
-				"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:6px;padding:5px 8px;font-size:12px;outline:none;";
-
-			const renameSaveBtn = document.createElement("button");
-			renameSaveBtn.type = "button";
-			renameSaveBtn.textContent = "Save";
-			renameSaveBtn.style.cssText =
-				"background:var(--accent);color:var(--on-accent);border:0;border-radius:6px;" +
-				"padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
-
-			renameRow.append(renameInput, renameSaveBtn);
-
 			const settingsExtSlot = document.createElement("div");
 			settingsExtSlot.className = "piggy-session-settings-ext";
 			settingsExtSlot.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-			const deleteBtn = document.createElement("button");
-			deleteBtn.type = "button";
-			deleteBtn.textContent = "Delete / Archive conversation";
-			deleteBtn.style.cssText =
-				"width:100%;background:rgba(244,148,140,0.12);color:var(--err, #f4948c);" +
-				"border:1px solid var(--err, #f4948c);border-radius:6px;padding:5px 8px;" +
-				"font-size:11.5px;font-weight:600;cursor:pointer;";
-
-			const settingsMsg = document.createElement("div");
-			settingsMsg.style.cssText = "display:none;font-size:11px;color:var(--text-muted);";
-
-			settingsPopover.append(renameLabel, renameRow, settingsExtSlot, deleteBtn, settingsMsg);
-
+			let activeSettingsSheet: { close: () => void } | null = null;
 			const shInspectorBtn = document.createElement("button");
 			shInspectorBtn.type = "button";
 			shInspectorBtn.dataset.piggyInspectorToggle = "";
@@ -3194,7 +3320,7 @@ export default defineFacet(() => {
 			shInspectorBtn.onclick = () => {
 				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
 			};
-			shRight.append(headerExtRightSlot, shSettingsBtn, shInspectorBtn, settingsPopover);
+			shRight.append(headerExtRightSlot, shSettingsBtn, shInspectorBtn);
 
 			sessionHeader.append(shLeft, shRight);
 
@@ -3227,9 +3353,11 @@ export default defineFacet(() => {
 			const closeSettings = () => {
 				settingsOpen = false;
 				deleteConfirmArmed = false;
-				deleteBtn.textContent = "Delete / Archive conversation";
-				settingsPopover.style.display = "none";
-				settingsMsg.style.display = "none";
+				if (activeSettingsSheet) {
+					const s = activeSettingsSheet;
+					activeSettingsSheet = null;
+					s.close();
+				}
 			};
 
 			const getActiveDurableId = (): string => {
@@ -3247,113 +3375,101 @@ export default defineFacet(() => {
 				}
 				settingsOpen = true;
 				deleteConfirmArmed = false;
-				deleteBtn.textContent = "Delete / Archive conversation";
-				settingsMsg.style.display = "none";
-				renameInput.value = shTitle.textContent || "";
-				settingsPopover.style.display = "flex";
-				renameInput.focus();
-				renameInput.select();
-			};
-
-			settingsPopover.onclick = (ev: MouseEvent) => {
-				ev.stopPropagation();
-			};
-
-			const doRenameDurable = async () => {
-				const durId = getActiveDurableId();
-				const nextTitle = renameInput.value.trim();
-				if (!durId || !nextTitle) return;
-				renameSaveBtn.disabled = true;
-				renameSaveBtn.textContent = "Saving...";
-				settingsMsg.style.display = "none";
-				try {
-					const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
-						method: "PATCH",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ title: nextTitle }),
-					});
-					if (!resp.ok) {
-						throw new Error("Rename failed (" + resp.status + ")");
-					}
-					const data = await resp.json().catch(() => ({}));
-					const updatedConv = data?.conversation;
-					const finalTitle = (updatedConv && updatedConv.title) ? String(updatedConv.title) : nextTitle;
-					if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
-						const st = sh.getState() || {};
-						const list = Array.isArray(st.durableConversations)
-							? st.durableConversations.map((c: any) =>
-								c && c.id === durId ? { ...c, ...(updatedConv || {}), title: finalTitle } : c
-							)
-							: st.durableConversations;
-						sh.setState({ activeSessionTitle: finalTitle, durableConversations: list });
-					}
-					shTitle.textContent = finalTitle;
-					window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId } }));
-					settingsMsg.textContent = "Saved.";
-					settingsMsg.style.display = "block";
-				} catch (err) {
-					settingsMsg.textContent = String(err);
-					settingsMsg.style.display = "block";
-				} finally {
-					renameSaveBtn.disabled = false;
-					renameSaveBtn.textContent = "Save";
-				}
-			};
-
-			renameSaveBtn.onclick = () => {
-				void doRenameDurable();
-			};
-			renameInput.onkeydown = (ev: KeyboardEvent) => {
-				if (ev.key === "Enter") {
-					ev.preventDefault();
-					void doRenameDurable();
-				} else if (ev.key === "Escape") {
-					ev.preventDefault();
-					closeSettings();
-				}
-			};
-
-
-			deleteBtn.onclick = async () => {
-				const durId = getActiveDurableId();
-				if (!durId) return;
-				if (!deleteConfirmArmed) {
-					deleteConfirmArmed = true;
-					deleteBtn.textContent = "Click again to confirm delete";
-					return;
-				}
-				deleteBtn.disabled = true;
-				deleteBtn.textContent = "Deleting...";
-				try {
-					const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
-						method: "DELETE",
-					});
-					if (!resp.ok) throw new Error("Delete failed (" + resp.status + ")");
-					closeSettings();
-					if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
-						const st = sh.getState() || {};
-						const list = Array.isArray(st.durableConversations)
-							? st.durableConversations.filter((c: any) => c && c.id !== durId)
-							: [];
-						sh.setState({
-							activeDurableId: null,
-							activeSessionId: null,
-							activeSessionPath: null,
-							activeSessionTitle: null,
-							messages: [],
-							durableConversations: list,
+				const currentTitle = shTitle.textContent || "";
+				const sheetBody = document.createElement("div");
+				sheetBody.style.cssText = "display:flex;flex-direction:column;gap:14px;";
+				const renameField = createRenameField({
+					name: currentTitle,
+					onRename: async (nextTitle: string) => {
+						const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
+							method: "PATCH",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ title: nextTitle }),
 						});
+						if (!resp.ok) {
+							const errData = await resp.json().catch(() => ({}));
+							throw new Error(errData?.error || ("HTTP " + resp.status));
+						}
+						const data = await resp.json().catch(() => ({}));
+						const updatedConv = data?.conversation;
+						const finalTitle = (updatedConv && updatedConv.title) ? String(updatedConv.title) : nextTitle;
+						if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+							const st = sh.getState() || {};
+							const list = Array.isArray(st.durableConversations)
+								? st.durableConversations.map((c: any) =>
+									c && c.id === durId ? { ...c, ...(updatedConv || {}), title: finalTitle } : c
+								)
+								: st.durableConversations;
+							sh.setState({ activeSessionTitle: finalTitle, durableConversations: list });
+						}
+						shTitle.textContent = finalTitle;
+						window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId } }));
+					},
+					onCancel: () => closeSettings(),
+				});
+				const deleteBtn = document.createElement("button");
+				deleteBtn.type = "button";
+				deleteBtn.textContent = "Delete / Archive conversation";
+				deleteBtn.style.cssText =
+					"width:100%;background:rgba(244,148,140,0.12);color:var(--err, #f4948c);" +
+					"border:1px solid var(--err, #f4948c);border-radius:6px;padding:7px 10px;" +
+					"font-size:12.5px;font-weight:600;cursor:pointer;";
+				const deleteErr = createActionError();
+				deleteBtn.onclick = async () => {
+					if (!deleteConfirmArmed) {
+						deleteConfirmArmed = true;
+						deleteBtn.textContent = "Click again to confirm delete";
+						return;
 					}
-					window.dispatchEvent(new CustomEvent("piggy:session-clear"));
-					window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId, deleted: true } }));
-				} catch (err) {
-					settingsMsg.textContent = String(err);
-					settingsMsg.style.display = "block";
-				} finally {
-					deleteBtn.disabled = false;
-					deleteConfirmArmed = false;
-					deleteBtn.textContent = "Delete / Archive conversation";
-				}
+					deleteBtn.disabled = true;
+					deleteBtn.textContent = "Deleting...";
+					deleteErr.clear();
+					try {
+						const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(durId), {
+							method: "DELETE",
+						});
+						if (!resp.ok) {
+							const errData = await resp.json().catch(() => ({}));
+							throw new Error(errData?.error || ("HTTP " + resp.status));
+						}
+						closeSettings();
+						if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+							const st = sh.getState() || {};
+							const list = Array.isArray(st.durableConversations)
+								? st.durableConversations.filter((c: any) => c && c.id !== durId)
+								: [];
+							sh.setState({
+								activeDurableId: null,
+								activeSessionId: null,
+								activeSessionPath: null,
+								activeSessionTitle: null,
+								messages: [],
+								durableConversations: list,
+							});
+						}
+						transcriptState.turns = [];
+						notifyTranscript();
+						window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+						window.dispatchEvent(new CustomEvent("piggy:durable-updated", { detail: { id: durId, deleted: true } }));
+					} catch (err: any) {
+						deleteErr.set(err?.message ? String(err.message) : String(err));
+					} finally {
+						deleteBtn.disabled = false;
+						deleteBtn.textContent = "Delete / Archive conversation";
+						deleteConfirmArmed = false;
+					}
+				};
+				sheetBody.append(renameField.el, settingsExtSlot, deleteBtn, deleteErr.el);
+				activeSettingsSheet = openSheetFrame({
+					title: "Settings of " + (currentTitle || "session"),
+					children: sheetBody,
+					triggerEl: shSettingsBtn,
+					onClose: () => {
+						settingsOpen = false;
+						deleteConfirmArmed = false;
+						activeSettingsSheet = null;
+					},
+				});
 			};
 
 			const onDocClick = () => {
@@ -3666,13 +3782,28 @@ export default defineFacet(() => {
 					mk.textContent = turn.text || "Context compacted";
 					return mk;
 				}
-				if (turn.kind && turn.kind !== "message" && shNow && typeof shNow.getEntryRenderer === "function") {
-					const customRender = shNow.getEntryRenderer(turn.kind);
+				if (turn.kind && turn.kind !== "message") {
+					const customRender = shNow && typeof shNow.getEntryRenderer === "function" ? shNow.getEntryRenderer(turn.kind) : null;
 					if (typeof customRender === "function") {
 						const host = document.createElement("div");
+						host.dataset.transcriptEntry = turn.kind;
 						host.dataset.transcriptEntryKind = turn.kind;
 						try { customRender(host, turn.raw ?? turn); return host; } catch {}
 					}
+					if (turn.text) {
+						const fallback = document.createElement("article");
+						fallback.dataset.transcriptEntry = turn.kind;
+						fallback.style.cssText = "align-self:flex-start;max-width:78%;display:flex;flex-direction:column;gap:4px;";
+						fallback.append(renderSenderLine({ kind: "person" }));
+						const body = document.createElement("p");
+						body.style.cssText = "margin:0;white-space:pre-wrap;font-size:15px;color:var(--text);";
+						body.textContent = turn.text;
+						fallback.append(body);
+						return fallback;
+					}
+					const emptyHost = document.createElement("div");
+					emptyHost.hidden = true;
+					return emptyHost;
 				}
 				const isUser = turn.role === "user";
 				const wrap = document.createElement("article");
@@ -3839,8 +3970,8 @@ export default defineFacet(() => {
 					return;
 				}
 				if (transcriptState.loadState === "denied") {
-					const den = document.createElement("div");
-					den.className = "pg-state-box";
+					const den = document.createElement("p");
+					den.className = "pg-transcript-denied";
 					den.dataset.transcriptDenied = "";
 					den.textContent = "You can't read this conversation.";
 					timeline.append(den);
@@ -3848,8 +3979,8 @@ export default defineFacet(() => {
 					return;
 				}
 				if (transcriptState.loadState === "missing") {
-					const miss = document.createElement("div");
-					miss.className = "pg-state-box";
+					const miss = document.createElement("p");
+					miss.className = "pg-transcript-denied";
 					miss.dataset.transcriptMissing = "";
 					miss.textContent = "This conversation isn't here.";
 					timeline.append(miss);
@@ -3994,6 +4125,34 @@ export default defineFacet(() => {
 							renderedLastWrap = wrap;
 						}
 						col.append(wrap);
+					}
+					for (const qItem of transcriptState.queued) {
+						const qEl = document.createElement("article");
+						qEl.className = "pg-queued-row";
+						qEl.dataset.transcriptQueued = qItem.mode;
+						qEl.style.cssText = "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:2px;";
+						const bubble = document.createElement("div");
+						bubble.style.cssText =
+							"padding:8px 14px;border-radius:14px 14px 4px 14px;background:var(--bg-hover);border:1px solid var(--border);color:var(--text);font-size:15px;white-space:pre-wrap;";
+						bubble.textContent = qItem.text;
+						const foot = document.createElement("span");
+						foot.className = "pg-queued-footer";
+						foot.textContent = qItem.mode === "steer" ? "Queued (steer)" : "Queued (follow-up)";
+						qEl.append(bubble, foot);
+						col.append(qEl);
+					}
+					if (transcriptState.runFailure && !transcriptState.streaming) {
+						const rfBox = document.createElement("div");
+						rfBox.className = "pg-failed-notice";
+						rfBox.setAttribute("role", "alert");
+						rfBox.dataset.transcriptRunFailed = "";
+						const rfTitle = document.createElement("strong");
+						rfTitle.textContent = "The run ended without an answer";
+						const rfDetail = document.createElement("span");
+						rfDetail.className = "pg-failed-notice-detail";
+						rfDetail.textContent = transcriptState.runFailure;
+						rfBox.append(rfTitle, rfDetail);
+						col.append(rfBox);
 					}
 					timeline.append(col);
 				}
@@ -4674,7 +4833,36 @@ export default defineFacet(() => {
 
 			const submit = () => {
 				const val = composeSubmitText();
-				if (!val || transcriptState.streaming) return;
+				if (!val) return;
+				if (transcriptState.streaming) {
+					const runId = transcriptState.activeRunId;
+					if (!runId) return;
+					showComposerNotice("");
+					const qId = "q-" + Date.now();
+					transcriptState.queued.push({ id: qId, text: val, mode: "steer" });
+					notifyTranscript();
+					textarea.value = "";
+					textarea.style.height = "28px";
+					syncControls();
+					void fetch("/api/chat/steer", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ runId, text: val, mode: "steer" }),
+					}).then(async (resp) => {
+						if (!resp.ok) {
+							transcriptState.queued = transcriptState.queued.filter((x) => x.id !== qId);
+							notifyTranscript();
+							const errData = await resp.json().catch(() => ({}));
+							showComposerNotice(errData?.error || ("HTTP " + resp.status));
+						}
+					}).catch((err: any) => {
+						transcriptState.queued = transcriptState.queued.filter((x) => x.id !== qId);
+						notifyTranscript();
+						showComposerNotice(err?.message ? String(err.message) : String(err));
+					});
+					return;
+				}
+				transcriptState.runFailure = "";
 				showComposerNotice("");
 				if (promptHistory.length === 0 || promptHistory[promptHistory.length - 1] !== val) {
 					promptHistory.push(val);

@@ -613,3 +613,162 @@ export default defineFacet(() => {
 		t.Fatalf("expected @acme/ext-gui removed from WebScripts after delete")
 	}
 }
+
+func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := t.TempDir()
+	writeFakeHarnessBinary(t, binDir, "pig")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "e2e-stock-primitives",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18819",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		if err := rt.Close(closeCtx); err != nil {
+			t.Errorf("runtime.Close: %v", err)
+		}
+	}()
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	reqJSON := func(method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		var r io.Reader
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatalf("marshal %s: %v", path, err)
+			}
+			r = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, ts.URL+path, r)
+		if err != nil {
+			t.Fatalf("new req %s %s: %v", method, path, err)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	// 1. Create durable conversation -> rename via PATCH -> verify updated title, and invalid rename -> 400 error (backs RenameField + ActionError).
+	code, created := reqJSON(http.MethodPost, "/api/durable/conversations", map[string]any{"title": "Initial Title", "cwd": workDir})
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/durable/conversations: status %d (%v)", code, created)
+	}
+	convObj, _ := created["conversation"].(map[string]any)
+	convID, _ := convObj["id"].(string)
+	if convID == "" {
+		t.Fatalf("expected conversation id, got %v", created)
+	}
+	code, renamed := reqJSON(http.MethodPatch, "/api/durable/conversations/"+convID, map[string]any{"title": "Renamed Title"})
+	if code != http.StatusOK {
+		t.Fatalf("PATCH rename: status %d (%v)", code, renamed)
+	}
+	if got, _ := renamed["conversation"].(map[string]any)["title"].(string); got != "Renamed Title" {
+		t.Fatalf("expected Renamed Title, got %q", got)
+	}
+	code, errResp := reqJSON(http.MethodPatch, "/api/durable/conversations/999999", map[string]any{"title": "Missing"})
+	if code != http.StatusNotFound || errResp["error"] == nil {
+		t.Fatalf("expected 404 with error on missing conversation rename, got %d %v", code, errResp)
+	}
+	code, blankRename := reqJSON(http.MethodPatch, "/api/durable/conversations/"+convID, map[string]any{"title": "   "})
+	if code != http.StatusBadRequest || blankRename["error"] == nil {
+		t.Fatalf("expected 400 with error on blank conversation rename, got %d %v", code, blankRename)
+	}
+	code, delErr := reqJSON(http.MethodDelete, "/api/durable/conversations/999999", nil)
+	if code != http.StatusNotFound || delErr["error"] == nil {
+		t.Fatalf("expected 404 with error on missing conversation delete, got %d %v", code, delErr)
+	}
+
+	// 2. Missing durable conversation entries -> 404 (backs transcript missing state); outside session root -> 403 (backs transcript denied state).
+	code, _ = reqJSON(http.MethodGet, "/api/durable/conversations/999999/entries", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing conversation entries, got %d", code)
+	}
+	code, _ = reqJSON(http.MethodGet, "/api/sessions/messages?path=/etc/passwd", nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("expected 403 for outside-root session path, got %d", code)
+	}
+
+	// 3. Steer endpoint rejects unknown runId cleanly (backs QueuedRow error rollback + notice).
+	code, steerErr := reqJSON(http.MethodPost, "/api/chat/steer", map[string]any{"runId": "nonexistent-run", "text": "steer msg", "mode": "steer"})
+	if code < 400 || steerErr["error"] == nil {
+		t.Fatalf("expected 4xx error on unknown steer runId, got %d %v", code, steerErr)
+	}
+
+	// 4. Things API create and invalid-create refusal (backs SheetFrame + ActionError in Things inspector).
+	code, badThing := reqJSON(http.MethodPost, "/api/things", map[string]any{"name": ""})
+	if code != http.StatusBadRequest || badThing["error"] == nil {
+		t.Fatalf("expected 400 on blank thing create, got %d %v", code, badThing)
+	}
+
+	// 5. Verify compiled web bundles expose the shared Things primitives and newly wired states.
+	code, rtInfo := reqJSON(http.MethodGet, "/api/runtime", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/runtime: status %d", code)
+	}
+	resp, err := http.Get(ts.URL + "/p4/")
+	if err != nil {
+		t.Fatalf("GET /p4/: %v", err)
+	}
+	pageHTML, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(pageHTML), "chordPage") {
+		t.Fatalf("expected /p4/ HTML shell, got status %d", resp.StatusCode)
+	}
+	ws, _ := rtInfo["webScripts"].(map[string]any)
+	pluginsList, _ := ws["plugins"].([]any)
+	var transcriptURL string
+	for _, item := range pluginsList {
+		m, _ := item.(map[string]any)
+		if m["name"] == "@piggy/transcript" {
+			transcriptURL, _ = m["url"].(string)
+			break
+		}
+	}
+	if transcriptURL == "" {
+		t.Fatalf("expected @piggy/transcript URL in webScripts.plugins")
+	}
+	tResp, err := http.Get(ts.URL + transcriptURL)
+	if err != nil {
+		t.Fatalf("GET %s: %v", transcriptURL, err)
+	}
+	tJS, _ := io.ReadAll(tResp.Body)
+	_ = tResp.Body.Close()
+	for _, marker := range []string{"openSheetFrame", "createRenameField", "createActionError", "Ran a script", "Queued (steer)", "The run ended without an answer"} {
+		if !strings.Contains(string(tJS), marker) {
+			t.Fatalf("@piggy/transcript bundle missing %q", marker)
+		}
+	}
+}

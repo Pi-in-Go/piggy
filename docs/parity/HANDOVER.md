@@ -10,11 +10,17 @@
   - Wired real `loading` (`piggy:session-loading`), `missing` (HTTP 404), and `denied` (HTTP 401/403) states via `apiFetch` `err.status`, browser-verified.
   - Removed inert `compacting`, invented `Retry` button, non-upstream 80-line tool output toggle (full scrollable snippet matches `rows/call-row.tsx:78-91`), and non-upstream shortcuts modal/bindings (`?`, `/`, `Ctrl/Cmd+B`, `Ctrl/Cmd+Shift+O`).
   - Mobile drawer keeps only Elanor `Drawer.Root` focus behaviour (focus into drawer on open, return to trigger on close, `Escape` closes).
+- **R3 Things primitives & backed Coding/Transcript rows**:
+  - Ported shared Things primitives in `internal/runtime/web_entry.go` (`openSheetFrame`, `createNotAvailable`/`createNoView`, `createRenameField`, `createActionError`) and switched session settings, rail rename/delete/NewSession, Things inspector Add/errors, transcript denied/missing, and Admin no-view fallback to them.
+  - Wired backed Coding rail rows (`rail-level`, `rail-level-row`, `sheet-make`) and backed Transcript rows (`sender-line`, `codemode`, `entry`, `queued` via `POST /api/chat/steer`, `run-failed`). Remaining unbacked Coding/Transcript rows stay `missing` due to no Chord Things/Selection/Workspace/Permission server endpoints.
+  - Added `TestStockUIPrimitivesAndActionsEndToEnd` in `internal/server/plugins_e2e_test.go`.
 - **Inventory (`docs/parity/inventory/`)**:
-  - `plugin-transcript.jsonl`: 30 ported, 5 partial, 16 missing, 1 n/a.
-  - `plugin-coding.jsonl`: 19 ported, 0 partial, 39 missing, 1 n/a.
+  - `things-web.jsonl`: 7 ported, 9 partial, 82 missing.
+  - `plugin-things.jsonl`: 1 ported, 6 partial, 107 missing, 1 n/a.
+  - `plugin-transcript.jsonl`: 35 ported, 3 partial, 13 missing, 1 n/a.
+  - `plugin-coding.jsonl`: 22 ported, 0 partial, 36 missing, 1 n/a.
   - `plugin-chrome-layout.jsonl`: 20 ported, 8 partial, 36 missing, 2 n/a.
-- **Next lanes (scoped, not started)**:
-  - `things-web.jsonl` (89 missing, 9 partial): `SheetFrame`, `NotAvailable`/`NoView`, `RenameField`, `ActionError`, `FoldedRows`, `ManageDialog`.
+- **Next lanes**:
+  - `things-web.jsonl` (82 missing, 9 partial): `NotAvailable` call sites, `FoldedRows`, `ManageDialog` (requires Things server contracts).
   - `native-shells.jsonl` (38 missing, 8 partial): `piHost` webview bridge protocol, `--safe-area-inset-*`, macOS/Windows native chrome.
 - **Traps & checks**: Never overwrite `#101c1a`/`#25c99b`; delete upstream `node_modules/` and `dist/` after captures; check load `<40`; `gofmt -l internal cmd`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test -count=1 ./...` (root & `cmd/piggy-desktop`), `grep -c 'style="'` = `0`.

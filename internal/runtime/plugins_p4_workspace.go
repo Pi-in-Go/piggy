@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { defineFacet, getShell, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -757,7 +757,8 @@ export default defineFacet(() => {
 			const list = document.createElement("div");
 			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
 
-			wrap.append(summary, createForm, searchInput, kindBar, list);
+			const actionErr = createActionError();
+			wrap.append(summary, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);
 
 			let disposed = false;
@@ -962,12 +963,12 @@ export default defineFacet(() => {
 						];
 					}
 					offlineMode = false;
-				} catch {
+					actionErr.clear();
+				} catch (err: any) {
 					if (disposed) return;
-					things = [...things, { id: makeThingId(), ...payload }];
+					actionErr.set(err?.message ? String(err.message) : String(err));
 					offlineMode = true;
 				}
-				saveLocalThings(things);
 				renderKindFilters();
 				renderList();
 			};
@@ -983,11 +984,13 @@ export default defineFacet(() => {
 						headers: { "Content-Type": "application/json", Accept: "application/json" },
 						body: JSON.stringify({ pinned: nextPinned }),
 					});
-					if (!disposed) offlineMode = false;
-				} catch {
-					if (!disposed) offlineMode = true;
+					if (!disposed) { offlineMode = false; actionErr.clear(); }
+				} catch (err: any) {
+					if (!disposed) {
+						actionErr.set(err?.message ? String(err.message) : String(err));
+						offlineMode = true;
+					}
 				}
-				if (!disposed) renderList();
 			};
 
 			const deleteThing = async (item: WorkspaceThing) => {
@@ -1000,21 +1003,39 @@ export default defineFacet(() => {
 						method: "DELETE",
 						headers: { Accept: "application/json" },
 					});
-					if (!disposed) offlineMode = false;
-				} catch {
-					if (!disposed) offlineMode = true;
+					if (!disposed) { offlineMode = false; actionErr.clear(); }
+				} catch (err: any) {
+					if (!disposed) {
+						actionErr.set(err?.message ? String(err.message) : String(err));
+						offlineMode = true;
+					}
 				}
-				if (!disposed) renderList();
 			};
 
+			let activeCreateSheet: { close: () => void } | null = null;
 			newBtn.onclick = () => {
-				const open = createForm.style.display === "flex";
-				createForm.style.display = open ? "none" : "flex";
-				if (!open) nameInput.focus();
+				if (activeCreateSheet) {
+					activeCreateSheet.close();
+					activeCreateSheet = null;
+					return;
+				}
+				createForm.style.display = "flex";
+				activeCreateSheet = openSheetFrame({
+					title: "Add to Workspace",
+					children: createForm,
+					triggerEl: newBtn,
+					onClose: () => {
+						activeCreateSheet = null;
+					},
+				});
+				nameInput.focus();
 			};
 
 			cancelBtn.onclick = () => {
-				createForm.style.display = "none";
+				if (activeCreateSheet) {
+					activeCreateSheet.close();
+					activeCreateSheet = null;
+				}
 			};
 
 			createForm.onsubmit = (ev) => {
@@ -1026,7 +1047,10 @@ export default defineFacet(() => {
 				const description = descInput.value.trim();
 				nameInput.value = "";
 				descInput.value = "";
-				createForm.style.display = "none";
+				if (activeCreateSheet) {
+					activeCreateSheet.close();
+					activeCreateSheet = null;
+				}
 				void createThing({ name, kind, route, description, pinned: false });
 			};
 

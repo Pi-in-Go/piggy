@@ -557,3 +557,31 @@ func TestSignInBodyCapAndOwnerRateLimit(t *testing.T) {
 		t.Fatalf("legitimate redeem from another IP = %d (%s), want 200", goodRec.Code, goodRec.Body.String())
 	}
 }
+
+func TestSignInPageSecurityHeaders(t *testing.T) {
+	env := openTestSignInEnv(t, 1_700_000_000_000)
+	defer env.cleanup()
+
+	for _, p := range []string{OwnerPath, InvitePath} {
+		rec := httptest.NewRecorder()
+		env.providers.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, want := range []string{"script-src 'nonce-", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"} {
+			if !strings.Contains(csp, want) {
+				t.Fatalf("GET %s CSP %q missing %q", p, csp, want)
+			}
+		}
+		if rec.Header().Get("X-Frame-Options") != "DENY" {
+			t.Fatalf("GET %s X-Frame-Options = %q, want DENY", p, rec.Header().Get("X-Frame-Options"))
+		}
+		if rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("GET %s Referrer-Policy = %q, want no-referrer", p, rec.Header().Get("Referrer-Policy"))
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s Cache-Control = %q, want no-store", p, rec.Header().Get("Cache-Control"))
+		}
+	}
+}

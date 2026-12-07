@@ -993,7 +993,12 @@ func RunOwnerLink(args []string) int {
 	if isolatedRoot != "" && strings.TrimSpace(target.dir) == "" && strings.TrimSpace(target.dataDir) == "" {
 		rawDataDir = filepath.Join(isolatedRoot, "data", piName)
 	}
-	reply, err := base.AskServer(rawDataDir, base.ServerRequest{Kind: "command", Name: "owner-link"}, base.AskTimeout)
+	dataDir, err := base.ExistingDataDir(rawDataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "piggy owner-link: %v\n", err)
+		return 1
+	}
+	reply, err := base.AskServer(dataDir, base.ServerRequest{Kind: "command", Name: "owner-link"}, base.AskTimeout)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy owner-link: %v\n", err)
 		return 1

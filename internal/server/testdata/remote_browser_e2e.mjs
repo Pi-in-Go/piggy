@@ -315,19 +315,25 @@ try {
     throw new Error("Expected shell & file creation refused with reason: " + JSON.stringify(remoteGates));
   }
 
-  // Step 8: Sign out via POST /_p4/sign-out and confirm subsequent /api/fleet returns 401.
-  const signOutRes = await cdp.evalJS(`(async () => {
-    const tok = localStorage.getItem("p4.sign-in");
-    const r1 = await fetch("/_p4/sign-out", { method: "POST", headers: { "Authorization": "Bearer " + tok } });
-    const r2 = await fetch("/api/fleet", { headers: { "Authorization": "Bearer " + tok } });
-    localStorage.removeItem("p4.sign-in");
-    return { signOutStatus: r1.status, afterSignOutFleetStatus: r2.status };
+  // Step 8: Switch back to built-in UI, click the Sign out button, and confirm redirect + 401 with old token.
+  const oldToken = await cdp.evalJS(`localStorage.getItem("p4.sign-in")`);
+  await cdp.evalJS(`window.__piggyShell.setActiveSkin(null)`);
+  await waitUntil(async () => {
+    return await cdp.evalJS(`Boolean(document.querySelector('[data-piggy-sign-out-btn]'))`);
+  }, "Sign out button rendered");
+  await cdp.evalJS(`document.querySelector('[data-piggy-sign-out-btn]').click()`);
+  const afterSignOutURL = await waitUntil(async () => {
+    const u = await cdp.evalJS("window.location.href");
+    return u && u.includes("/_p4/sign-in/owner/") ? u : null;
+  }, "redirect to /_p4/sign-in/owner/ after Sign out");
+  const afterStatus = await cdp.evalJS(`(async () => {
+    const r = await fetch("/api/fleet", { headers: { "Authorization": "Bearer " + ${JSON.stringify(oldToken)} } });
+    return { afterSignOutFleetStatus: r.status, storedToken: localStorage.getItem("p4.sign-in") };
   })()`);
-  console.log("STEP8_SIGNOUT:", JSON.stringify(signOutRes));
-  if (signOutRes.signOutStatus !== 204 || signOutRes.afterSignOutFleetStatus !== 401) {
-    throw new Error("Unexpected sign-out result: " + JSON.stringify(signOutRes));
+  console.log("STEP8_SIGNOUT:", JSON.stringify({ afterSignOutURL, ...afterStatus }));
+  if (afterStatus.afterSignOutFleetStatus !== 401 || afterStatus.storedToken !== null) {
+    throw new Error("Unexpected sign-out result: " + JSON.stringify(afterStatus));
   }
-
   console.log("CONSOLE_ERRORS:", JSON.stringify(consoleErrors));
   console.log("FAILED_REQUESTS:", JSON.stringify(failedRequests));
   if (consoleErrors.length > 0 || failedRequests.length > 0) {

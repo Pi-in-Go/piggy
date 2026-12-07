@@ -871,6 +871,13 @@ func (r *Runtime) SignInController() *signin.SignInsController {
 	return r.signInCtrl
 }
 
+// SignInLinks returns the per-SignInId link/resource revocation registry.
+func (r *Runtime) SignInLinks() *base.SignInLinks {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.signInLinks
+}
+
 // SignInOwnerLink returns the OwnerLink manager for /_p4/sign-in/owner.
 func (r *Runtime) SignInOwnerLink() *signin.OwnerLink {
 	r.mu.Lock()

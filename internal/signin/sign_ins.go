@@ -646,6 +646,16 @@ func (c *SignInsController) runIdleRetirement(ctx context.Context) {
 	}
 }
 
+// IsSignInActive reports whether signInID still exists in the sign-ins table
+// (not revoked and not retired).
+func (c *SignInsController) IsSignInActive(ctx context.Context, signInID base.SignInId) bool {
+	if signInID == "" {
+		return false
+	}
+	p, err := c.principalBySignInID(ctx, signInID)
+	return err == nil && p != nil
+}
+
 func (c *SignInsController) principalBySignInID(ctx context.Context, signInID base.SignInId) (*base.P4Principal, error) {
 	c.mu.RLock()
 	self := c.self

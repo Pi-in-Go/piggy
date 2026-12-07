@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/gorilla/websocket"
 )
 
@@ -377,5 +380,200 @@ func TestSessionPinPersistence(t *testing.T) {
 	resp, raw = doJSONRequest(t, client, http.MethodPost, ts.URL+"/api/durable/conversations/999999/pin", map[string]any{"pinned": true})
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(raw), "not found") {
 		t.Fatalf("pin missing = %d body=%s", resp.StatusCode, string(raw))
+	}
+}
+
+func TestRemoteSignOutClosesTerminalsInvalidatesTicketsAndCancelsRuns(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("Unix PTY and /bin/sh required")
+	}
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := t.TempDir()
+	slowPig := "#!/bin/sh\necho '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"START\"}}'\nsleep 30\n"
+	if err := os.WriteFile(filepath.Join(binDir, "pig"), []byte(slowPig), 0o755); err != nil {
+		t.Fatalf("write slow pig: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "revoke-term-test",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18829",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer ccancel()
+		_ = rt.Close(cctx)
+	})
+
+	srv, err := New(Config{
+		Host:                "0.0.0.0",
+		Port:                0,
+		AllowRemote:         true,
+		AllowRemoteTerminal: true,
+		CWD:                 workDir,
+		IsolatedRoot:        isolatedRoot,
+		BinDirs:             []string{binDir},
+		Runtime:             rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+
+	remoteHost := "piggy.remote.example:8799"
+	remoteTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = "203.0.113.77:54321"
+		r.Host = remoteHost
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	defer remoteTS.Close()
+
+	// 1. Unknown terminal ID on WS ticket route must return 401 (never 404).
+	probeReq, _ := http.NewRequest(http.MethodGet, remoteTS.URL+"/api/terminals/does-not-exist/ws?ticket=bogus", nil)
+	probeReq.Header.Set("Connection", "Upgrade")
+	probeReq.Header.Set("Upgrade", "websocket")
+	probeReq.Header.Set("Origin", "http://"+remoteHost)
+	probeResp, err := http.DefaultClient.Do(probeReq)
+	if err != nil {
+		t.Fatalf("probe unknown terminal: %v", err)
+	}
+	_ = probeResp.Body.Close()
+	if probeResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unknown terminal WS probe = %d, want 401", probeResp.StatusCode)
+	}
+
+	// 2. Mint and redeem an owner link to obtain a remote bearer token.
+	ownerLink, err := rt.SignInOwnerLink().Renew("http://" + remoteHost)
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	tok := ownerLink[strings.IndexByte(ownerLink, '#')+1:]
+	redeemBody, _ := json.Marshal(map[string]string{"token": tok})
+	redeemReq, _ := http.NewRequest(http.MethodPost, remoteTS.URL+"/_p4/sign-in/owner/", bytes.NewReader(redeemBody))
+	redeemReq.Header.Set("Content-Type", "application/json")
+	redeemResp, err := http.DefaultClient.Do(redeemReq)
+	if err != nil {
+		t.Fatalf("owner redeem: %v", err)
+	}
+	var ans struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(redeemResp.Body).Decode(&ans)
+	_ = redeemResp.Body.Close()
+	if redeemResp.StatusCode != http.StatusOK || ans.Token == "" {
+		t.Fatalf("redeem failed: %d", redeemResp.StatusCode)
+	}
+
+	// 3. Open two terminals: connect WS to term1, keep term2's ticket pre-minted.
+	openTerm := func() (string, string) {
+		req, _ := http.NewRequest(http.MethodPost, remoteTS.URL+"/api/terminals", strings.NewReader(`{"cols":80,"rows":24}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://"+remoteHost)
+		req.Header.Set("Authorization", "Bearer "+ans.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /api/terminals: %v", err)
+		}
+		var out struct {
+			ID    string `json:"id"`
+			WSURL string `json:"wsUrl"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated || out.ID == "" {
+			t.Fatalf("POST /api/terminals = %d", resp.StatusCode)
+		}
+		return out.ID, out.WSURL
+	}
+	_, wsPath1 := openTerm()
+	_, wsPath2 := openTerm()
+
+	wsURL1 := "ws" + strings.TrimPrefix(remoteTS.URL, "http") + wsPath1
+	wsHeaders := http.Header{"Origin": []string{"http://" + remoteHost}}
+	conn1, resp1, err := websocket.DefaultDialer.Dial(wsURL1, wsHeaders)
+	if err != nil {
+		t.Fatalf("dial term1 WS: %v (resp=%v)", err, resp1)
+	}
+	defer func() { _ = conn1.Close() }()
+
+	// 4. Start an in-progress agent run under the same remote sign-in.
+	runDone := make(chan error, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodPost, remoteTS.URL+"/api/chat/stream", strings.NewReader(`{"harness":"pig","prompt":"hold"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://"+remoteHost)
+		req.Header.Set("Authorization", "Bearer "+ans.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			runDone <- err
+			return
+		}
+		_, _ = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		runDone <- nil
+	}()
+	// Wait briefly for the remote run to start.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && srv.runner.ActiveCount() == 0 {
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	// 5. Sign out via POST /_p4/sign-out.
+	soReq, _ := http.NewRequest(http.MethodPost, remoteTS.URL+"/_p4/sign-out", nil)
+	soReq.Header.Set("Authorization", "Bearer "+ans.Token)
+	soResp, err := http.DefaultClient.Do(soReq)
+	if err != nil {
+		t.Fatalf("POST /_p4/sign-out: %v", err)
+	}
+	_ = soResp.Body.Close()
+	if soResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("sign-out = %d, want 204", soResp.StatusCode)
+	}
+
+	// 6. term1 WebSocket must be closed by the server and input is no longer delivered.
+	markerPath := filepath.Join(workDir, "should-not-exist.txt")
+	_ = conn1.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var readErr error
+	for {
+		_, _, readErr = conn1.ReadMessage()
+		if readErr != nil {
+			break
+		}
+	}
+	if readErr == nil {
+		t.Fatalf("expected term1 WS ReadMessage to fail with close error after sign-out")
+	}
+	if ne, ok := readErr.(interface{ Timeout() bool }); ok && ne.Timeout() {
+		t.Fatalf("term1 WS stayed open until deadline after sign-out: %v", readErr)
+	}
+	// Attempt to write a command after server close and verify it cannot run.
+	_ = conn1.WriteMessage(websocket.BinaryMessage, []byte("touch "+markerPath+"\n"))
+	time.Sleep(150 * time.Millisecond)
+	if _, err := os.Stat(markerPath); !os.IsNotExist(err) {
+		t.Fatalf("input was still delivered to PTY after sign-out: %s exists", markerPath)
+	}
+	if got := len(srv.terminals.list()); got != 0 {
+		t.Fatalf("expected 0 open terminals after sign-out, got %d", got)
+	}
+	// 7. Pre-minted term2 ticket must be refused (401).
+	wsURL2 := "ws" + strings.TrimPrefix(remoteTS.URL, "http") + wsPath2
+	if c2, r2, derr := websocket.DefaultDialer.Dial(wsURL2, wsHeaders); derr == nil {
+		_ = c2.Close()
+		t.Fatalf("expected pre-minted ticket after sign-out to be refused")
+	} else if r2 != nil && r2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("pre-minted ticket after sign-out status = %d, want 401", r2.StatusCode)
+	}
+
+	// 8. In-progress remote agent run must terminate promptly on sign-out.
+	select {
+	case <-runDone:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("remote agent run did not cancel after sign-out")
 	}
 }

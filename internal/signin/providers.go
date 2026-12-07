@@ -125,7 +125,7 @@ func (r *ProviderRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeChordError(w, err)
 		return
 	}
-	writeChordResponse(w, resp)
+	writeChordResponse(w, resp, chordReq.Nonce())
 }
 
 // ServeProvidersRegistry registers `p4.sign-in.providers` on a Chord FacetHost
@@ -809,7 +809,7 @@ func (a *httpRequestAdapter) Body(limit ...int) iter.Seq2[[]byte, error] {
 	}
 }
 
-func writeChordResponse(w http.ResponseWriter, resp chordhttp.HttpResponse) {
+func writeChordResponse(w http.ResponseWriter, resp chordhttp.HttpResponse, nonce string) {
 	for _, h := range resp.Headers {
 		for _, v := range h.Values {
 			w.Header().Add(h.Name, v)
@@ -818,6 +818,13 @@ func writeChordResponse(w http.ResponseWriter, resp chordhttp.HttpResponse) {
 	switch resp.Kind {
 	case chordhttp.KindHTML:
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if nonce != "" {
+			w.Header().Set("Content-Security-Policy",
+				"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
 		status := resp.Status
 		if status == 0 {
 			status = http.StatusOK
@@ -826,6 +833,7 @@ func writeChordResponse(w http.ResponseWriter, resp chordhttp.HttpResponse) {
 		_, _ = io.WriteString(w, resp.Body)
 	case chordhttp.KindJSON:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 		status := resp.Status
 		if status == 0 {
 			status = http.StatusOK

@@ -410,11 +410,42 @@ export default defineFacet(() => {
 			inspectorBtn.onclick = () => {
 				window.dispatchEvent(new CustomEvent("piggy:toggle-inspector"));
 			};
+			const hostName = (window.location.hostname || "").toLowerCase();
+			const isLoopbackHost = hostName === "localhost" || hostName === "127.0.0.1" || hostName === "::1" || hostName === "[::1]";
+			let signOutBtn: HTMLButtonElement | null = null;
+			if (!isLoopbackHost) {
+				signOutBtn = document.createElement("button");
+				signOutBtn.type = "button";
+				signOutBtn.dataset.piggySignOutBtn = "";
+				signOutBtn.textContent = "Sign out";
+				signOutBtn.title = "Revoke this remote session and sign out";
+				signOutBtn.style.cssText =
+					"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+					"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+				signOutBtn.onclick = async () => {
+					if (signOutBtn) signOutBtn.disabled = true;
+					try {
+						const tok = (() => { try { return (localStorage.getItem("p4.sign-in") || "").trim(); } catch { return ""; } })();
+						if (tok) {
+							await fetch("/_p4/sign-out", {
+								method: "POST",
+								headers: { "Authorization": "Bearer " + tok },
+							}).catch(() => {});
+						}
+					} finally {
+						try { localStorage.removeItem("p4.sign-in"); } catch {}
+						window.location.replace("/_p4/sign-in/owner/");
+					}
+				};
+			}
 
-			right.append(reloadBtn, connChip, themeBtn, inspectorBtn);
+			if (signOutBtn) {
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, signOutBtn);
+			} else {
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn);
+			}
 			bar.append(left, right);
 			el.append(bar);
-
 			let disposed = false;
 
 			const formatBadgeTitle = (raw: string): string => {

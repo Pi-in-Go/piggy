@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/gorilla/websocket"
 )
 
@@ -46,12 +47,13 @@ type terminalSession struct {
 	pty       *ptyHandle
 	ticket    terminalTicket
 	reapTimer *time.Timer
+	signInID  base.SignInId
+	dropLink  func()
 
 	mu     sync.Mutex
 	ws     *websocket.Conn
 	closed bool
 }
-
 type terminalManager struct {
 	mu        sync.Mutex
 	maxOpen   int
@@ -129,8 +131,13 @@ func (ts *terminalSession) close() {
 	pty := ts.pty
 	timer := ts.reapTimer
 	ts.reapTimer = nil
+	drop := ts.dropLink
+	ts.dropLink = nil
 	ts.mu.Unlock()
 
+	if drop != nil {
+		drop()
+	}
 	if timer != nil {
 		timer.Stop()
 	}
@@ -141,7 +148,6 @@ func (ts *terminalSession) close() {
 		_ = pty.Close()
 	}
 }
-
 func (ts *terminalSession) consumeTicket(tok string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -372,6 +378,14 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		var signInID base.SignInId
+		if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) && s.cfg.Runtime != nil {
+			if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+				if _, p, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && p != nil {
+					signInID = p.SignIn
+				}
+			}
+		}
 
 		ts := &terminalSession{
 			info: TerminalInfo{
@@ -382,7 +396,8 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 				Rows:      req.Rows,
 				CreatedAt: time.Now().UTC().Format(time.RFC3339),
 			},
-			pty: pty,
+			pty:      pty,
+			signInID: signInID,
 			ticket: terminalTicket{
 				token:     ticket,
 				expiresAt: time.Now().Add(ttl),
@@ -404,8 +419,24 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 				s.terminals.closeByID(id)
 			}
 		})
+		if signInID != "" && s.cfg.Runtime != nil {
+			if links := s.cfg.Runtime.SignInLinks(); links != nil {
+				ts.dropLink = links.Record(signInID, func() {
+					s.terminals.closeByID(id)
+				})
+			}
+		}
 		s.terminals.sessions[id] = ts
 		s.terminals.mu.Unlock()
+
+		// Re-check sign-in after recording so a concurrent revoke cannot leave an orphaned terminal.
+		if signInID != "" && s.cfg.Runtime != nil {
+			if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil && !ctrl.IsSignInActive(r.Context(), signInID) {
+				s.terminals.closeByID(id)
+				writeJSONError(w, http.StatusUnauthorized, "session revoked")
+				return
+			}
+		}
 
 		wsPath := fmt.Sprintf("/api/terminals/%s/ws?ticket=%s", id, ticket)
 		writeJSON(w, http.StatusCreated, map[string]any{
@@ -512,14 +543,21 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request, id str
 	}
 	ts, ok := s.terminals.get(id)
 	if !ok {
-		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("terminal %q not found", id))
+		// Return 401 rather than 404 so unauthenticated callers cannot probe which terminal IDs exist.
+		writeJSONError(w, http.StatusUnauthorized, "invalid, expired, or already-used terminal ticket")
 		return
+	}
+	if ts.signInID != "" && s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil && !ctrl.IsSignInActive(r.Context(), ts.signInID) {
+			s.terminals.closeByID(id)
+			writeJSONError(w, http.StatusUnauthorized, "session revoked")
+			return
+		}
 	}
 	if !ts.consumeTicket(ticket) {
 		writeJSONError(w, http.StatusUnauthorized, "invalid, expired, or already-used terminal ticket")
 		return
 	}
-
 	upgrader := websocket.Upgrader{
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,

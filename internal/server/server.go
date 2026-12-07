@@ -1016,7 +1016,22 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	} else if len(h.ThinkingLevels) == 0 {
 		thinkingLevel = ""
 	}
-	_ = s.runner.Run(r.Context(), harness.RunRequest{
+	runCtx, cancelRun := context.WithCancel(r.Context())
+	defer cancelRun()
+	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) && s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+			if _, p, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && p != nil && p.SignIn != "" {
+				if links := s.cfg.Runtime.SignInLinks(); links != nil {
+					drop := links.Record(p.SignIn, cancelRun)
+					defer drop()
+					if !ctrl.IsSignInActive(r.Context(), p.SignIn) {
+						cancelRun()
+					}
+				}
+			}
+		}
+	}
+	_ = s.runner.Run(runCtx, harness.RunRequest{
 		RunID:         runID,
 		HarnessID:     h.ID,
 		BinaryPath:    h.BinaryPath,

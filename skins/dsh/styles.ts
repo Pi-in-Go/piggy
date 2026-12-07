@@ -530,11 +530,11 @@ export const DSH_CSS = `
   height: 100%;
   background: var(--dsw-alias-bg-base);
   overflow: hidden;
-  --dsh-chat-content-width: clamp(680px, 64%, 880px);
+  container-type: inline-size;
+  --dsh-chat-content-width: clamp(680px, 64cqw, 880px);
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-side-clearance: 16px;
 }
-
 /* 76px Conversation Header */
 .dsh-conv-header {
   flex: none;
@@ -731,9 +731,13 @@ export const DSH_CSS = `
 }
 
 @media (min-width: 1241px) {
-  .dsh-conv-body[data-aside-open="true"] .dsh-chat-scroll,
-  .dsh-conv-body[data-aside-open="true"] .dsh-composer-wrap {
+  .dsh-conv-body[data-aside-open="true"] .dsh-chat-scroll {
+    padding-left: 32px;
     padding-right: 348px;
+  }
+  .dsh-conv-body[data-aside-open="true"] .dsh-composer-wrap {
+    padding-left: 16px;
+    padding-right: 332px;
   }
 }
 
@@ -746,12 +750,12 @@ export const DSH_CSS = `
   gap: 14px;
 }
 
-/* Floating Session Environment Card on wide screens (300px wide, 8px right, 12px top) */
+/* Floating Session Environment Card on wide screens (302px wide, 12px right -> x=1126..1428) */
 .dsh-session-aside {
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 300px;
+  width: 302px;
   padding: 12px 14px;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-1);
@@ -759,7 +763,6 @@ export const DSH_CSS = `
   z-index: 6;
   font-size: 13px;
 }
-
 @media (max-width: 1240px) {
   .dsh-session-aside {
     display: none;
@@ -1954,5 +1957,94 @@ export const DSH_CSS = `
   color: var(--dsw-alias-toast-label);
   font-size: 13px;
   box-shadow: var(--dsw-elevation-prominent);
+}
+
+/* CSP-safe utility classes (replaces inline style attributes in innerHTML) */
+.dsh-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dsh-code-pre-wrap {
+  white-space: pre-wrap;
+}
+.dsh-code-pre-nowrap {
+  white-space: pre;
+}
+.dsh-tool-diff-chip {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+}
+.dsh-tool-diff-add {
+  color: var(--dsw-alias-file-diff-added-marker);
+}
+.dsh-tool-diff-del {
+  color: var(--dsw-alias-file-diff-deleted-marker);
+}
+.dsh-tool-name {
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-tool-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-tool-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dsh-option-desc {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-traj-turn {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-traj-chevron {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-guide-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.dsh-muted-12 {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-muted-13 {
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-muted-text {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-card-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsh-shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.dsh-shortcuts-title {
+  font-size: 16px;
+}
+.dsh-pin-icon {
+  opacity: 0.65;
+  display: inline-flex;
+}
+.dsh-thinking-badge {
+  color: var(--dsw-alias-label-tertiary);
+  margin-left: 2px;
+  text-transform: capitalize;
 }
 `;

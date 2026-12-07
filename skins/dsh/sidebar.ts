@@ -252,7 +252,7 @@ export function renderSidebar(
           row.dataset.active = isActive ? "true" : "false";
           row.title = title;
 
-          const pinMark = ui.pinnedSessions[sess.id] ? `<span style="opacity:0.65">${svgIcon("pin", 12)}</span>` : "";
+          const pinMark = ui.pinnedSessions[sess.id] ? `<span class="dsh-pin-icon">${svgIcon("pin", 12)}</span>` : "";
           const timeText = relativeTimeLabel(sess.updatedAt);
           row.innerHTML = `${pinMark}<span class="dsh-session-title">${escapeHtml(title)}</span>${timeText ? `<span class="dsh-session-time">${escapeHtml(timeText)}</span>` : ""}`;
 

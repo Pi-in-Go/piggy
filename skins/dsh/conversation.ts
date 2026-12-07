@@ -64,12 +64,12 @@ function renderMarkdownLite(md: string, msgId: string, store: DshStore): string 
       `<div class="dsh-code-block" data-dsh-rounded>` +
         `<div class="dsh-code-header">` +
           `<span>${escapeHtml(lang)}</span>` +
-          `<span style="display:inline-flex;align-items:center;gap:4px">` +
+          `<span class="dsh-code-actions">` +
             `<button type="button" class="dsh-tail-btn" data-wrap-key="${escapeHtml(blockKey)}" aria-label="Wrap lines" data-active="${wrapped ? "true" : "false"}">${svgIcon("wrap", 14)}</button>` +
             `<button type="button" class="dsh-tail-btn" data-copy-code="${escapeHtml(code)}" aria-label="Copy">${svgIcon("copy", 14)}</button>` +
           `</span>` +
         `</div>` +
-        `<pre class="dsh-code-pre" style="white-space:${wrapped ? "pre-wrap" : "pre"}"><code>${escapeHtml(code)}</code></pre>` +
+        `<pre class="dsh-code-pre ${wrapped ? "dsh-code-pre-wrap" : "dsh-code-pre-nowrap"}"><code>${escapeHtml(code)}</code></pre>` +
       `</div>`
     );
     lastIdx = match.index + match[0].length;
@@ -117,15 +117,15 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
   const summary = ui.workDetails === "detailed" ? (tool.input || "").slice(0, 72) : "";
   const diffChip =
     tool.diffStats && (tool.diffStats.additions || tool.diffStats.deletions)
-      ? `<span style="font-family:var(--ds-font-family-code);font-size:11px"><span style="color:var(--dsw-alias-file-diff-added-marker)">+${tool.diffStats.additions}</span> <span style="color:var(--dsw-alias-file-diff-deleted-marker)">-${tool.diffStats.deletions}</span></span>`
+      ? `<span class="dsh-tool-diff-chip"><span class="dsh-tool-diff-add">+${tool.diffStats.additions}</span> <span class="dsh-tool-diff-del">-${tool.diffStats.deletions}</span></span>`
       : "";
   head.innerHTML =
     `<span class="dsh-tool-card-head-left">` +
       `${svgIcon(iconName, 14)}` +
-      `<strong style="font-weight:500;color:var(--dsw-alias-label-primary)">${escapeHtml(label)}</strong>` +
-      (summary ? `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(summary)}</span>` : "") +
+      `<strong class="dsh-tool-name">${escapeHtml(label)}</strong>` +
+      (summary ? `<span class="dsh-tool-summary">${escapeHtml(summary)}</span>` : "") +
     `</span>` +
-    `<span style="display:inline-flex;align-items:center;gap:6px">` +
+    `<span class="dsh-tool-head-right">` +
       `${diffChip}` +
       `<span class="dsh-exit-badge" data-err="${isErr ? "true" : "false"}">${isErr ? "err" : tool.status === "running" ? "running" : "ok"}</span>` +
       `${svgIcon(expanded ? "chevron-up" : "chevron-down", 13)}` +
@@ -238,7 +238,7 @@ function renderTakeoverCard(
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "dsh-option-btn";
-        btn.innerHTML = `<span>${escapeHtml(opt.label)}</span>${opt.description ? `<span style="font-size:12px;color:var(--dsw-alias-label-tertiary)">${escapeHtml(opt.description)}</span>` : ""}`;
+        btn.innerHTML = `<span>${escapeHtml(opt.label)}</span>${opt.description ? `<span class="dsh-option-desc">${escapeHtml(opt.description)}</span>` : ""}`;
         btn.onclick = () => {
           if (req.kind === "form" || req.kind === "elicitation") {
             void shell.respondForm(req.id, { choice: opt.id });
@@ -466,6 +466,8 @@ function renderComposer(
   rightTools.className = "dsh-composer-tools-right";
 
   const modelLabel = shellState.activeModel || (shellState.models[0]?.id ?? "");
+  const thinkingLevels = shellState.thinkingLevels || [];
+  const activeThinking = shellState.thinkingLevel || "";
   if (modelLabel) {
     const modelBtn = document.createElement("button");
     modelBtn.type = "button";
@@ -484,7 +486,24 @@ function renderComposer(
     };
     rightTools.appendChild(modelBtn);
   }
-
+  if (thinkingLevels.length > 0 && typeof shell.setThinkingLevel === "function") {
+    const level = activeThinking || thinkingLevels[0];
+    const thinkBtn = document.createElement("button");
+    thinkBtn.type = "button";
+    thinkBtn.className = "dsh-pill-btn";
+    thinkBtn.dataset.dshThinkingPill = "true";
+    thinkBtn.setAttribute("aria-label", `Reasoning effort, current ${level}`);
+    thinkBtn.innerHTML = `<span class="dsh-thinking-badge">${escapeHtml(level)}</span>${svgIcon("chevron-down", 12)}`;
+    thinkBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      const idx = thinkingLevels.indexOf(level);
+      const next = thinkingLevels[(idx + 1) % thinkingLevels.length];
+      void shell.setThinkingLevel(next).catch((err) => {
+        store.showToast(err instanceof Error ? err.message : "Failed to set thinking level");
+      });
+    };
+    rightTools.appendChild(thinkBtn);
+  }
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
   sendBtn.className = "dsh-send-btn";
@@ -517,13 +536,29 @@ function renderComposer(
 
     let hasAnyTokens = false;
     let totalTok = 0;
+    let totalUncachedIn = 0;
+    let totalCacheRead = 0;
+    let totalCacheWrite = 0;
+    let hasCacheReadField = false;
     for (const m of msgs) {
       if (!m.tokens) continue;
       const hasIn = typeof m.tokens.input === "number";
       const hasOut = typeof m.tokens.output === "number";
-      if (hasIn || hasOut) {
+      const hasCR = typeof m.tokens.cacheRead === "number";
+      const hasCW = typeof m.tokens.cacheWrite === "number";
+      if (hasIn || hasOut || hasCR || hasCW) {
         hasAnyTokens = true;
-        totalTok += (hasIn ? m.tokens.input! : 0) + (hasOut ? m.tokens.output! : 0);
+        const inp = hasIn ? m.tokens.input! : 0;
+        const out = hasOut ? m.tokens.output! : 0;
+        const cr = hasCR ? m.tokens.cacheRead! : 0;
+        const cw = hasCW ? m.tokens.cacheWrite! : 0;
+        totalTok += inp + out + cr + cw;
+        totalUncachedIn += inp;
+        if (hasCR) {
+          hasCacheReadField = true;
+          totalCacheRead += cr;
+        }
+        totalCacheWrite += cw;
       }
     }
 
@@ -543,10 +578,14 @@ function renderComposer(
       const tokSpan = document.createElement("span");
       tokSpan.className = "dsh-stat-pill";
       tokSpan.dataset.dshStat = "tokens";
-      tokSpan.innerHTML = `${svgIcon("database", 13)}<span>${formatTokenShort(totalTok)} tok</span>`;
+      const billedIn = totalUncachedIn + totalCacheRead + totalCacheWrite;
+      const cachePart =
+        hasCacheReadField && billedIn > 0
+          ? ` · Cache hit ${Math.round((totalCacheRead / billedIn) * 100)}%`
+          : "";
+      tokSpan.innerHTML = `${svgIcon("database", 13)}<span>${formatTokenShort(totalTok)} tok${escapeHtml(cachePart)}</span>`;
       dock.appendChild(tokSpan);
     }
-
     const cu = shellState.contextUsage;
     if (cu && typeof cu.window === "number" && cu.window > 0 && typeof cu.used === "number") {
       const ctxPct = Math.min(100, Math.max(0, Math.round((cu.used / cu.window) * 100)));
@@ -666,10 +705,10 @@ function renderTrajectoryView(
     rowEl.className = "dsh-traj-row";
     rowEl.setAttribute("role", "row");
     rowEl.innerHTML =
-      `<span style="font-size:11px;color:var(--dsw-alias-label-tertiary)">${escapeHtml(r.turn)}</span>` +
+      `<span class="dsh-traj-turn">${escapeHtml(r.turn)}</span>` +
       `<span class="dsh-traj-badge" data-kind="${r.kind}">${escapeHtml(r.label)}</span>` +
       `<span class="dsh-traj-preview">${escapeHtml(r.preview)}</span>` +
-      `<span style="color:var(--dsw-alias-label-tertiary)">${svgIcon(expanded ? "chevron-up" : "chevron-down", 12)}</span>`;
+      `<span class="dsh-traj-chevron">${svgIcon(expanded ? "chevron-up" : "chevron-down", 12)}</span>`;
     rowEl.onclick = () => {
       store.set({
         trajectoryExpandedRows: { ...ui.trajectoryExpandedRows, [r.id]: !expanded },
@@ -929,7 +968,11 @@ export function renderConversation(
           const disc = document.createElement("button");
           disc.type = "button";
           disc.className = "dsh-disclosure-row";
-          disc.innerHTML = `<span>Completed</span>${svgIcon(turnExpanded ? "chevron-up" : "chevron-down", 13)}`;
+          const durLabel =
+            typeof msg.durationMs === "number" && msg.durationMs > 0
+              ? `Completed in ${Math.max(1, Math.round(msg.durationMs / 1000))}s`
+              : "Completed";
+          disc.innerHTML = `<span>${escapeHtml(durLabel)}</span>${svgIcon(turnExpanded ? "chevron-up" : "chevron-down", 13)}`;
           disc.onclick = () => {
             store.set({ expandedTurns: { ...ui.expandedTurns, [msg.id]: !turnExpanded } });
           };

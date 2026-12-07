@@ -108,7 +108,7 @@ export function renderRightSidebar(
       card.style.cursor = "pointer";
       card.style.textAlign = "left";
       card.style.border = "0";
-      card.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:500">${svgIcon(entry.icon, 16)}<span>${entry.title}</span></div><div style="font-size:12px;color:var(--dsw-alias-label-tertiary)">${entry.desc}</div>`;
+      card.innerHTML = `<div class="dsh-guide-card-title">${svgIcon(entry.icon, 16)}<span>${entry.title}</span></div><div class="dsh-muted-12">${entry.desc}</div>`;
       card.onclick = () => store.openRightTab(entry.kind, entry.title);
       grid.appendChild(card);
     }
@@ -116,7 +116,7 @@ export function renderRightSidebar(
   } else if (activeTab.kind === "files") {
     const files = shellState.workspaceFiles || [];
     if (files.length === 0) {
-      body.innerHTML = `<div style="color:var(--dsw-alias-label-tertiary);font-size:13px">No workspace files indexed yet.</div>`;
+      body.innerHTML = `<div class="dsh-muted-13">No workspace files indexed yet.</div>`;
     } else {
       for (const f of files.slice(0, 120)) {
         const row = document.createElement("button");
@@ -141,7 +141,7 @@ export function renderRightSidebar(
   } else if (activeTab.kind === "changes") {
     const diff = shellState.gitDiff || "";
     if (!diff.trim()) {
-      body.innerHTML = `<div style="color:var(--dsw-alias-label-tertiary);font-size:13px">Working tree clean — no uncommitted diffs.</div>`;
+      body.innerHTML = `<div class="dsh-muted-13">Working tree clean — no uncommitted diffs.</div>`;
     } else {
       const pre = document.createElement("pre");
       pre.className = "dsh-code-pre";
@@ -189,17 +189,17 @@ export function renderPluginsPage(
   grid.className = "dsh-card-grid";
   const plugins = shellState.loadedPlugins || [];
   if (plugins.length === 0) {
-    grid.innerHTML = `<div class="dsh-card"><strong>No plugins loaded</strong><div style="font-size:12px;color:var(--dsw-alias-label-tertiary)">Install plugins in your Piggy plugins directory and reload.</div></div>`;
+    grid.innerHTML = `<div class="dsh-card"><strong>No plugins loaded</strong><div class="dsh-muted-12">Install plugins in your Piggy plugins directory and reload.</div></div>`;
   } else {
     for (const name of plugins) {
       const card = document.createElement("div");
       card.className = "dsh-card";
       card.innerHTML =
-        `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">` +
+        `<div class="dsh-card-row-between">` +
           `<strong>${escapeHtml(name)}</strong>` +
           `<span class="dsh-exit-badge">active</span>` +
         `</div>` +
-        `<div style="font-size:12px;color:var(--dsw-alias-label-tertiary)">Loaded via Piggy Chord runtime</div>`;
+        `<div class="dsh-muted-12">Loaded via Piggy Chord runtime</div>`;
       grid.appendChild(card);
     }
   }
@@ -445,7 +445,7 @@ export function renderSettingsModal(
     card.className = "dsh-settings-card";
     const models = shellState.models || [];
     if (models.length === 0) {
-      card.innerHTML = `<div class="dsh-settings-row"><div class="dsh-settings-row-title">Active model</div><span style="color:var(--dsw-alias-label-tertiary)">${escapeHtml(shellState.activeModel || "None configured")}</span></div>`;
+      card.innerHTML = `<div class="dsh-settings-row"><div class="dsh-settings-row-title">Active model</div><span class="dsh-muted-text">${escapeHtml(shellState.activeModel || "None configured")}</span></div>`;
     } else {
       for (const m of models) {
         const row = document.createElement("div");
@@ -511,13 +511,12 @@ export function renderShortcutsModal(parent: HTMLElement, store: DshStore): void
   panel.style.boxShadow = "var(--dsw-elevation-prominent)";
 
   panel.innerHTML =
-    `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">` +
-      `<strong style="font-size:16px">Keyboard shortcuts</strong>` +
+    `<div class="dsh-shortcuts-head">` +
+      `<strong class="dsh-shortcuts-title">Keyboard shortcuts</strong>` +
       `<button type="button" class="dsh-icon-btn" data-close-shortcuts aria-label="Close">${svgIcon("close", 16)}</button>` +
     `</div>` +
     `<div class="dsh-settings-card">` +
       `<div class="dsh-settings-row"><span>Toggle left sidebar</span><span class="dsh-menu-shortcut">⌘⌥B</span></div>` +
-      `<div class="dsh-settings-row"><span>Toggle right sidebar</span><span class="dsh-menu-shortcut">⌘⇧B</span></div>` +
       `<div class="dsh-settings-row"><span>New session</span><span class="dsh-menu-shortcut">⌘⌥N</span></div>` +
       `<div class="dsh-settings-row"><span>Search sessions</span><span class="dsh-menu-shortcut">⌘⌥K</span></div>` +
       `<div class="dsh-settings-row"><span>Open files</span><span class="dsh-menu-shortcut">⌘⌥P</span></div>` +

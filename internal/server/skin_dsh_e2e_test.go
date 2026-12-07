@@ -171,10 +171,9 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"rgb(65, 118, 230)",
 		"rgb(122, 170, 255)",
 		// Exact geometry contracts
-		"clamp(680px, 64%, 880px)",
+		"clamp(680px, 64cqw, 880px)",
 		"min-height: 76px",
 		"824px",
-		// Main DOM region contracts
 		"dsh-shell",
 		"dsh-sidebar-col",
 		"dsh-center-col",
@@ -188,6 +187,7 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"respondApproval",
 		"respondClarify",
 		"steerRun",
+		"setThinkingLevel",
 		"Montserrat",
 		"Into the Unknown",
 	}
@@ -203,7 +203,7 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"18000 tok/s",
 		"Completed in 1s",
 		"Copied response to share",
-		"Cache hit",
+		`style="`,
 	} {
 		if strings.Contains(skinJS, forbidden) {
 			t.Fatalf("unexpected forbidden literal %q in @piggy/skin-dsh bundle", forbidden)
@@ -457,4 +457,65 @@ printf '%s\n' '{"type":"message_end"}'
 			}
 		}
 	})
+}
+
+// TestSkinDshThinkingLevelForwarding verifies that setting thinkingLevel via
+// POST /api/chat/stream passes --thinking <level> through to the pig-dsh harness.
+func TestSkinDshThinkingLevelForwarding(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(isoRoot, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+	script := `#!/bin/sh
+args="$*"
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"DSH_ARGS:'"$args"'"}}'
+printf '%s\n' '{"type":"message_end","usage":{"input":100,"output":25,"cacheRead":50}}'
+`
+	if err := os.WriteFile(filepath.Join(binDir, "pig-dsh"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig-dsh: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "dsh-thinking",
+		IsolatedRoot: isoRoot,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(`{"harness":"pig-dsh","prompt":"test thinking","thinkingLevel":"high"}`))
+	if err != nil {
+		t.Fatalf("POST /api/chat/stream: %v", err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/chat/stream = %d body=%s", resp.StatusCode, string(b))
+	}
+	if !strings.Contains(string(b), "--thinking high") {
+		t.Fatalf("expected --thinking high forwarded to pig-dsh, got: %s", string(b))
+	}
 }

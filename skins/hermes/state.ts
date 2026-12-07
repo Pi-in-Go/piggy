@@ -1,7 +1,7 @@
 // Persistent skin UI state (layout, sidebar, composer draft/history, overlays).
 // Rule: no invented metrics, no inert local-only harness controls.
 
-export type LayoutPreset = "default" | "focus" | "code" | "terminal" | "full" | "basic";
+export type LayoutPreset = "default" | "focus" | "code" | "terminal" | "full" | "quad" | "basic";
 export type RightPaneTab = "files" | "review" | "preview";
 export type SettingsTab =
   | "model"
@@ -262,11 +262,12 @@ export function createHermesStore(): HermesStore {
         terminalOpen: state.terminalSupported,
         simpleMode: false,
       });
-    } else if (preset === "full") {
+    } else if (preset === "full" || preset === "quad") {
       set({
-        layoutPreset: "full",
+        layoutPreset: preset,
         leftOpen: true,
         rightOpen: true,
+        rightTab: preset === "quad" ? "review" : state.rightTab,
         terminalOpen: state.terminalSupported,
         simpleMode: false,
       });

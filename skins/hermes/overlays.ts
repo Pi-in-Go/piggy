@@ -147,13 +147,12 @@ function renderCommandPalette(
   card.setAttribute("data-hermes-palette", "1");
 
   const inputWrap = document.createElement("div");
-  inputWrap.style.cssText =
-    "display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dt-primary);";
-  inputWrap.innerHTML = ICONS.search(14);
+  inputWrap.className = "hd-palette-input-wrap";
+  inputWrap.innerHTML = ICONS.search(15);
   const inp = document.createElement("input");
   inp.type = "text";
   inp.className = "hd-search-input";
-  inp.style.fontSize = "0.8125rem";
+  inp.style.fontSize = "12px";
   inp.placeholder =
     s.palettePage === "theme"
       ? "Choose theme preset…"
@@ -165,12 +164,11 @@ function renderCommandPalette(
   inputWrap.appendChild(inp);
 
   const list = document.createElement("div");
-  list.style.cssText = "flex:1;overflow-y:auto;padding:4px 6px 8px;display:flex;flex-direction:column;gap:1px;";
+  list.className = "hd-palette-list";
   const groupHdr = document.createElement("div");
   groupHdr.className = "hd-palette-group-hdr";
   groupHdr.textContent = s.palettePage === "theme" ? "THEMES" : s.palettePage === "mode" ? "COLOR MODE" : "GO TO";
   list.appendChild(groupHdr);
-
   type PaletteRow = { id: string; label: string; meta?: string; run: () => void };
   let rows: PaletteRow[] = [];
 
@@ -283,7 +281,7 @@ function renderCommandPalette(
       },
     ];
     const presets: LayoutPreset[] = s.terminalSupported
-      ? ["default", "focus", "code", "terminal", "full", "basic"]
+      ? ["default", "focus", "code", "terminal", "full", "quad", "basic"]
       : ["default", "focus", "basic"];
     for (const preset of presets) {
       baseActions.push({
@@ -356,27 +354,47 @@ function renderSessionSwitcher(shell: PiggyShell, shellState: ShellState, store:
   card.className = "hd-switcher-card";
   card.setAttribute("data-hermes-switcher", "1");
 
-  const list = shellState.sessions || [];
-  if (list.length === 0) {
+  type SwitchRow = { id: string; title: string; onSelect: () => void };
+  const rows: SwitchRow[] = [];
+  for (const d of shellState.durableConversations || []) {
+    if (d.archived) continue;
+    rows.push({
+      id: `durable:${d.id}`,
+      title: d.title || d.id,
+      onSelect: () => {
+        void shell.selectDurableConversation(d.id);
+        store.set({ overlay: null });
+      },
+    });
+  }
+  for (const sess of shellState.sessions || []) {
+    rows.push({
+      id: sess.id,
+      title: sess.title || sess.id.slice(0, 12),
+      onSelect: () => {
+        shell.selectSession(sess);
+        store.set({ overlay: null });
+      },
+    });
+  }
+
+  if (rows.length === 0) {
     card.innerHTML = `<div class="hd-empty-center">No recent sessions</div>`;
     return card;
   }
 
-  list.slice(0, 9).forEach((sess, i) => {
+  const shown = rows.slice(0, 9);
+  const activeIdx = s.switcherIndex % shown.length;
+  shown.forEach((row, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hd-ctx-item";
-    if (i === s.switcherIndex % list.length) {
+    if (i === activeIdx) {
       btn.style.background = "var(--dt-accent)";
       btn.style.color = "var(--dt-accent-foreground)";
     }
-    btn.innerHTML = `<span class="hd-trunc">${escapeHtml(
-      sess.title || sess.id.slice(0, 12)
-    )}</span><span class="hd-kbd">⌃${i + 1}</span>`;
-    btn.onclick = () => {
-      shell.selectSession(sess);
-      store.set({ overlay: null });
-    };
+    btn.innerHTML = `<span class="hd-trunc">${escapeHtml(row.title)}</span><span class="hd-kbd">⌃${i + 1}</span>`;
+    btn.onclick = row.onSelect;
     card.appendChild(btn);
   });
   return card;
@@ -418,9 +436,22 @@ function renderSettingsOverlay(
   applyPresetTheme: (presetId: string) => void
 ): HTMLElement {
   const s = store.get();
+  const wrap = document.createElement("div");
+  wrap.className = "hd-overlay-wrap";
+
+  // Floating top-center search pill straddling the card border (upstream settings/index.tsx:524-542)
+  const searchPill = document.createElement("button");
+  searchPill.type = "button";
+  searchPill.className = "hd-overlay-edge-pill";
+  searchPill.title = "Search settings (⌘K)";
+  searchPill.innerHTML = `${ICONS.search(12)}<span>Search</span><span class="hd-kbd">⌘K</span>`;
+  searchPill.onclick = () => store.set({ overlay: "palette", palettePage: "root", paletteQuery: "" });
+  wrap.appendChild(searchPill);
+
   const card = document.createElement("div");
   card.className = "hd-overlay-card";
   card.setAttribute("data-hermes-settings", "1");
+  wrap.appendChild(card);
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
@@ -429,13 +460,30 @@ function renderSettingsOverlay(
   closeBtn.innerHTML = ICONS.close(14);
   closeBtn.onclick = () => store.set({ overlay: null });
   card.appendChild(closeBtn);
-  const split = document.createElement("div");
-  split.style.cssText = "display:flex;flex:1;min-height:0;overflow:hidden;";
 
-  // Left Settings Nav
+  const split = document.createElement("div");
+  split.className = "hd-settings-split";
+
+  // Narrow viewport dropdown bar (upstream OverlayNav max-[47.5rem])
+  const mobileBar = document.createElement("div");
+  mobileBar.className = "hd-settings-mobile-bar";
+  const mobileSel = document.createElement("select");
+  mobileSel.className = "hd-settings-mobile-select";
+  mobileSel.setAttribute("aria-label", "Settings section");
+  for (const tab of SETTINGS_NAV) {
+    const opt = document.createElement("option");
+    opt.value = tab.id;
+    opt.textContent = tab.label;
+    opt.selected = s.settingsTab === tab.id;
+    mobileSel.appendChild(opt);
+  }
+  mobileSel.onchange = () => store.set({ settingsTab: mobileSel.value as SettingsTab });
+  mobileBar.appendChild(mobileSel);
+  split.appendChild(mobileBar);
+
+  // Left Settings Nav (desktop)
   const nav = document.createElement("aside");
-  nav.style.cssText =
-    "width:210px;flex-shrink:0;border-right:1px solid var(--dt-border);background:var(--ui-sidebar-surface-background);padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;";
+  nav.className = "hd-settings-nav";
   const search = document.createElement("input");
   search.type = "search";
   search.className = "hd-search-input";
@@ -469,7 +517,7 @@ function renderSettingsOverlay(
 
   // Right Settings Content
   const main = document.createElement("div");
-  main.style.cssText = "flex:1;min-width:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px;";
+  main.className = "hd-settings-main";
   const activeNavLabel = SETTINGS_NAV.find((t) => t.id === s.settingsTab)?.label || s.settingsTab;
   const crumb = document.createElement("div");
   crumb.className = "hd-settings-p";
@@ -482,10 +530,12 @@ function renderSettingsOverlay(
       typeof activeMod?.contextWindow === "number" && activeMod.contextWindow > 0
         ? ` · Context window: ${activeMod.contextWindow.toLocaleString()} tok`
         : "";
-    main.innerHTML = `<h3 class="hd-settings-h3">Model &amp; Harness</h3>
+    const hdr = document.createElement("div");
+    hdr.innerHTML = `<h3 class="hd-settings-h3">Model &amp; Harness</h3>
       <p class="hd-settings-p">Active harness: <code>${escapeHtml(
         shellState.activeHarness || "pig-hermes"
       )}</code> · Active model: <code>${escapeHtml(shellState.activeModel || "none")}</code>${escapeHtml(ctxStr)}</p>`;
+    main.appendChild(hdr);
     const row = document.createElement("div");
     row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
     const pickBtn = document.createElement("button");
@@ -1009,7 +1059,7 @@ function renderSettingsOverlay(
 
   split.append(nav, main);
   card.append(split);
-  return card;
+  return wrap;
 }
 
 function renderCommandCenterOverlay(shell: PiggyShell, shellState: ShellState, store: HermesStore): HTMLElement {
@@ -1030,20 +1080,44 @@ function renderCommandCenterOverlay(shell: PiggyShell, shellState: ShellState, s
 
   const body = document.createElement("div");
   body.style.cssText = "flex:1;overflow-y:auto;padding:16px 24px;display:flex;flex-direction:column;gap:14px;font-size:0.8rem;";
+  const stTok = shellState.sessionTokens;
+  const tokParts: string[] = [];
+  if (stTok) {
+    if (typeof stTok.input === "number" && stTok.input > 0) tokParts.push(`${stTok.input.toLocaleString()} in`);
+    if (typeof stTok.cacheRead === "number" && stTok.cacheRead > 0) tokParts.push(`${stTok.cacheRead.toLocaleString()} cache read`);
+    if (typeof stTok.cacheWrite === "number" && stTok.cacheWrite > 0) tokParts.push(`${stTok.cacheWrite.toLocaleString()} cache write`);
+    if (typeof stTok.output === "number" && stTok.output > 0) tokParts.push(`${stTok.output.toLocaleString()} out`);
+  }
   body.innerHTML = `
     <div><strong>Active Harness:</strong> <code>${escapeHtml(shellState.activeHarness || "pig-hermes")}</code></div>
     <div><strong>Workspace:</strong> <code>${escapeHtml(shellState.cwd || ".")}</code></div>
     <div><strong>Sessions:</strong> ${(shellState.sessions || []).length} · <strong>Durable Conversations:</strong> ${
     (shellState.durableConversations || []).length
   } · <strong>Loaded Plugins:</strong> ${(shellState.loadedPlugins || []).length}</div>
+    ${tokParts.length > 0 ? `<div data-hermes-session-tokens="1"><strong>Session tokens:</strong> <code>${escapeHtml(tokParts.join(" · "))}</code></div>` : ""}
   `;
+  const btnRow = document.createElement("div");
+  btnRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
   const refreshBtn = document.createElement("button");
   refreshBtn.type = "button";
   refreshBtn.className = "hd-btn";
-  refreshBtn.style.alignSelf = "flex-start";
   refreshBtn.textContent = "Refresh Workspace & Fleet";
   refreshBtn.onclick = () => shell.refreshData();
-  body.appendChild(refreshBtn);
+  btnRow.appendChild(refreshBtn);
+  if (shellState.activeDurableId && typeof shell.compactSession === "function") {
+    const compactBtn = document.createElement("button");
+    compactBtn.type = "button";
+    compactBtn.className = "hd-btn";
+    compactBtn.textContent = "Compact Active Session";
+    compactBtn.onclick = () => {
+      shell
+        .compactSession(shellState.activeDurableId!)
+        .then(() => store.notify("Session compacted"))
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    };
+    btnRow.appendChild(compactBtn);
+  }
+  body.appendChild(btnRow);
 
   card.append(header, body);
   return card;
@@ -1190,19 +1264,27 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
-    // Alt+1..9 -> Jump to session slot N
-    if (e.altKey && !mod && /^[1-9]$/.test(e.key)) {
+    // Ctrl+1..9 or Alt+1..9 -> Jump to session slot N (durable first, then sessions)
+    if (((e.ctrlKey && !e.metaKey && !e.altKey) || (e.altKey && !mod)) && /^[1-9]$/.test(e.key)) {
       const idx = Number(e.key) - 1;
       const st = shell.getState();
-      const targetSess = (st.sessions || [])[idx];
-      if (targetSess) {
+      const combined: Array<{ kind: "durable"; id: string } | { kind: "session"; sess: NonNullable<ShellState["sessions"]>[number] }> = [];
+      for (const d of st.durableConversations || []) {
+        if (!d.archived) combined.push({ kind: "durable", id: d.id });
+      }
+      for (const sItem of st.sessions || []) {
+        combined.push({ kind: "session", sess: sItem });
+      }
+      const pick = combined[idx];
+      if (pick) {
         e.preventDefault();
-        shell.selectSession(targetSess);
+        if (pick.kind === "durable") void shell.selectDurableConversation(pick.id);
+        else shell.selectSession(pick.sess);
+        store.set({ overlay: null });
         shell.setRoute("coding");
       }
       return;
     }
-
     // Alt+T -> Cycle reasoning / thinking level when supported by active harness
     if (e.altKey && !mod && e.key.toLowerCase() === "t") {
       const st = shell.getState();
@@ -1245,17 +1327,40 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
         ta.focus();
       }
     }
-    // Ctrl+Tab -> MRU session switcher
+    // Ctrl+Tab -> MRU session switcher; Enter/Arrow navigation while switcher is open
     if (e.ctrlKey && e.key === "Tab") {
       e.preventDefault();
       const cur = store.get();
       store.set({
         overlay: "switcher",
-        switcherIndex: cur.overlay === "switcher" ? cur.switcherIndex + (e.shiftKey ? -1 : 1) : 0,
+        switcherIndex: cur.overlay === "switcher" ? Math.max(0, cur.switcherIndex + (e.shiftKey ? -1 : 1)) : 0,
       });
       return;
     }
-
+    if (store.get().overlay === "switcher" && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
+      e.preventDefault();
+      const cur = store.get();
+      const st = shell.getState();
+      const combined: Array<{ kind: "durable"; id: string } | { kind: "session"; sess: NonNullable<ShellState["sessions"]>[number] }> = [];
+      for (const d of st.durableConversations || []) {
+        if (!d.archived) combined.push({ kind: "durable", id: d.id });
+      }
+      for (const sItem of st.sessions || []) {
+        combined.push({ kind: "session", sess: sItem });
+      }
+      if (combined.length === 0) return;
+      if (e.key === "ArrowDown") {
+        store.set({ switcherIndex: (cur.switcherIndex + 1) % combined.length });
+      } else if (e.key === "ArrowUp") {
+        store.set({ switcherIndex: (cur.switcherIndex - 1 + combined.length) % combined.length });
+      } else if (e.key === "Enter") {
+        const pick = combined[cur.switcherIndex % combined.length];
+        if (pick.kind === "durable") void shell.selectDurableConversation(pick.id);
+        else shell.selectSession(pick.sess);
+        store.set({ overlay: null });
+      }
+      return;
+    }
     // Shift+X -> Toggle dark/light theme (when not typing in an input)
     if (!isEditable && !mod && e.shiftKey && e.key === "X") {
       e.preventDefault();

@@ -97,7 +97,7 @@ function renderStatusbar(
     gwBtn.type = "button";
     gwBtn.className = "hd-sb-item";
     const hObj = (st.harnesses || []).find((h) => h.id === st.activeHarness);
-    const ready = !st.missingHarness && Boolean(hObj?.available);
+    const ready = !st.missingHarness && Boolean(hObj && (hObj.available ?? Boolean(hObj.binaryPath)));
     gwBtn.style.color = ready ? "var(--ui-text-tertiary)" : "var(--dt-destructive)";
     gwBtn.innerHTML = `${ready ? ICONS.activity(12) : ICONS.alert(12)}<span>Backend</span><span class="hd-text-quat">${
       ready ? "ready" : "offline"

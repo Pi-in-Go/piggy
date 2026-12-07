@@ -223,12 +223,32 @@ export function renderLeftSidebar(
       })
       .sort((a, b) => {
         if (s.sidebarSort === "title") return a.title.localeCompare(b.title);
-        return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+        const toMs = (v: unknown): number => {
+          if (typeof v === "number") return v < 1e12 ? v * 1000 : v;
+          if (typeof v === "string" && v) {
+            const n = Number(v);
+            if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
+            const p = Date.parse(v);
+            if (Number.isFinite(p)) return p;
+          }
+          return 0;
+        };
+        return toMs(b.updatedAt) - toMs(a.updatedAt);
       });
 
-    const formatRelTime = (iso: string): string => {
-      if (!iso) return "";
-      const ms = Date.now() - Date.parse(iso);
+    const formatRelTime = (val: unknown): string => {
+      if (!val) return "";
+      const ts =
+        typeof val === "number"
+          ? val < 1e12
+            ? val * 1000
+            : val
+          : Number.isFinite(Number(val))
+            ? Number(val) < 1e12
+              ? Number(val) * 1000
+              : Number(val)
+            : Date.parse(String(val));
+      const ms = Date.now() - ts;
       if (!Number.isFinite(ms) || ms < 0) return "";
       const mins = Math.floor(ms / 60000);
       if (mins < 2) return "now";

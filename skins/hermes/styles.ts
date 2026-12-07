@@ -42,32 +42,6 @@ export const HERMES_SKIN_CSS = `
   z-index: 30;
 }
 
-@media (max-width: 640px) {
-  [data-skin="hermes.desktop"] .hd-pane-tab {
-    max-width: 190px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  [data-skin="hermes.desktop"] .hd-transcript-scroll {
-    padding: 6px 12px 24px;
-  }
-  [data-skin="hermes.desktop"] .hd-composer-dock {
-    padding: 4px 12px 10px;
-  }
-  [data-skin="hermes.desktop"] .hd-composer-textarea {
-    font-size: 13px;
-    line-height: 20px;
-    min-height: 24px;
-  }
-  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-model-pill="1"] span,
-  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-reasoning-pill="1"] span {
-    display: none;
-  }
-  [data-skin="hermes.desktop"] .hd-pill-btn {
-    padding: 0 4px;
-  }
-}
-
 @media (pointer: coarse) {
   [data-skin="hermes.desktop"] .hd-titlebar {
     height: 44px;
@@ -557,9 +531,9 @@ export const HERMES_SKIN_CSS = `
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 12px;
+  padding: 8px 36px 8px 12px;
   min-height: 36px;
-  border-radius: 4px;
+  border-radius: var(--radius-xl, 3.2px);
   border: 1px solid var(--dt-user-bubble-border);
   background: var(--dt-user-bubble);
   color: var(--dt-foreground);
@@ -580,7 +554,7 @@ export const HERMES_SKIN_CSS = `
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 4px;
+  padding: 0 12px;
 }
 
 [data-skin="hermes.desktop"] .hd-prose {
@@ -701,17 +675,19 @@ export const HERMES_SKIN_CSS = `
 }
 
 [data-skin="hermes.desktop"] .hd-scaffold-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  padding: 3px 6px;
-  border: 1px solid transparent;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 0 2px;
+  border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--conversation-scaffold-text);
-  font-size: var(--conversation-tool-font-size, 0.6875rem);
-  line-height: var(--conversation-line-height, 1.125rem);
+  font-size: 12.1px;
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
 }
@@ -720,7 +696,17 @@ export const HERMES_SKIN_CSS = `
   background: var(--ui-row-hover-background);
   color: var(--dt-foreground);
 }
-
+[data-skin="hermes.desktop"] .hd-scaffold-row[data-error="true"] {
+  color: var(--dt-destructive);
+}
+[data-skin="hermes.desktop"] .hd-tool-section-lbl {
+  margin: 0 0 4px;
+  font-size: 0.65rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ui-text-tertiary);
+}
 [data-skin="hermes.desktop"] .hd-tool-card {
   border: 0;
   border-radius: 4px;
@@ -732,11 +718,13 @@ export const HERMES_SKIN_CSS = `
 }
 
 [data-skin="hermes.desktop"] .hd-tool-body {
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--ui-stroke-quaternary);
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 5px;
   font-family: var(--dt-font-mono);
-  font-size: 0.6875rem;
-  line-height: 1.45;
+  font-size: 0.7rem;
+  line-height: 1.5;
   color: var(--ui-text-secondary);
   max-height: 220px;
   overflow: auto;
@@ -1304,38 +1292,131 @@ export const HERMES_SKIN_CSS = `
   padding: 12px 16px 0;
 }
 
+[data-skin="hermes.desktop"] .hd-overlay-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
 [data-skin="hermes.desktop"] .hd-overlay-card {
   position: relative;
   z-index: 130;
   width: 100%;
   height: 100%;
-  background: var(--dt-background);
-  border: 1px solid var(--dt-border);
-  border-radius: 12px;
+  background: var(--ui-chat-surface-background);
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: var(--radius-xl, 3.2px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   color: var(--dt-foreground);
 }
+[data-skin="hermes.desktop"] .hd-overlay-edge-pill {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 140;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--ui-stroke-secondary);
+  background: var(--ui-chat-surface-background);
+  color: var(--ui-text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+[data-skin="hermes.desktop"] .hd-overlay-edge-pill:hover {
+  color: var(--dt-foreground);
+}
+[data-skin="hermes.desktop"] .hd-settings-split {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+[data-skin="hermes.desktop"] .hd-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 10px 10px 12px;
+  background: var(--ui-sidebar-surface-background);
+  overflow-y: auto;
+}
+[data-skin="hermes.desktop"] .hd-settings-mobile-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 37px;
+  padding: 0 44px 0 12px;
+  border-bottom: 1px solid var(--ui-stroke-quaternary);
+  background: var(--ui-chat-surface-background);
+}
+[data-skin="hermes.desktop"] .hd-settings-mobile-select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dt-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+[data-skin="hermes.desktop"] .hd-settings-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 22px clamp(14px, 2.67vw, 42px) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 [data-skin="hermes.desktop"] .hd-overlay-close-float {
   position: absolute;
-  top: 10px;
+  top: 8px;
   right: 12px;
   z-index: 10;
 }
 
 [data-skin="hermes.desktop"] .hd-palette-card {
   z-index: 210;
-  width: min(36rem, calc(100vw - 32px));
+  width: min(34rem, calc(100vw - 32px));
   max-height: min(23rem, 64vh);
   background: var(--dt-user-bubble);
-  border: 1px solid var(--dt-border);
-  border-radius: 12px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: var(--radius-xl, 3.2px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+[data-skin="hermes.desktop"] .hd-palette-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--dt-border);
+  flex-shrink: 0;
+}
+[data-skin="hermes.desktop"] .hd-palette-input-wrap:focus-within {
+  border-bottom-color: var(--dt-primary);
+}
+[data-skin="hermes.desktop"] .hd-palette-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 [data-skin="hermes.desktop"] .hd-timeline-rail {
   position: absolute;
@@ -1382,14 +1463,16 @@ export const HERMES_SKIN_CSS = `
   z-index: 220;
   width: min(19rem, calc(100vw - 32px));
   max-height: min(22rem, 64vh);
-  background: var(--dt-popover);
-  border: 1px solid var(--dt-border);
-  border-radius: 12px;
+  background: var(--dt-user-bubble);
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: var(--radius-xl, 3.2px);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
   padding: 4px;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
-
 /* Utility classes replacing inline style= attributes (CSP style-src 'self' safe) */
 [data-skin="hermes.desktop"] .hd-trunc {
   overflow: hidden;
@@ -1597,18 +1680,20 @@ export const HERMES_SKIN_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  min-height: 26px;
   height: 26px;
-  padding: 0 8px;
+  padding: 4px 8px;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--dt-foreground);
-  font-size: 0.75rem;
+  font-size: 12px;
+  line-height: 1.25;
   cursor: pointer;
   text-align: left;
+  flex-shrink: 0;
 }
-
 [data-skin="hermes.desktop"] .hd-ctx-item:hover {
   background: var(--dt-accent);
   color: var(--dt-accent-foreground);
@@ -1647,8 +1732,25 @@ export const HERMES_SKIN_CSS = `
   box-shadow: 0 6px 20px color-mix(in srgb, #000 20%, transparent);
 }
 
-/* ── Responsive Breakpoint (< 640px edge overlays, 3-row mobile composer) ─── */
-@media (max-width: 639.98px) {
+/* ── Responsive Breakpoints (< 760px overlay nav collapse, < 640px mobile) ─── */
+@media (max-width: 760px) {
+  [data-skin="hermes.desktop"] .hd-overlay-backdrop[data-hud="true"] {
+    padding: calc(var(--titlebar-height, 34px) + 6px) 16px 0;
+  }
+  [data-skin="hermes.desktop"] .hd-settings-split {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  [data-skin="hermes.desktop"] .hd-settings-nav {
+    display: none;
+  }
+  [data-skin="hermes.desktop"] .hd-settings-mobile-bar {
+    display: flex;
+  }
+}
+
+@media (max-width: 640px) {
   [data-skin="hermes.desktop"] .hd-sidebar[data-open="true"] {
     position: absolute;
     top: 0;
@@ -1665,12 +1767,34 @@ export const HERMES_SKIN_CSS = `
     z-index: 40;
     box-shadow: 0 8px 28px color-mix(in srgb, #000 32%, transparent);
   }
+  [data-skin="hermes.desktop"] .hd-pane-tab {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-skin="hermes.desktop"] .hd-transcript-scroll {
+    padding: 8px 24px 24px;
+  }
+  [data-skin="hermes.desktop"] .hd-composer-dock {
+    padding: 0 17px 10px;
+  }
+  [data-skin="hermes.desktop"] .hd-composer-textarea {
+    font-size: 14.3px;
+    line-height: 20px;
+    min-height: 24px;
+  }
+  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-model-pill="1"] span,
+  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-reasoning-pill="1"] span {
+    display: none;
+  }
   [data-skin="hermes.desktop"] .hd-pill-btn {
-    font-weight: 500;
-    padding: 0 6px;
+    padding: 0 4px;
   }
   [data-skin="hermes.desktop"] .hd-sash-v {
     display: none;
+  }
+  [data-skin="hermes.desktop"] .hd-overlay-backdrop {
+    padding: calc(var(--titlebar-height, 34px) + 10px);
   }
 }
 `;

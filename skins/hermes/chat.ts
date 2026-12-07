@@ -40,15 +40,24 @@ function toolVariant(name: string): "edit" | "terminal" | "memory" | "web" | "ex
   return "generic";
 }
 
-function summarizeToolCall(tc: { name: string; input?: string }): string {
+function toolRawInput(tc: { input?: string; args?: string }): string {
+  return tc.input || tc.args || "";
+}
+
+function toolRawOutput(tc: { output?: string; result?: string }): string {
+  return tc.output || tc.result || "";
+}
+
+function summarizeToolCall(tc: { name: string; input?: string; args?: string }): string {
   const n = tc.name.toLowerCase();
+  const raw = toolRawInput(tc);
   let target = "";
-  if (tc.input) {
+  if (raw) {
     try {
-      const parsed = JSON.parse(tc.input);
+      const parsed = JSON.parse(raw);
       target = parsed.command || parsed.path || parsed.file_path || parsed.query || parsed.pattern || parsed.url || "";
     } catch {
-      target = tc.input.slice(0, 72);
+      target = raw.slice(0, 72);
     }
   }
   const clean = String(target).replace(/\s+/g, " ").trim();
@@ -123,11 +132,16 @@ function renderSimpleMarkdown(raw: string): string {
   return joined;
 }
 
-function renderToolOutputBody(tc: { name: string; input?: string; output?: string }, variant: string, hideDiffs: boolean): string {
-  const out = tc.output || "";
-  if (variant === "edit" && !hideDiffs && (out.includes("\n+") || out.includes("\n-") || (tc.input && tc.input.includes("old")))) {
-    const lines = (out || tc.input || "").split("\n").slice(0, 80);
-    return lines
+function renderToolOutputBody(
+  tc: { name: string; input?: string; args?: string; output?: string; result?: string; status?: string },
+  variant: string,
+  hideDiffs: boolean
+): string {
+  const rawIn = toolRawInput(tc);
+  const out = toolRawOutput(tc);
+  if (variant === "edit" && !hideDiffs && (out.includes("\n+") || out.includes("\n-") || out.startsWith("+") || out.startsWith("-") || (rawIn && rawIn.includes("old")))) {
+    const lines = (out || rawIn).split("\n").slice(0, 80);
+    const diffHtml = lines
       .map((line) => {
         if (line.startsWith("+") && !line.startsWith("+++")) {
           return `<span class="hd-diff-add">${escapeHtml(line)}</span>`;
@@ -138,11 +152,22 @@ function renderToolOutputBody(tc: { name: string; input?: string; output?: strin
         return `<span>${escapeHtml(line)}\n</span>`;
       })
       .join("");
+    return `<div class="hd-tool-section-lbl">Diff</div>${diffHtml}`;
   }
-  const parts: string[] = [];
-  if (tc.input) parts.push(`Arguments:\n${tc.input}`);
-  if (out) parts.push(`Output:\n${out}`);
-  return escapeHtml(parts.join("\n\n") || "(no output)");
+  const sections: string[] = [];
+  if (rawIn) {
+    let prettyIn = rawIn;
+    try {
+      const parsed = JSON.parse(rawIn);
+      if (parsed && typeof parsed === "object") prettyIn = JSON.stringify(parsed, null, 2);
+    } catch {}
+    sections.push(`<div class="hd-tool-section-lbl">Arguments</div><div>${escapeHtml(prettyIn)}</div>`);
+  }
+  if (out) {
+    const lbl = tc.status === "err" || tc.status === "error" ? "Error" : variant === "terminal" ? "Output" : "Result";
+    sections.push(`<div class="hd-tool-section-lbl">${lbl}</div><div>${escapeHtml(out)}</div>`);
+  }
+  return sections.join("<div class=\"hd-mt-8\"></div>") || "<span>(no output)</span>";
 }
 
 function sendToCurrentSession(
@@ -635,13 +660,14 @@ function renderMessageItem(
     .filter((tc) => toolVariant(tc.name) === "edit")
     .map((tc) => {
       let p = tc.name;
-      if (tc.input) {
+      const rawIn = toolRawInput(tc as { input?: string; args?: string });
+      if (rawIn) {
         try {
-          const parsed = JSON.parse(tc.input);
+          const parsed = JSON.parse(rawIn);
           p = parsed.path || parsed.file_path || p;
         } catch {}
       }
-      const lines = (tc.output || "").split("\n");
+      const lines = toolRawOutput(tc as { output?: string; result?: string }).split("\n");
       const adds = tc.diffStats?.additions ?? lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
       const dels = tc.diffStats?.deletions ?? lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
       return { path: String(p), adds, dels };
@@ -797,38 +823,44 @@ function renderSingleToolCard(
   card.className = "hd-tool-card";
   card.setAttribute("data-variant", variant);
   card.setAttribute("data-tool-name", tc.name);
+  if (isErr) card.setAttribute("data-error", "true");
 
   const header = document.createElement("button");
   header.type = "button";
   header.className = "hd-scaffold-row";
   header.setAttribute("aria-expanded", String(open));
+  if (isErr) header.setAttribute("data-error", "true");
 
-  const icon =
-    variant === "terminal"
-      ? ICONS.terminal(12)
-      : variant === "memory"
-      ? ICONS.brain(12)
-      : variant === "web"
-      ? ICONS.globe(12)
-      : variant === "edit"
-      ? ICONS.file(12)
-      : ICONS.search(12);
+  const icon = isErr
+    ? ICONS.alert(12)
+    : variant === "terminal"
+    ? ICONS.terminal(12)
+    : variant === "memory"
+    ? ICONS.brain(12)
+    : variant === "web"
+    ? ICONS.globe(12)
+    : variant === "edit"
+    ? ICONS.file(12)
+    : ICONS.search(12);
+  const tcTimed = tc as { startedAt?: string; endedAt?: string; durationMs?: number };
   const toolDurMs =
-    (tc as { startedAt?: string; endedAt?: string }).startedAt && (tc as { endedAt?: string }).endedAt
-      ? Date.parse((tc as { endedAt?: string }).endedAt!) - Date.parse((tc as { startedAt?: string }).startedAt!)
+    typeof tcTimed.durationMs === "number" && tcTimed.durationMs > 0
+      ? tcTimed.durationMs
+      : tcTimed.startedAt && tcTimed.endedAt
+      ? Date.parse(tcTimed.endedAt) - Date.parse(tcTimed.startedAt)
       : NaN;
   const durBadge =
-    Number.isFinite(toolDurMs) && toolDurMs >= 0
+    Number.isFinite(toolDurMs) && toolDurMs > 0
       ? `<span class="hd-text-quat">${toolDurMs >= 1000 ? `${(toolDurMs / 1000).toFixed(1)}s` : `${Math.round(toolDurMs)}ms`}</span>`
       : "";
   const statusBadge = isRunning
     ? `<span class="hd-badge-run">running</span>`
     : isErr
-    ? `<span class="hd-badge-err">error</span>`
+    ? `<span class="hd-badge-err">failed</span>`
     : durBadge;
 
   header.innerHTML = `${icon} <span class="hd-trunc">${escapeHtml(
-    summarizeToolCall(tc)
+    summarizeToolCall(tc as { name: string; input?: string; args?: string })
   )}</span>${statusBadge}`;
   header.onclick = () => store.set({ expandedTools: { ...store.get().expandedTools, [key]: !open } });
   card.appendChild(header);
@@ -836,7 +868,11 @@ function renderSingleToolCard(
   if (open) {
     const body = document.createElement("div");
     body.className = "hd-tool-body";
-    body.innerHTML = renderToolOutputBody(tc, variant, s.hideCodeDiffs);
+    body.innerHTML = renderToolOutputBody(
+      tc as { name: string; input?: string; args?: string; output?: string; result?: string; status?: string },
+      variant,
+      s.hideCodeDiffs
+    );
     card.appendChild(body);
   }
   return card;
@@ -1010,6 +1046,23 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   ta.oninput = () => {
     store.set({ draft: ta.value });
     autoResize();
+  };
+  ta.onpaste = (e) => {
+    const pasted = e.clipboardData?.getData("text/plain")?.trim() || "";
+    if (!pasted || pasted.includes("\n") || pasted.includes(" ")) return;
+    const isUrl = /^https?:\/\/\S+$/i.test(pasted);
+    const isPath = /^(?:\/[\w./-]+|\.\.?\/[\w./-]+|[a-zA-Z0-9_-]+\/[\w./-]+)$/.test(pasted);
+    if (isUrl || isPath) {
+      e.preventDefault();
+      const kind = isUrl ? "url" : "file";
+      store.set({
+        attachments: [
+          ...store.get().attachments,
+          { id: String(Date.now()), kind, label: isUrl ? pasted : `@${pasted}`, value: pasted },
+        ],
+      });
+      store.notify(`Attached ${isUrl ? "URL" : "path"} chip`);
+    }
   };
 
   ta.onkeydown = (e) => {

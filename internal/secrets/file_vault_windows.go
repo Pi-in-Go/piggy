@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -20,7 +22,7 @@ func readKeyFile(path string) (string, []byte, error) {
 		return "", nil, err
 	}
 	if dirHandle == windows.InvalidHandle {
-		return "", nil, SecretError(ErrKeyMissing)
+		return "", nil, secretCauseError(ErrKeyMissing, "key dir %q does not exist", dirPath)
 	}
 
 	keyBuf := make([]byte, keyFileBytes+1)
@@ -30,13 +32,15 @@ func readKeyFile(path string) (string, []byte, error) {
 		defer windows.CloseHandle(dirHandle)
 		var dirInfo windows.ByHandleFileInformation
 		if err := windows.GetFileInformationByHandle(dirHandle, &dirInfo); err != nil {
-			return err
+			return fmt.Errorf("GetFileInformationByHandle(dir): %w", err)
 		}
-		if (dirInfo.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-			(dirInfo.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-			return SecretError(ErrAccessDenied)
+		if (dirInfo.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) == 0 {
+			return secretCauseError(ErrAccessDenied, "key dir attrs 0x%x missing FILE_ATTRIBUTE_DIRECTORY", dirInfo.FileAttributes)
 		}
-		if err := verifyOwnerAndProtectedDACL(dirHandle); err != nil {
+		if (dirInfo.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+			return secretCauseError(ErrAccessDenied, "key dir attrs 0x%x has FILE_ATTRIBUTE_REPARSE_POINT", dirInfo.FileAttributes)
+		}
+		if err := verifyOwnerAndProtectedDACL("key dir", dirHandle); err != nil {
 			return err
 		}
 		return readWindowsKeyContents(path, dirInfo, keyBuf)
@@ -58,7 +62,7 @@ func readWindowsKeyContents(path string, openedDir windows.ByHandleFileInformati
 		return err
 	}
 	if fileHandle == windows.InvalidHandle {
-		return SecretError(ErrKeyMissing)
+		return secretCauseError(ErrKeyMissing, "key file %q does not exist", path)
 	}
 	defer windows.CloseHandle(fileHandle)
 
@@ -69,38 +73,53 @@ func readWindowsKeyContents(path string, openedDir windows.ByHandleFileInformati
 		return err
 	}
 	if curDirHandle == windows.InvalidHandle {
-		return SecretError(ErrKeyMissing)
+		return secretCauseError(ErrKeyMissing, "key dir disappeared during read")
 	}
 	var curDirInfo windows.ByHandleFileInformation
 	err = windows.GetFileInformationByHandle(curDirHandle, &curDirInfo)
 	_ = windows.CloseHandle(curDirHandle)
 	if err != nil {
-		return err
+		return fmt.Errorf("GetFileInformationByHandle(curDir): %w", err)
 	}
-	if (curDirInfo.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
-		curDirInfo.VolumeSerialNumber != openedDir.VolumeSerialNumber ||
+	if (curDirInfo.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+		return secretCauseError(ErrAccessDenied, "curDir attrs 0x%x has FILE_ATTRIBUTE_REPARSE_POINT", curDirInfo.FileAttributes)
+	}
+	if curDirInfo.VolumeSerialNumber != openedDir.VolumeSerialNumber ||
 		curDirInfo.FileIndexHigh != openedDir.FileIndexHigh ||
 		curDirInfo.FileIndexLow != openedDir.FileIndexLow {
-		return SecretError(ErrAccessDenied)
+		return secretCauseError(
+			ErrAccessDenied,
+			"key dir identity changed: vol %d->%d idx (%d,%d)->(%d,%d)",
+			openedDir.VolumeSerialNumber, curDirInfo.VolumeSerialNumber,
+			openedDir.FileIndexHigh, openedDir.FileIndexLow,
+			curDirInfo.FileIndexHigh, curDirInfo.FileIndexLow,
+		)
 	}
 
 	// Reject pipes/devices; only regular disk files are accepted.
 	fileType, err := windows.GetFileType(fileHandle)
-	if err != nil || fileType != windows.FILE_TYPE_DISK {
-		return SecretError(ErrAccessDenied)
+	if err != nil {
+		return secretCauseError(ErrAccessDenied, "GetFileType(key file): %v", err)
+	}
+	if fileType != windows.FILE_TYPE_DISK {
+		return secretCauseError(ErrAccessDenied, "key file type = %d, want FILE_TYPE_DISK (%d)", fileType, windows.FILE_TYPE_DISK)
 	}
 
 	var fileInfo windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(fileHandle, &fileInfo); err != nil {
-		return err
+		return fmt.Errorf("GetFileInformationByHandle(key file): %w", err)
 	}
 	fileSize := (uint64(fileInfo.FileSizeHigh) << 32) | uint64(fileInfo.FileSizeLow)
-	if (fileInfo.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY) != 0 ||
-		(fileInfo.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
-		fileSize != uint64(keyFileBytes) {
-		return SecretError(ErrAccessDenied)
+	if (fileInfo.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		return secretCauseError(ErrAccessDenied, "key file has FILE_ATTRIBUTE_DIRECTORY")
 	}
-	if err := verifyOwnerAndProtectedDACL(fileHandle); err != nil {
+	if (fileInfo.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+		return secretCauseError(ErrAccessDenied, "key file has FILE_ATTRIBUTE_REPARSE_POINT")
+	}
+	if fileSize != uint64(keyFileBytes) {
+		return secretCauseError(ErrAccessDenied, "key file size = %d, want %d", fileSize, keyFileBytes)
+	}
+	if err := verifyOwnerAndProtectedDACL("key file", fileHandle); err != nil {
 		return err
 	}
 
@@ -116,14 +135,17 @@ func readWindowsKeyContents(path string, openedDir windows.ByHandleFileInformati
 			if errors.Is(rerr, windows.ERROR_HANDLE_EOF) {
 				break
 			}
-			return rerr
+			return fmt.Errorf("ReadFile(key file): %w", rerr)
 		}
 		if n == 0 {
 			break
 		}
 	}
-	if total != keyFileBytes || !bytes.Equal(keyBuf[:len(keyFileHeader)], keyFileHeader[:]) {
-		return SecretError(ErrAccessDenied)
+	if total != keyFileBytes {
+		return secretCauseError(ErrAccessDenied, "key file read %d bytes, want %d", total, keyFileBytes)
+	}
+	if !bytes.Equal(keyBuf[:len(keyFileHeader)], keyFileHeader[:]) {
+		return secretCauseError(ErrAccessDenied, "key file header mismatch")
 	}
 	return nil
 }
@@ -134,11 +156,11 @@ func readWindowsKeyContents(path string, openedDir windows.ByHandleFileInformati
 func openWindowsNoFollow(path string, extraFlags uint32) (windows.Handle, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return windows.InvalidHandle, err
+		return windows.InvalidHandle, fmt.Errorf("UTF16PtrFromString: %w", err)
 	}
 	h, err := windows.CreateFile(
 		p,
-		windows.GENERIC_READ|windows.READ_CONTROL,
+		windows.FILE_GENERIC_READ|windows.READ_CONTROL,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil,
 		windows.OPEN_EXISTING,
@@ -157,29 +179,72 @@ func openWindowsNoFollow(path string, extraFlags uint32) (windows.Handle, error)
 		errors.Is(err, windows.ERROR_CANT_ACCESS_FILE),
 		errors.Is(err, windows.ERROR_REPARSE_TAG_INVALID),
 		errors.Is(err, windows.ERROR_INVALID_NAME):
-		return windows.InvalidHandle, SecretError(ErrAccessDenied)
+		return windows.InvalidHandle, secretCauseError(ErrAccessDenied, "CreateFile(%q, flags=0x%x): %v", path, extraFlags, err)
 	default:
-		return windows.InvalidHandle, err
+		return windows.InvalidHandle, fmt.Errorf("CreateFile(%q, flags=0x%x): %w", path, extraFlags, err)
 	}
 }
 
-func currentUserSID() (*windows.SID, error) {
+type tokenOwner struct {
+	Owner *windows.SID
+}
+
+// currentTokenOwners returns the current process token's user SID and default
+// owner SID (TokenOwner). On elevated Windows processes (such as CI runners),
+// newly created files/directories are owned by TokenOwner (e.g.
+// BUILTIN\Administrators) rather than TokenUser.
+func currentTokenOwners() (userSID, ownerSID *windows.SID, err error) {
 	token, err := windows.OpenCurrentProcessToken()
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("OpenCurrentProcessToken: %w", err)
 	}
 	defer token.Close()
+
 	tu, err := token.GetTokenUser()
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("GetTokenUser: %w", err)
 	}
-	return tu.User.Sid.Copy()
+	userSID, err = tu.User.Sid.Copy()
+	if err != nil {
+		return nil, nil, fmt.Errorf("copy TokenUser SID: %w", err)
+	}
+
+	ownerSID, err = getTokenOwnerSID(token)
+	if err != nil {
+		return nil, nil, fmt.Errorf("GetTokenInformation(TokenOwner): %w", err)
+	}
+	return userSID, ownerSID, nil
 }
 
-// setOwnerOnlyACL applies a protected owner-only DACL (no inherited ACEs;
-// full control granted solely to the current user's SID) to path.
+func getTokenOwnerSID(token windows.Token) (*windows.SID, error) {
+	n := uint32(64)
+	for {
+		buf := make([]byte, n)
+		err := windows.GetTokenInformation(token, windows.TokenOwner, &buf[0], uint32(len(buf)), &n)
+		if err == nil {
+			to := (*tokenOwner)(unsafe.Pointer(&buf[0]))
+			if to.Owner == nil {
+				return nil, errors.New("TokenOwner SID is nil")
+			}
+			return to.Owner.Copy()
+		}
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+			return nil, err
+		}
+		if n <= uint32(len(buf)) {
+			return nil, err
+		}
+	}
+}
+
+// setOwnerOnlyACL applies an explicit owner (TokenUser) and a protected
+// owner-only DACL (no inherited ACEs; full control granted to TokenUser, and
+// also to TokenOwner when distinct, e.g. elevated BUILTIN\Administrators).
+// Setting OWNER_SECURITY_INFORMATION fails without SeRestorePrivilege if the
+// caller tries to set an arbitrary owner, whereas setting it to TokenUser or
+// TokenOwner is always permitted for the current process token.
 func setOwnerOnlyACL(path string) error {
-	userSID, err := currentUserSID()
+	userSID, ownerSID, err := currentTokenOwners()
 	if err != nil {
 		return err
 	}
@@ -195,25 +260,56 @@ func setOwnerOnlyACL(path string) error {
 			},
 		},
 	}
+	if ownerSID != nil && !ownerSID.Equals(userSID) {
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: windows.GENERIC_ALL,
+			AccessMode:        windows.GRANT_ACCESS,
+			Inheritance:       windows.NO_INHERITANCE,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_UNKNOWN,
+				TrusteeValue: windows.TrusteeValueFromSID(ownerSID),
+			},
+		})
+	}
 	acl, err := windows.ACLFromEntries(entries, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("ACLFromEntries: %w", err)
 	}
-	return windows.SetNamedSecurityInfo(
+	err = windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		nil,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		userSID,
 		nil,
 		acl,
 		nil,
 	)
+	if err != nil {
+		// Fallback: if setting explicit owner SID is refused by policy, still
+		// apply the protected DACL (verifyOwnerAndProtectedDACL accepts both
+		// TokenUser and TokenOwner).
+		err2 := windows.SetNamedSecurityInfo(
+			path,
+			windows.SE_FILE_OBJECT,
+			windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+			nil,
+			nil,
+			acl,
+			nil,
+		)
+		if err2 != nil {
+			return fmt.Errorf("SetNamedSecurityInfo(%q): with owner: %v; dacl-only: %w", path, err, err2)
+		}
+	}
+	return nil
 }
 
-// verifyOwnerAndProtectedDACL checks that handle is owned by the current user
-// (when available) and carries a protected DACL with no inherited permissions.
-func verifyOwnerAndProtectedDACL(handle windows.Handle) error {
-	userSID, err := currentUserSID()
+// verifyOwnerAndProtectedDACL checks that handle is owned by the current
+// process's TokenUser or TokenOwner (for elevated administrator processes) and
+// carries a protected DACL with no inherited permissions.
+func verifyOwnerAndProtectedDACL(label string, handle windows.Handle) error {
+	userSID, ownerSID, err := currentTokenOwners()
 	if err != nil {
 		return err
 	}
@@ -224,27 +320,31 @@ func verifyOwnerAndProtectedDACL(handle windows.Handle) error {
 	)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-			return SecretError(ErrAccessDenied)
+			return secretCauseError(ErrAccessDenied, "GetSecurityInfo(%s): %v", label, err)
 		}
-		return err
+		return fmt.Errorf("GetSecurityInfo(%s): %w", label, err)
 	}
 	owner, _, err := sd.Owner()
 	if err != nil {
-		return SecretError(ErrAccessDenied)
+		return secretCauseError(ErrAccessDenied, "sd.Owner(%s): %v", label, err)
 	}
-	if owner == nil || !owner.Equals(userSID) {
-		return SecretError(ErrAccessDenied)
+	if owner == nil || (!owner.Equals(userSID) && (ownerSID == nil || !owner.Equals(ownerSID))) {
+		return secretCauseError(
+			ErrAccessDenied,
+			"%s owner %v does not match token user %v or token owner %v",
+			label, owner, userSID, ownerSID,
+		)
 	}
 	ctrl, _, err := sd.Control()
 	if err != nil {
-		return SecretError(ErrAccessDenied)
+		return secretCauseError(ErrAccessDenied, "sd.Control(%s): %v", label, err)
 	}
 	if (ctrl & windows.SE_DACL_PROTECTED) == 0 {
-		return SecretError(ErrAccessDenied)
+		return secretCauseError(ErrAccessDenied, "%s DACL is not protected (control=0x%x)", label, ctrl)
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil || dacl == nil {
-		return SecretError(ErrAccessDenied)
+		return secretCauseError(ErrAccessDenied, "%s missing DACL (err=%v)", label, err)
 	}
 	return nil
 }

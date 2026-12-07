@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/MichaelKinsy/PiG/chord/delta"
 	"github.com/MichaelKinsy/PiG/chord/next/data"
@@ -98,11 +99,61 @@ func SecretError(code SecretErrorCode) *data.PluginError {
 	)
 }
 
+// vaultCauseError carries an internal diagnostic cause alongside a public
+// Secrets error code. SanitizeVaultError strips the cause before returning
+// the public *data.PluginError, while recording it for package-internal tests.
+type vaultCauseError struct {
+	code  SecretErrorCode
+	cause error
+}
+
+func (e *vaultCauseError) Error() string {
+	if e.cause != nil {
+		return fmt.Sprintf("%s: %v", e.code, e.cause)
+	}
+	return string(e.code)
+}
+
+func (e *vaultCauseError) Unwrap() error { return e.cause }
+
+func secretCauseError(code SecretErrorCode, format string, args ...any) error {
+	return &vaultCauseError{code: code, cause: fmt.Errorf(format, args...)}
+}
+
+var (
+	lastVaultCauseMu sync.Mutex
+	lastVaultCause   error
+)
+
+func recordVaultCause(err error) {
+	lastVaultCauseMu.Lock()
+	lastVaultCause = err
+	lastVaultCauseMu.Unlock()
+}
+
+// lastVaultCauseForTest returns the most recent unsanitized vault boundary
+// error recorded by SanitizeVaultError (for diagnostics in tests only).
+func lastVaultCauseForTest() error {
+	lastVaultCauseMu.Lock()
+	defer lastVaultCauseMu.Unlock()
+	return lastVaultCause
+}
+
 // SanitizeVaultError preserves an allowed custody error (`key-missing` or
 // `access-denied`, stripped of any untrusted message/details) and replaces
 // every other error with `vault-failed`.
 // Upstream: apps/p4/plugins/secrets/vault-backends.ts:27-41.
 func SanitizeVaultError(err error) *data.PluginError {
+	recordVaultCause(err)
+	if vce, ok := err.(*vaultCauseError); ok && vce != nil {
+		switch vce.code {
+		case ErrKeyMissing:
+			return SecretError(ErrKeyMissing)
+		case ErrAccessDenied:
+			return SecretError(ErrAccessDenied)
+		}
+		return SecretError(ErrVaultFailed)
+	}
 	if pe, ok := err.(*data.PluginError); ok && pe != nil {
 		switch pe.Code {
 		case PluginID(string(ErrKeyMissing)):

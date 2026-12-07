@@ -376,7 +376,7 @@ func TestUpstreamByteLayoutCrossCheck(t *testing.T) {
 		0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
 	}
 	if err := ProvisionFileVaultKeyWithMaterial(dataDir, vaultID, rawKey); err != nil {
-		t.Fatalf("ProvisionFileVaultKeyWithMaterial: %v", err)
+		t.Fatalf("ProvisionFileVaultKeyWithMaterial: %v (cause: %v)", err, lastVaultCauseForTest())
 	}
 	// Verify the exact on-disk path and byte layout match upstream's P4SK v1 format.
 	wantKeyFileBytes := append([]byte{'P', '4', 'S', 'K', 1}, rawKey...)
@@ -392,7 +392,7 @@ func TestUpstreamByteLayoutCrossCheck(t *testing.T) {
 	custodian := NewFileVaultCustodian(func() string { return dataDir })
 	keyRef, loadedKey, err := custodian.ActiveKey(context.Background(), vaultID)
 	if err != nil {
-		t.Fatalf("ActiveKey: %v", err)
+		t.Fatalf("ActiveKey: %v (cause: %v)", err, lastVaultCauseForTest())
 	}
 	defer ZeroBytes(loadedKey)
 	wantKeyHash := sha256.Sum256(rawKey)
@@ -494,7 +494,7 @@ func TestFileVaultCustodian(t *testing.T) {
 
 		// Provisioning publishes the vault's first and only key.
 		if err := ProvisionFileVaultKey(dataDir, vault); err != nil {
-			t.Fatalf("ProvisionFileVaultKey: %v", err)
+			t.Fatalf("ProvisionFileVaultKey: %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		dirInfo, err := os.Lstat(filepath.Dir(path))
 		if err != nil {
@@ -562,11 +562,11 @@ func TestFileVaultCustodian(t *testing.T) {
 
 		// Retrying provisioning preserves the established key.
 		if err := ProvisionFileVaultKey(dataDir, vault); err != nil {
-			t.Fatalf("ProvisionFileVaultKey (repeat): %v", err)
+			t.Fatalf("ProvisionFileVaultKey (repeat): %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		ref3, key3, err := custodian.ActiveKey(ctx, vault)
 		if err != nil {
-			t.Fatalf("ActiveKey 3: %v", err)
+			t.Fatalf("ActiveKey 3: %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		defer ZeroBytes(key3)
 		if ref3 != ref1 || !bytes.Equal(key3, expected) {
@@ -577,7 +577,7 @@ func TestFileVaultCustodian(t *testing.T) {
 	t.Run("refuses missing, exposed, malformed and substituted key paths", func(t *testing.T) {
 		_, dataDir, path, custodian := setup(t)
 		if err := ProvisionFileVaultKey(dataDir, vault); err != nil {
-			t.Fatalf("ProvisionFileVaultKey: %v", err)
+			t.Fatalf("ProvisionFileVaultKey: %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		dir := filepath.Dir(path)
 		savedKey := path + ".saved"
@@ -676,7 +676,7 @@ func TestFileVaultCustodian(t *testing.T) {
 		// Recovered cleanly.
 		_, k, err := custodian.ActiveKey(ctx, vault)
 		if err != nil {
-			t.Fatalf("recovered ActiveKey: %v", err)
+			t.Fatalf("recovered ActiveKey: %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		ZeroBytes(k)
 	})

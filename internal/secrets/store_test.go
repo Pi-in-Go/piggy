@@ -506,7 +506,7 @@ func TestSecretsServerAndOperations(t *testing.T) {
 		defer w.close()
 
 		if _, err := w.provisioner.Call("provision", delta.JsonObjectOf("vault", vault), ctx); err != nil {
-			t.Fatalf("provision: %v", err)
+			t.Fatalf("provision: %v (cause: %v)", err, lastVaultCauseForTest())
 		}
 		keyFile := FileVaultKeyPath(dataDir, vault)
 		info, err := os.Lstat(keyFile)
@@ -826,7 +826,7 @@ func TestNamedVaultRoundTripAndPersistence(t *testing.T) {
 
 	v1, err := OpenNamedVault(ctx, dataDir)
 	if err != nil {
-		t.Fatalf("OpenNamedVault 1: %v", err)
+		t.Fatalf("OpenNamedVault 1: %v (cause: %v)", err, lastVaultCauseForTest())
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	if err := v1.Set(ctx, "OPENAI_API_KEY", "sk-test-1234567890", now); err != nil {

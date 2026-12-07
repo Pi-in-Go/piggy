@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"golang.org/x/sys/windows"
 )
 
 // TakeSocket acquires a Windows AF_UNIX socket at path (Windows 10 1803+ supports
@@ -117,12 +118,15 @@ func dialLocalSocket(path string, deadline time.Time) (net.Conn, error) {
 	return d.Dial("unix", path)
 }
 
+// Winsock reports its own error numbers; Go's portable syscall.ECONNREFUSED and friends never match them.
 func isNobodyErr(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) ||
 		errors.Is(err, syscall.ENOENT) ||
-		errors.Is(err, syscall.ECONNREFUSED)
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, windows.WSAECONNREFUSED)
 }
 
 func isGoneErr(err error) bool {
-	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, windows.WSAECONNRESET) || errors.Is(err, windows.WSAECONNABORTED)
 }

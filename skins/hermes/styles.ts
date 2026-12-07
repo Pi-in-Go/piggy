@@ -1374,19 +1374,20 @@ export const HERMES_SKIN_CSS = `
   justify-content: space-between;
   gap: 8px;
   height: 37px;
-  padding: 0 44px 0 12px;
-  border-bottom: 1px solid var(--ui-stroke-quaternary);
-  background: var(--ui-chat-surface-background);
+  padding: 0 48px 0 12px;
+  border-bottom: 0;
+  background: transparent;
 }
 [data-skin="hermes.desktop"] .hd-settings-mobile-select {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--ui-stroke-tertiary);
-  border-radius: 4px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--dt-foreground);
   font-size: 12px;
   font-weight: 500;
+  cursor: pointer;
 }
 [data-skin="hermes.desktop"] .hd-settings-main {
   flex: 1;
@@ -1765,6 +1766,9 @@ export const HERMES_SKIN_CSS = `
   }
   [data-skin="hermes.desktop"] .hd-settings-mobile-bar {
     display: flex;
+  }
+  [data-skin="hermes.desktop"] .hd-settings-main {
+    padding: 6px 14px 16px;
   }
 }
 

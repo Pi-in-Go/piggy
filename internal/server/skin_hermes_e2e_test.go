@@ -248,6 +248,9 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"/plugins/@piggy/skin-hermes/assets/LICENSE-JetBrainsMono.txt",
 		"/plugins/@piggy/skin-hermes/assets/xterm.css",
 		"/plugins/@piggy/skin-hermes/assets/LICENSE-xterm.txt",
+		"/plugins/@piggy/skin-hermes/assets/emojibase/en/data.json",
+		"/plugins/@piggy/skin-hermes/assets/emojibase/en/shortcodes/emojibase.json",
+		"/plugins/@piggy/skin-hermes/assets/LICENSE-emojibase.txt",
 	} {
 		respAsset, err := http.Get(ts.URL + assetPath)
 		if err != nil {
@@ -613,5 +616,112 @@ func TestSkinHermesTerminalPTYAndPinSessionEndToEnd(t *testing.T) {
 	_ = respPin.Body.Close()
 	if respPin.StatusCode != http.StatusOK || !strings.Contains(string(pinBody), `"pinned":true`) {
 		t.Fatalf("expected pinned:true, got (%d): %s", respPin.StatusCode, string(pinBody))
+	}
+}
+
+func TestSkinHermesEmojiCompletionsParity(t *testing.T) {
+	root := repoRootForTest(t)
+	dataBytes, err := os.ReadFile(filepath.Join(root, "skins", "hermes", "assets", "emojibase", "en", "data.json"))
+	if err != nil {
+		t.Fatalf("read emojibase data.json: %v", err)
+	}
+	codesBytes, err := os.ReadFile(filepath.Join(root, "skins", "hermes", "assets", "emojibase", "en", "shortcodes", "emojibase.json"))
+	if err != nil {
+		t.Fatalf("read emojibase shortcodes: %v", err)
+	}
+
+	type rawEmoji struct {
+		Emoji   string   `json:"emoji"`
+		Hexcode string   `json:"hexcode"`
+		Label   string   `json:"label"`
+		Tags    []string `json:"tags"`
+	}
+	var data []rawEmoji
+	if err := json.Unmarshal(dataBytes, &data); err != nil {
+		t.Fatalf("unmarshal data.json: %v", err)
+	}
+	var rawCodes map[string]json.RawMessage
+	if err := json.Unmarshal(codesBytes, &rawCodes); err != nil {
+		t.Fatalf("unmarshal shortcodes: %v", err)
+	}
+
+	type entry struct {
+		emoji    string
+		code     string
+		haystack []string
+	}
+	var index []entry
+	for _, item := range data {
+		rc, ok := rawCodes[item.Hexcode]
+		if !ok {
+			continue
+		}
+		var shortcodes []string
+		var single string
+		if err := json.Unmarshal(rc, &single); err == nil {
+			shortcodes = []string{single}
+		} else if err := json.Unmarshal(rc, &shortcodes); err != nil || len(shortcodes) == 0 {
+			continue
+		}
+		hay := make([]string, 0, len(shortcodes)+len(item.Tags)+1)
+		hay = append(hay, shortcodes...)
+		hay = append(hay, item.Tags...)
+		hay = append(hay, strings.ToLower(item.Label))
+		index = append(index, entry{emoji: item.Emoji, code: shortcodes[0], haystack: hay})
+	}
+
+	search := func(query string, limit int) []string {
+		q := strings.ToLower(query)
+		var prefix, loose []entry
+		for _, e := range index {
+			isPref := strings.HasPrefix(e.code, q)
+			if !isPref {
+				for _, h := range e.haystack {
+					if strings.HasPrefix(h, q) {
+						isPref = true
+						break
+					}
+				}
+			}
+			if isPref {
+				prefix = append(prefix, e)
+			} else {
+				for _, h := range e.haystack {
+					if strings.Contains(h, q) {
+						loose = append(loose, e)
+						break
+					}
+				}
+			}
+			if len(prefix) >= limit {
+				break
+			}
+		}
+		all := append(prefix, loose...)
+		if len(all) > limit {
+			all = all[:limit]
+		}
+		out := make([]string, len(all))
+		for i, e := range all {
+			out[i] = e.emoji + ":" + e.code
+		}
+		return out
+	}
+
+	cases := map[string][]string{
+		"jo":   {"🤣:rofl", "😂:joy", "🥲:smiling_face_with_tear", "😜:stuck_out_tongue_winking_eye", "🥹:face_holding_back_tears", "😹:joy_cat", "👏:clap", "🏇:horse_racing"},
+		"fire": {"❤️‍🔥:heart_on_fire", "🧑‍🚒:firefighter", "👨‍🚒:man_firefighter", "👩‍🚒:woman_firefighter", "🐦‍🔥:phoenix", "🚒:fire_engine", "🔥:fire", "🎆:fireworks"},
+		"th":   {"🤔:thinking", "🤒:face_with_thermometer", "🤮:face_vomiting", "💭:thought_balloon", "👌:ok_hand", "🫰:hand_with_index_finger_and_thumb_crossed", "🤟:love_you_gesture", "☝️:point_up_2"},
+	}
+	for q, want := range cases {
+		got := search(q, 8)
+		if len(got) != len(want) {
+			t.Fatalf("query %q len=%d want %d: got=%v", q, len(got), len(want), got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("query %q[%d] = %q, want %q (full got=%v)", q, i, got[i], want[i], got)
+			}
+		}
 	}
 }

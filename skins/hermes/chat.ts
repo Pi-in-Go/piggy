@@ -11,6 +11,7 @@
 //   @ / trigger completions, Up/Down prompt history, Esc cancel, send/stop/queue morphing.
 
 import { escapeHtml, type ChatMessage, type PiggyShell, type ShellState } from "@piggy/app/v1/web";
+import { EMOJI_TRIGGER_RE, getCachedEmojiIndex, loadEmojiIndex, searchEmojiIndex } from "./emoji";
 import { ICONS } from "./icons";
 import type { HermesStore } from "./state";
 
@@ -900,41 +901,51 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const inner = document.createElement("div");
   inner.className = "hd-composer-inner";
 
-  // 1. Collapsible ComposerStatusStack drawer (only shown when uncommitted git diff exists)
+  // 1. Collapsible ComposerStatusStack drawer (uncommitted git diff or active preview URL)
   const diffLines = (shellState.gitDiff || "").split("\n").filter((l) => l.startsWith("diff --git ")).length;
-  if (diffLines > 0) {
+  const hasPreview = Boolean(s.previewUrl && /^https?:\/\//i.test(s.previewUrl));
+  if (diffLines > 0 || hasPreview) {
+    const stack = document.createElement("div");
     stack.className = "hd-status-stack";
     stack.setAttribute("data-hermes-status-stack", "1");
     const cwdBase = (shellState.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace";
-    const bar = document.createElement("div");
-    bar.className = "hd-status-stack-bar";
-    bar.innerHTML = `
-      <span class="hd-inline-row">
-        ${ICONS.gitBranch(12)}
-        <span>${escapeHtml(cwdBase)}</span>
-        <span class="hd-text-muted">${diffLines > 0 ? `${diffLines} changed` : "clean"}</span>
-      </span>
-      <span class="hd-inline-muted">
-        <span>${escapeHtml(shellState.activeHarness || "pig-hermes")}</span>
-        ${s.statusStackExpanded ? ICONS.chevronDown(12) : ICONS.chevronRight(12)}
-      </span>
-    `;
-    bar.onclick = () => store.set({ statusStackExpanded: !store.get().statusStackExpanded });
-    stack.appendChild(bar);
-    if (s.statusStackExpanded) {
-      const detail = document.createElement("div");
-      detail.style.cssText =
-        "padding:6px 10px;border-top:1px solid var(--ui-stroke-quaternary);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;";
-      detail.innerHTML = `<span class="hd-mono-muted">${escapeHtml(
-        shellState.cwd || "."
-      )}</span>`;
-      const revBtn = document.createElement("button");
-      revBtn.type = "button";
-      revBtn.className = "hd-btn";
-      revBtn.textContent = "Open Review";
-      revBtn.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
-      detail.appendChild(revBtn);
-      stack.appendChild(detail);
+    if (diffLines > 0) {
+      const bar = document.createElement("div");
+      bar.className = "hd-status-stack-bar";
+      bar.innerHTML = `
+        <span class="hd-inline-row">
+          ${ICONS.gitBranch(12)}
+          <span>${escapeHtml(cwdBase)}</span>
+          <span class="hd-text-muted">${diffLines} changed</span>
+        </span>
+        <span class="hd-inline-muted">
+          <span>${escapeHtml(shellState.activeHarness || "pig-hermes")}</span>
+          ${s.statusStackExpanded ? ICONS.chevronDown(12) : ICONS.chevronRight(12)}
+        </span>
+      `;
+      bar.onclick = () => store.set({ statusStackExpanded: !store.get().statusStackExpanded });
+      stack.appendChild(bar);
+      if (s.statusStackExpanded) {
+        const detail = document.createElement("div");
+        detail.style.cssText =
+          "padding:6px 10px;border-top:1px solid var(--ui-stroke-quaternary);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;";
+        detail.innerHTML = `<span class="hd-mono-muted">${escapeHtml(shellState.cwd || ".")}</span>`;
+        const revBtn = document.createElement("button");
+        revBtn.type = "button";
+        revBtn.className = "hd-btn";
+        revBtn.textContent = "Open Review";
+        revBtn.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
+        detail.appendChild(revBtn);
+        stack.appendChild(detail);
+      }
+    }
+    if (hasPreview) {
+      const pRow = document.createElement("div");
+      pRow.className = "hd-status-stack-bar";
+      pRow.setAttribute("data-hermes-preview-row", "1");
+      pRow.innerHTML = `<span class="hd-inline-row">${ICONS.globe(12)}<span class="hd-trunc">${escapeHtml(s.previewUrl)}</span></span><span class="hd-text-muted">Preview</span>`;
+      pRow.onclick = () => store.set({ rightOpen: true, rightTab: "preview" });
+      stack.appendChild(pRow);
     }
     inner.appendChild(stack);
   }
@@ -1285,6 +1296,38 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       }
       surface.appendChild(pop);
     }
+  } else if (EMOJI_TRIGGER_RE.test(s.draft)) {
+    const em = EMOJI_TRIGGER_RE.exec(s.draft);
+    if (em) {
+      const query = em[2];
+      const tokenLen = 1 + query.length;
+      const cached = getCachedEmojiIndex();
+      if (cached) {
+        const matches = searchEmojiIndex(cached, query, 8);
+        if (matches.length > 0) {
+          const pop = document.createElement("div");
+          pop.className = "hd-trigger-popover";
+          pop.setAttribute("data-hermes-emoji-popover", "1");
+          for (const entry of matches) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "hd-ctx-item";
+            b.setAttribute("data-emoji-code", entry.code);
+            b.innerHTML = `<span>${escapeHtml(entry.emoji)}  :${escapeHtml(entry.code)}:</span>`;
+            b.onclick = () => {
+              const trimmed = s.draft.slice(0, s.draft.length - tokenLen);
+              store.set({ draft: `${trimmed}${entry.emoji}` });
+            };
+            pop.appendChild(b);
+          }
+          surface.appendChild(pop);
+        }
+      } else if (typeof shell.pluginAssetUrl === "function") {
+        const dataUrl = shell.pluginAssetUrl("@piggy/skin-hermes", "emojibase/en/data.json");
+        const codesUrl = shell.pluginAssetUrl("@piggy/skin-hermes", "emojibase/en/shortcodes/emojibase.json");
+        void loadEmojiIndex(dataUrl, codesUrl).then(() => store.set({})).catch(() => {});
+      }
+    }
   } else if (draftTail.startsWith("/") && draftTail.length >= 1) {
     const cmds = [
       { cmd: "/new", desc: "Start a new session" },
@@ -1312,6 +1355,11 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
             store.set({ overlay: "settings" });
           } else if (c.cmd === "/review") {
             store.set({ rightOpen: true, rightTab: "review" });
+          } else if (c.cmd === "/compact" && shellState.activeDurableId && typeof shell.compactSession === "function") {
+            shell
+              .compactSession(shellState.activeDurableId)
+              .then(() => store.notify("Session compacted"))
+              .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
           }
         };
         pop.appendChild(b);

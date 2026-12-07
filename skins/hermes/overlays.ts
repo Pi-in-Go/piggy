@@ -1256,8 +1256,13 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
-    // Alt+N or Meta+Ctrl+N -> New session; Alt+T or Meta+Ctrl+T -> New tab (browser-safe upstream chords)
-    if ((e.altKey && !mod && e.key.toLowerCase() === "n") || (e.metaKey && e.ctrlKey && e.key.toLowerCase() === "n")) {
+    // Alt+N or Meta+Ctrl+N -> New session; Meta+Ctrl+Shift+N -> New window; Meta+Ctrl+T -> New tab (upstream actions.ts:176-178)
+    if ((e.metaKey && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n")) {
+      e.preventDefault();
+      window.open(window.location.href, "_blank", "noopener");
+      return;
+    }
+    if ((e.altKey && !mod && e.key.toLowerCase() === "n") || (e.metaKey && e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "n")) {
       e.preventDefault();
       const st = shell.getState();
       shell.createDurableConversation({ title: "New session", cwd: st.cwd, model: st.activeModel });

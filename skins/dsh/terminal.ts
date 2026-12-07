@@ -235,9 +235,11 @@ export function mountTerminalTab(
       }
       sess.terminalId = openRes.id;
       container.dataset.terminalId = openRes.id;
+      if (openRes.terminal && "shell" in openRes.terminal && openRes.terminal.shell) {
+        container.dataset.terminalShell = openRes.terminal.shell;
+      }
 
       const xterm = new Terminal({
-        minimumContrastRatio: 4.5,
         cursorBlink: true,
         fontSize: 13,
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',

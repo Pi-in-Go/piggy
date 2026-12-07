@@ -1331,20 +1331,45 @@ export const DSH_CSS = `
   background: transparent;
 }
 
+.dsh-traj-track-timed {
+  position: relative;
+  display: block;
+}
+
+.dsh-traj-seg-timed {
+  position: absolute;
+  top: 1px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.dsh-traj-seg-timed[data-kind="assistant"],
+.dsh-traj-seg[data-active="true"][data-kind="assistant"] {
+  background: #8b5cf6;
+}
+.dsh-traj-seg-timed[data-kind="tool"],
+.dsh-traj-seg-timed[data-kind="subtool"],
+.dsh-traj-seg[data-active="true"][data-kind="tool"],
+.dsh-traj-seg[data-active="true"][data-kind="subtool"] {
+  background: #f59e0b;
+}
 .dsh-traj-seg[data-active="true"][data-kind="system"] {
   background: var(--dsw-alias-label-tertiary);
 }
 .dsh-traj-seg[data-active="true"][data-kind="user"] {
   background: var(--dsw-alias-state-business-primary);
 }
-.dsh-traj-seg[data-active="true"][data-kind="assistant"] {
-  background: #8b5cf6;
+.dsh-traj-seg[data-active="true"][data-err="true"],
+.dsh-traj-seg-timed[data-err="true"] {
+  background: var(--dsw-alias-state-error-primary);
 }
-.dsh-traj-seg[data-active="true"][data-kind="tool"],
-.dsh-traj-seg[data-active="true"][data-kind="subtool"] {
-  background: #f59e0b;
+.dsh-tool-dur,
+.dsh-traj-dur {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
-
 .dsh-traj-table-wrap {
   flex: 1;
   min-height: 0;

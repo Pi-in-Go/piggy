@@ -14,10 +14,9 @@ Every displayed figure or interactive control in `@piggy/skin-dsh` requires real
 ## 3. Message Feedback (Like/Dislike) & Share Export
 - **Requested API**: `shell.submitFeedback(messageId, rating, comment?)` and `shell.shareConversation(sessionId)`.
 - **Blocked rows**: `chat-transcript:widget:message-feedback-like-dislike-dialog`.
-## 4. Per-Tool-Call Start & End Timestamps for Trajectory Duration Mode
-- **Requested API**: Optional `startedAt?: number` (Unix ms) and `endedAt?: number` (or `durationMs?: number`) on `ToolCallItem` (and `startedAt`/`endedAt` on `ChatMessage`) so the Trajectory timeline can offer upstream's timed `duration` / `actual` projection modes (`timeline.ts:9,61-67`) without fabricating proportions.
-- **Blocked rows**: `tool-cards-and-trajectory:widget:trajectory-timeline-waterfall` (timed mode; equal-width `sequence` mode is ported).
-- **Note**: Integrated PTY Terminal (`openTerminal`, `resizeTerminal`, `closeTerminal`, `listTerminals`) and `pinSession` are now supported and wired in `terminal.ts` and `sidebar.ts`.
+## 4. Trajectory & Tool Call Timing (Fulfilled for Tool Calls)
+- **Note**: `ToolCallItem.startedAt` / `endedAt`, `ChatMessage.durationMs`, `TerminalInfo.shell`, `openTerminal`/`resizeTerminal`/`closeTerminal`/`listTerminals`, and `pinSession` are now supported and wired in `conversation.ts`, `terminal.ts`, and `sidebar.ts`.
+
 ## 5. Automation Schedules Persistence & Execution
 - **Requested API**: `shell.listSchedules()`, `shell.saveSchedule(task)`, `shell.deleteSchedule(id)`, `shell.runScheduleNow(id)`.
 - **Blocked rows**: `settings-plugins-schedules:panel:schedule-task-manager-page-and-tab`.
@@ -30,6 +29,6 @@ Every displayed figure or interactive control in `@piggy/skin-dsh` requires real
 - **Requested API**: `ShellState.contextBreakdown?: { system: number; tools: number; messages: number; window: number }` and `ShellState.todos?: Array<{ content: string; status: "pending" | "in_progress" | "completed" }>`.
 - **Blocked rows**: `composer-and-interactions:widget:context-occupancy-meter-popover`, `composer-and-interactions:widget:todo-panel-dock`.
 
-## 8. Remote Connection QR Pairing & Localization
-- **Requested API**: `shell.createRemoteInvite()`, `shell.cancelRemoteInvite()`, and `shell.openConfigFile()`.
-- **Blocked rows**: `settings-plugins-schedules:settings:settings-remote-connection-qr-pairing`, `settings-plugins-schedules:settings:settings-language-selector`.
+## 8. Remote Connection QR Pairing, Plugin Market & Account Settings
+- **Requested API**: `shell.createRemoteInvite()`, `shell.cancelRemoteInvite()`, `shell.openConfigFile()`, `shell.searchPluginMarket(q)`, `shell.listConnectors()`, `shell.listBackgroundJobs()`, `shell.getQuotaNotice()`.
+- **Blocked rows**: `settings-plugins-schedules:settings:settings-remote-connection-qr-pairing`, `settings-plugins-schedules:settings:settings-language-selector`, `settings-plugins-schedules:settings:settings-account-and-notifications`, `settings-plugins-schedules:settings:settings-data-session-log-upload`, `settings-plugins-schedules:panel:plugin-market-discover-tab`, `settings-plugins-schedules:widget:connector-accounts-and-mcp-status`, `right-sidebar-and-panels:widget:background-jobs-panel-and-stream`, `chat-transcript:notice:live-quota-notice-host`.

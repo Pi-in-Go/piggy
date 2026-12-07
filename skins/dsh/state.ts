@@ -55,8 +55,8 @@ export interface DshUIState {
   trajectoryShowTurns: boolean;
   trajectoryShowCalls: boolean;
   trajectoryShowSubcalls: boolean;
+  trajectoryTimelineMode: "sequence" | "duration" | "actual";
   trajectoryExpandedRows: Record<string, boolean>;
-  // Right sidebar tabs & terminal support
   rightTabs: RightTab[];
   activeRightTabId: string;
   terminalSupported: boolean;
@@ -127,7 +127,9 @@ export class DshStore {
       trajectoryShowTurns: true,
       trajectoryShowCalls: true,
       trajectoryShowSubcalls: true,
+      trajectoryTimelineMode: "sequence",
       trajectoryExpandedRows: {},
+
       rightTabs: [{ id: "tab-files", kind: "files", title: "Files" }],
       activeRightTabId: "tab-files",
       terminalSupported: false,

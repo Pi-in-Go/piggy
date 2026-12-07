@@ -122,7 +122,12 @@ function renderMarkdownLite(md: string, msgId: string, store: DshStore): string 
         lines[i].trim() &&
         !/^\s*[-*]\s+/.test(lines[i]) &&
         !/^\s*\d+\.\s+/.test(lines[i]) &&
-        !/^#{1,3}\s+/.test(lines[i])
+        !/^#{1,3}\s+/.test(lines[i]) &&
+        !(
+          lines[i].includes("|") &&
+          i + 1 < lines.length &&
+          /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1])
+        )
       ) {
         pLines.push(lines[i]);
         i++;
@@ -193,6 +198,23 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
     iconName = "plugins";
     label = "Subagent";
   }
+  const parseIsoMs = (s?: string): number | null => {
+    if (!s) return null;
+    const t = Date.parse(s);
+    return Number.isFinite(t) ? t : null;
+  };
+  const formatToolDur = (ms: number): string => {
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    const s = ms / 1000;
+    if (s < 60) return `${Math.round(s * 10) / 10}s`;
+    const whole = Math.round(s);
+    return `${Math.floor(whole / 60)}m${whole % 60}s`;
+  };
+  const tStart = "startedAt" in tool ? parseIsoMs(tool.startedAt) : null;
+  const tEnd = "endedAt" in tool ? parseIsoMs(tool.endedAt) : null;
+  const toolDurLabel =
+    tStart !== null && tEnd !== null && tEnd >= tStart ? formatToolDur(tEnd - tStart) : "";
+
   const head = document.createElement("div");
   head.className = "dsh-tool-card-head";
   const summary = ui.workDetails === "detailed" ? (tool.input || "").slice(0, 72) : "";
@@ -208,6 +230,7 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
     `</span>` +
     `<span class="dsh-tool-head-right">` +
       `${diffChip}` +
+      (toolDurLabel ? `<span class="dsh-tool-dur">${escapeHtml(toolDurLabel)}</span>` : "") +
       `<span class="dsh-exit-badge" data-err="${isErr ? "true" : "false"}">${isErr ? "err" : tool.status === "running" ? "running" : "ok"}</span>` +
       `${svgIcon(expanded ? "chevron-up" : "chevron-down", 13)}` +
     `</span>`;
@@ -714,14 +737,140 @@ function renderTrajectoryView(
   const wrap = document.createElement("div");
   wrap.className = "dsh-traj-wrap";
 
+  const parseIsoMs = (s?: string): number | null => {
+    if (!s) return null;
+    const t = Date.parse(s);
+    return Number.isFinite(t) ? t : null;
+  };
+  const formatToolDur = (ms: number): string => {
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    const s = ms / 1000;
+    if (s < 60) return `${Math.round(s * 10) / 10}s`;
+    const whole = Math.round(s);
+    return `${Math.floor(whole / 60)}m${whole % 60}s`;
+  };
+
+  type TrajRow = {
+    id: string;
+    turn: string;
+    kind: "system" | "user" | "assistant" | "tool" | "subtool";
+    label: string;
+    preview: string;
+    lane: 0 | 1 | 2;
+    startedAt: number | null;
+    durationMs: number | null;
+    isError?: boolean;
+    payload: unknown;
+  };
+  const rows: TrajRow[] = [];
+
+  let turnNum = 0;
+  for (const msg of shellState.messages || []) {
+    if (msg.role === "system") {
+      rows.push({
+        id: `s-${msg.id}`,
+        turn: "",
+        kind: "system",
+        label: "SYSTEM",
+        preview: msg.content || "System context",
+        lane: 0,
+        startedAt: null,
+        durationMs: null,
+        payload: msg,
+      });
+    } else if (msg.role === "user") {
+      turnNum++;
+      if (ui.trajectoryShowTurns) {
+        rows.push({
+          id: `u-${msg.id}`,
+          turn: `Turn ${turnNum}`,
+          kind: "user",
+          label: "USER",
+          preview: msg.content || "",
+          lane: 0,
+          startedAt: null,
+          durationMs: null,
+          payload: msg,
+        });
+      }
+    } else if (msg.role === "assistant") {
+      const msgEndMs = parseIsoMs(msg.timestamp);
+      const msgDur = typeof msg.durationMs === "number" && msg.durationMs > 0 ? msg.durationMs : null;
+      const msgStartMs = msgEndMs !== null && msgDur !== null ? msgEndMs - msgDur : null;
+      if (msg.content && ui.trajectoryShowTurns) {
+        rows.push({
+          id: `a-${msg.id}`,
+          turn: "",
+          kind: "assistant",
+          label: "ASSISTANT",
+          preview: msg.content,
+          lane: 1,
+          startedAt: msgStartMs,
+          durationMs: msgDur,
+          payload: msg,
+        });
+      }
+      if (ui.trajectoryShowCalls) {
+        for (let i = 0; i < (msg.toolCalls || []).length; i++) {
+          const tc = msg.toolCalls![i];
+          const isSub = "childSessionId" in tc && Boolean(tc.childSessionId);
+          if (isSub && !ui.trajectoryShowSubcalls) continue;
+          const sMs = "startedAt" in tc ? parseIsoMs(tc.startedAt) : null;
+          const eMs = "endedAt" in tc ? parseIsoMs(tc.endedAt) : null;
+          const durMs = sMs !== null && eMs !== null && eMs >= sMs ? eMs - sMs : null;
+          rows.push({
+            id: `t-${msg.id}-${i}`,
+            turn: "",
+            kind: isSub ? "subtool" : "tool",
+            label: isSub ? "SUBCALL" : "TOOL",
+            preview: `${tc.name} ${tc.input || ""}${tc.output ? ` → ${tc.output.slice(0, 60)}` : ""}`,
+            lane: 2,
+            startedAt: sMs,
+            durationMs: durMs,
+            isError: tc.status === "err" || tc.status === "error",
+            payload: tc,
+          });
+        }
+      }
+    }
+  }
+
+  // Timed modes (upstream timeline.ts:61-67,120-185) project only spans with real measured
+  // startedAt + durationMs (never fabricating widths for unmeasured rows). Fall back to 'sequence' if none.
+  const timedCandidates = rows.filter((r) => r.startedAt !== null && r.durationMs !== null);
+  const canUseTimedMode = timedCandidates.length > 0;
+  const effectiveMode: "sequence" | "duration" | "actual" = canUseTimedMode
+    ? ui.trajectoryTimelineMode
+    : "sequence";
   const toolbar = document.createElement("div");
   toolbar.className = "dsh-traj-toolbar";
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Trajectory controls");
 
   const toggles = document.createElement("div");
   toggles.className = "dsh-traj-toggles";
 
-  // Only offer toggles backed by real fields: Turns, Calls, and Subcalls (only when a tool call has childSessionId).
-  // Upstream's Duration mode requires per-record startedAt + timeSeconds; omitted until the shell supplies per-tool timing.
+  if (canUseTimedMode) {
+    const durBtn = document.createElement("button");
+    durBtn.type = "button";
+    durBtn.className = "dsh-traj-toggle-btn";
+    const isTimed = effectiveMode !== "sequence";
+    durBtn.setAttribute("aria-label", isTimed ? "Use equal width" : "Use actual duration");
+    durBtn.setAttribute("aria-pressed", String(isTimed));
+    durBtn.dataset.active = isTimed ? "true" : "false";
+    durBtn.innerHTML = `${svgIcon("clock", 12)}<span>${effectiveMode === "actual" ? "Actual time" : "Duration"}</span>`;
+    durBtn.onclick = () => {
+      const next =
+        effectiveMode === "sequence"
+          ? "duration"
+          : effectiveMode === "duration"
+            ? "actual"
+            : "sequence";
+      store.set({ trajectoryTimelineMode: next });
+    };
+    toggles.appendChild(durBtn);
+  }
+
   const hasAnySubcall = (shellState.messages || []).some((m) =>
     (m.toolCalls || []).some((tc) => "childSessionId" in tc && Boolean(tc.childSessionId))
   );
@@ -758,97 +907,80 @@ function renderTrajectoryView(
   toolbar.appendChild(search);
   wrap.appendChild(toolbar);
 
-  type TrajRow = {
-    id: string;
-    turn: string;
-    kind: "system" | "user" | "assistant" | "tool" | "subtool";
-    label: string;
-    preview: string;
-    lane: 0 | 1 | 2;
-    payload: unknown;
-  };
-  const rows: TrajRow[] = [];
-
-  let turnNum = 0;
-  for (const msg of shellState.messages || []) {
-    if (msg.role === "system") {
-      rows.push({
-        id: `s-${msg.id}`,
-        turn: "",
-        kind: "system",
-        label: "SYSTEM",
-        preview: msg.content || "System context",
-        lane: 0,
-        payload: msg,
-      });
-    } else if (msg.role === "user") {
-      turnNum++;
-      if (ui.trajectoryShowTurns) {
-        rows.push({
-          id: `u-${msg.id}`,
-          turn: `Turn ${turnNum}`,
-          kind: "user",
-          label: "USER",
-          preview: msg.content || "",
-          lane: 0,
-          payload: msg,
-        });
-      }
-    } else if (msg.role === "assistant") {
-      if (msg.content && ui.trajectoryShowTurns) {
-        rows.push({
-          id: `a-${msg.id}`,
-          turn: "",
-          kind: "assistant",
-          label: "ASSISTANT",
-          preview: msg.content,
-          lane: 1,
-          payload: msg,
-        });
-      }
-      if (ui.trajectoryShowCalls) {
-        for (let i = 0; i < (msg.toolCalls || []).length; i++) {
-          const tc = msg.toolCalls![i];
-          const isSub = "childSessionId" in tc && Boolean(tc.childSessionId);
-          if (isSub && !ui.trajectoryShowSubcalls) continue;
-          rows.push({
-            id: `t-${msg.id}-${i}`,
-            turn: "",
-            kind: isSub ? "subtool" : "tool",
-            label: isSub ? "SUBCALL" : "TOOL",
-            preview: `${tc.name} ${tc.input || ""}${tc.output ? ` → ${tc.output.slice(0, 60)}` : ""}`,
-            lane: 2,
-            payload: tc,
-          });
-        }
-      }
-    }
-  }
-
-  // Three-lane Trajectory timeline in upstream's default equal-width 'sequence' mode
-  // (packages/client/ui-trajectory/src/client/timeline.ts:75-118: each visible cell occupies 1 sequence unit).
+  // Three-lane Trajectory timeline (upstream timeline.ts:75-185: sequence | duration | actual)
   if (rows.length > 0) {
     const timeline = document.createElement("section");
     timeline.className = "dsh-traj-timeline";
     timeline.setAttribute("aria-label", "Trajectory timeline");
+    timeline.dataset.mode = effectiveMode;
     const laneNames = ["Input", "Model", "Tools"] as const;
-    for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
-      const lbl = document.createElement("span");
-      lbl.className = "dsh-traj-lane-label";
-      lbl.textContent = laneNames[laneIdx];
-      timeline.appendChild(lbl);
 
-      const track = document.createElement("div");
-      track.className = "dsh-traj-track";
-      for (const r of rows) {
-        const seg = document.createElement("span");
-        seg.className = "dsh-traj-seg";
-        seg.dataset.lane = String(r.lane);
-        seg.dataset.active = r.lane === laneIdx ? "true" : "false";
-        seg.dataset.kind = r.kind;
-        track.appendChild(seg);
+    if (effectiveMode === "sequence") {
+      for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
+        const lbl = document.createElement("span");
+        lbl.className = "dsh-traj-lane-label";
+        lbl.textContent = laneNames[laneIdx];
+        timeline.appendChild(lbl);
+
+        const track = document.createElement("div");
+        track.className = "dsh-traj-track";
+        for (const r of rows) {
+          const seg = document.createElement("span");
+          seg.className = "dsh-traj-seg";
+          seg.dataset.lane = String(r.lane);
+          seg.dataset.active = r.lane === laneIdx ? "true" : "false";
+          seg.dataset.kind = r.kind;
+          if (r.isError) seg.dataset.err = "true";
+          track.appendChild(seg);
+        }
+        timeline.appendChild(track);
       }
-      timeline.appendChild(track);
+    } else {
+      const timedSpans = timedCandidates
+        .map((r) => ({
+          row: r,
+          start: r.startedAt!,
+          end: r.startedAt! + Math.max(1, r.durationMs!),
+        }))
+        .sort((a, b) => a.start - b.start || a.end - b.end);
+
+      const compressIdle = effectiveMode === "duration";
+      let removedIdle = 0;
+      let coveredUntil: number | null = null;
+      const projected = timedSpans.map((sp) => {
+        if (compressIdle && coveredUntil !== null && sp.start > coveredUntil) {
+          removedIdle += sp.start - coveredUntil;
+        }
+        coveredUntil = coveredUntil === null ? sp.end : Math.max(coveredUntil, sp.end);
+        return { row: sp.row, start: sp.start - removedIdle, end: sp.end - removedIdle };
+      });
+      const minT = Math.min(...projected.map((p) => p.start));
+      const maxT = Math.max(...projected.map((p) => p.end));
+      const spanT = Math.max(1, maxT - minT);
+
+      for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
+        const lbl = document.createElement("span");
+        lbl.className = "dsh-traj-lane-label";
+        lbl.textContent = laneNames[laneIdx];
+        timeline.appendChild(lbl);
+
+        const track = document.createElement("div");
+        track.className = "dsh-traj-track dsh-traj-track-timed";
+        for (const p of projected) {
+          if (p.row.lane !== laneIdx) continue;
+          const seg = document.createElement("span");
+          seg.className = "dsh-traj-seg-timed";
+          seg.dataset.kind = p.row.kind;
+          if (p.row.isError) seg.dataset.err = "true";
+          const leftPct = ((p.start - minT) / spanT) * 100;
+          const widthPct = Math.max(1.2, ((p.end - p.start) / spanT) * 100);
+          seg.style.left = `${leftPct.toFixed(2)}%`;
+          seg.style.width = `${Math.min(100 - leftPct, widthPct).toFixed(2)}%`;
+          seg.title = `${p.row.label} (${formatToolDur(p.row.durationMs!)})`;
+          track.appendChild(seg);
+        }
+        timeline.appendChild(track);
+      }
     }
     wrap.appendChild(timeline);
   }
@@ -857,7 +989,6 @@ function renderTrajectoryView(
   const filtered = q
     ? rows.filter((r) => r.label.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q))
     : rows;
-
   const tableWrap = document.createElement("div");
   tableWrap.className = "dsh-traj-table-wrap";
   const table = document.createElement("table");
@@ -879,12 +1010,13 @@ function renderTrajectoryView(
 
     const tdBody = document.createElement("td");
     tdBody.className = "dsh-traj-td-body";
+    const durText = r.durationMs !== null ? formatToolDur(r.durationMs) : "";
     tdBody.innerHTML =
       `<div class="dsh-traj-body-row">` +
         `<span class="dsh-traj-preview">${escapeHtml(r.preview)}</span>` +
+        (durText ? `<span class="dsh-traj-dur">${escapeHtml(durText)}</span>` : "") +
         `<span class="dsh-traj-chevron">${svgIcon(expanded ? "chevron-up" : "chevron-down", 12)}</span>` +
       `</div>`;
-
     tr.onclick = () => {
       store.set({
         trajectoryExpandedRows: { ...ui.trajectoryExpandedRows, [r.id]: !expanded },

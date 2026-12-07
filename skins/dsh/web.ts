@@ -97,7 +97,17 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
     const shellState = shell.getState();
     const ui = store.get();
     syncBodyThemeAttr(shellState.theme);
-
+    if (typeof document !== "undefined") {
+      const activeSess = (shellState.sessions || []).find(
+        (s) => s.id === shellState.activeSessionId || s.id === shellState.activeDurableId
+      );
+      const baseTitle = ui.activeMainPanel === "plugins"
+        ? "Plugins"
+        : !ui.forceBlankHero && activeSess?.title
+          ? activeSess.title
+          : "New Session";
+      document.title = `${baseTitle} — PiG DSH`;
+    }
     const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
     const bucket = computeBucket(vw);
     const isDrawer = bucket === "drawer";
@@ -239,6 +249,12 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
     } else if (ev.altKey && ev.code === "Comma") {
       ev.preventDefault();
       store.set({ settingsOpen: !ui.settingsOpen });
+    } else if (ev.shiftKey && ev.code === "KeyF") {
+      ev.preventDefault();
+      if (ui.rightbarOpen) store.set({ rightbarFullscreen: !ui.rightbarFullscreen });
+    } else if (ev.shiftKey && ev.code === "KeyT") {
+      ev.preventDefault();
+      if (ui.terminalSupported) store.openRightTab("terminal", "Terminal");
     } else if (ev.key === "/") {
       ev.preventDefault();
       store.set({ shortcutsOpen: !ui.shortcutsOpen });

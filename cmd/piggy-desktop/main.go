@@ -315,56 +315,70 @@ func runDesktop(args []string) int {
 	mygo.App.WhenReady(func() {
 		_ = mygo.App.Dock.SetIcon(appIconPNG)
 
+		hasWorkspacesPlugin := false
+		for _, p := range rt.Plugins().Plugins {
+			if p.Name == "@piggy/workspaces" {
+				hasWorkspacesPlugin = true
+				break
+			}
+		}
+
+		fileSubmenu := []*mygo.MenuItem{
+			{
+				Label:       "New Session",
+				Accelerator: "CmdOrCtrl+N",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					dispatchCustomEvent(ensureMainWindow(win), "piggy:new-session", nil)
+				},
+			},
+			{
+				Label:       "New Durable Session",
+				Accelerator: "CmdOrCtrl+Shift+N",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					dispatchCustomEvent(ensureMainWindow(win), "piggy:new-durable", nil)
+				},
+			},
+		}
+		if hasWorkspacesPlugin {
+			fileSubmenu = append(fileSubmenu, &mygo.MenuItem{
+				Label:       "Open Workspace...",
+				Accelerator: "CmdOrCtrl+O",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					openWorkspaceDialog(win)
+				},
+			})
+		}
+		fileSubmenu = append(fileSubmenu,
+			&mygo.MenuItem{
+				Label:       "Open Home",
+				Accelerator: "CmdOrCtrl+1",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "home"})
+				},
+			},
+			&mygo.MenuItem{
+				Label:       "Open Coding",
+				Accelerator: "CmdOrCtrl+2",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "coding"})
+				},
+			},
+			&mygo.MenuItem{
+				Label:       "Open Admin",
+				Accelerator: "CmdOrCtrl+3",
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "admin"})
+				},
+			},
+			mygo.Separator(),
+			&mygo.MenuItem{Role: mygo.RoleClose},
+		)
+
 		appMenu := mygo.NewMenu([]*mygo.MenuItem{
 			{Role: mygo.RoleAppMenu},
 			{
-				Label: "File",
-				Submenu: []*mygo.MenuItem{
-					{
-						Label:       "New Session",
-						Accelerator: "CmdOrCtrl+N",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							dispatchCustomEvent(ensureMainWindow(win), "piggy:new-session", nil)
-						},
-					},
-					{
-						Label:       "New Durable Session",
-						Accelerator: "CmdOrCtrl+Shift+N",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							dispatchCustomEvent(ensureMainWindow(win), "piggy:new-durable", nil)
-						},
-					},
-					{
-						Label:       "Open Workspace...",
-						Accelerator: "CmdOrCtrl+O",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							openWorkspaceDialog(win)
-						},
-					},
-					{
-						Label:       "Open Home",
-						Accelerator: "CmdOrCtrl+1",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "home"})
-						},
-					},
-					{
-						Label:       "Open Coding",
-						Accelerator: "CmdOrCtrl+2",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "coding"})
-						},
-					},
-					{
-						Label:       "Open Admin",
-						Accelerator: "CmdOrCtrl+3",
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							dispatchCustomEvent(ensureMainWindow(win), "piggy:navigate", map[string]string{"route": "admin"})
-						},
-					},
-					mygo.Separator(),
-					{Role: mygo.RoleClose},
-				},
+				Label:   "File",
+				Submenu: fileSubmenu,
 			},
 			{Role: mygo.RoleEditMenu},
 			{
@@ -397,45 +411,50 @@ func runDesktop(args []string) int {
 		})
 		mygo.App.SetMenu(appMenu)
 
-		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+		trayItems := []*mygo.MenuItem{
 			{
 				Label: "Show Piggy",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					ensureMainWindow(nil)
 				},
 			},
-			{
+		}
+		if hasWorkspacesPlugin {
+			trayItems = append(trayItems, &mygo.MenuItem{
 				Label: "Open Workspace...",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					openWorkspaceDialog(nil)
 				},
-			},
-			{
+			})
+		}
+		trayItems = append(trayItems,
+			&mygo.MenuItem{
 				Label: "Home",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					dispatchCustomEvent(ensureMainWindow(nil), "piggy:navigate", map[string]string{"route": "home"})
 				},
 			},
-			{
+			&mygo.MenuItem{
 				Label: "Coding",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					dispatchCustomEvent(ensureMainWindow(nil), "piggy:navigate", map[string]string{"route": "coding"})
 				},
 			},
-			{
+			&mygo.MenuItem{
 				Label: "Admin",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					dispatchCustomEvent(ensureMainWindow(nil), "piggy:navigate", map[string]string{"route": "admin"})
 				},
 			},
 			mygo.Separator(),
-			{
+			&mygo.MenuItem{
 				Label: "Quit Piggy",
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					mygo.App.Quit()
 				},
 			},
-		})
+		)
+		trayMenu := mygo.NewMenu(trayItems)
 		if tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:      "piggy.tray",
 			Icon:    appIconPNG,

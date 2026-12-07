@@ -205,16 +205,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/models", s.handleModels)
 	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("/api/workspace/file", s.handleWorkspaceFile)
-	s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
-	s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
-	s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
-	s.mux.HandleFunc("/api/workspace/recent", s.handleWorkspaceRecent)
-	s.mux.HandleFunc("/api/workspace/select", s.handleWorkspaceSelect)
-	s.mux.HandleFunc("/api/workspace/git/stage", s.handleWorkspaceGitStage)
-	s.mux.HandleFunc("/api/workspace/git/unstage", s.handleWorkspaceGitUnstage)
-	s.mux.HandleFunc("/api/workspace/git/commit", s.handleWorkspaceGitCommit)
-	s.mux.HandleFunc("/api/workspace/git/discard", s.handleWorkspaceGitDiscard)
-	s.mux.HandleFunc("/api/workspace/git/log", s.handleWorkspaceGitLog)
+	if s.cfg.Runtime == nil || !s.cfg.Runtime.Minimal() {
+		s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
+		s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
+		s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
+		s.mux.HandleFunc("/api/workspace/recent", s.handleWorkspaceRecent)
+		s.mux.HandleFunc("/api/workspace/select", s.handleWorkspaceSelect)
+		s.mux.HandleFunc("/api/workspace/git/stage", s.handleWorkspaceGitStage)
+		s.mux.HandleFunc("/api/workspace/git/unstage", s.handleWorkspaceGitUnstage)
+		s.mux.HandleFunc("/api/workspace/git/commit", s.handleWorkspaceGitCommit)
+		s.mux.HandleFunc("/api/workspace/git/discard", s.handleWorkspaceGitDiscard)
+		s.mux.HandleFunc("/api/workspace/git/log", s.handleWorkspaceGitLog)
+	}
 	s.mux.HandleFunc("/api/chat/stream", s.handleChatStream)
 	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
 	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
@@ -927,6 +929,10 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 	case "fork":
 		s.handleDurableConversationFork(w, r, convID)
 	case "export":
+		if s.cfg.Runtime.Minimal() {
+			writeJSONError(w, http.StatusNotFound, "not found")
+			return
+		}
 		s.handleDurableConversationExport(w, r, convID)
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")

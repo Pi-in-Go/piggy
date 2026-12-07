@@ -948,3 +948,74 @@ func TestM5WorkspaceSwitchAndRecentPersistence(t *testing.T) {
 		}
 	}
 }
+
+func TestMinimalModeDisablesAdditiveServerOps(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	workDir := t.TempDir()
+	homeDir := t.TempDir()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "minimal-server-ops",
+		DataDir:      filepath.Join(t.TempDir(), "instance"),
+		HomeDir:      homeDir,
+		CWD:          workDir,
+		DisableChord: true,
+		Minimal:      true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start(minimal): %v", err)
+	}
+	defer func() { _ = rt.Close(context.Background()) }()
+
+	srv, err := New(Config{
+		Host:    "127.0.0.1",
+		Port:    0,
+		CWD:     workDir,
+		HomeDir: homeDir,
+		Runtime: rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	client := ts.Client()
+
+	// Core health endpoint still works.
+	resp, raw := doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/health", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/health in minimal mode = %d, body=%s", resp.StatusCode, string(raw))
+	}
+
+	// Additive workspace switcher & git workbench routes must not be mounted in minimal mode.
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/api/workspace/diff", nil},
+		{http.MethodGet, "/api/workspace/status", nil},
+		{http.MethodGet, "/api/workspace/search?q=test", nil},
+		{http.MethodGet, "/api/workspace/recent", nil},
+		{http.MethodPost, "/api/workspace/select", map[string]string{"path": workDir}},
+		{http.MethodGet, "/api/workspace/git/log", nil},
+		{http.MethodPost, "/api/workspace/git/stage", map[string]string{"path": ""}},
+		{http.MethodPost, "/api/workspace/git/unstage", map[string]string{"path": ""}},
+		{http.MethodPost, "/api/workspace/git/commit", map[string]string{"message": "test"}},
+		{http.MethodPost, "/api/workspace/git/discard", map[string]string{"path": "a.txt"}},
+	} {
+		r, _ := doJSONRequest(t, client, tc.method, ts.URL+tc.path, tc.body)
+		// Unregistered routes fall through to "/" (handleIndex) or 404; verify it is not serving JSON API 200.
+		if ct := r.Header.Get("Content-Type"); strings.Contains(ct, "application/json") && r.StatusCode == http.StatusOK {
+			t.Errorf("minimal mode unexpectedly served %s %s as JSON 200", tc.method, tc.path)
+		}
+	}
+
+	// Durable export endpoint must return 404 in minimal mode.
+	r, _ := doJSONRequest(t, client, http.MethodGet, ts.URL+"/api/durable/conversations/nonexistent/export?format=md", nil)
+	if r.StatusCode != http.StatusNotFound {
+		t.Errorf("minimal mode GET .../export = %d, want 404", r.StatusCode)
+	}
+}

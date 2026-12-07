@@ -601,6 +601,74 @@ export interface ShortcutHelpSpec {
   description: string;
 }
 
+export interface ChromeToolbarItemSpec {
+  id: string;
+  order?: number;
+  render: (el: HTMLElement, shell: PiggyShell) => void | (() => void);
+}
+
+export interface CodingInspectorTabSpec {
+  id: string;
+  label: string;
+  order?: number;
+  render: (el: HTMLElement, ctx: { shell: PiggyShell; cwd: string }) => void | (() => void);
+}
+
+export interface SessionSidebarExtSpec {
+  id: string;
+  order?: number;
+  decorateRow?: (rowEl: HTMLElement, session: { id: string; kind: "session" | "durable" }, onChange: () => void) => void;
+  sortPriority?: (sessionId: string) => number;
+  isPinned?: (sessionId: string) => boolean;
+  decorateSearch?: (searchWrap: HTMLElement, searchInput: HTMLInputElement, onChange: () => void) => {
+    updateCount?: (shown: number, total: number, query: string) => void;
+    dispose?: () => void;
+  } | void;
+  onSidebarKeydown?: (ev: KeyboardEvent, searchInput: HTMLInputElement, onChange: () => void) => boolean | void;
+}
+
+export interface ComposerSuggestionItem {
+  kind: string;
+  label: string;
+  detail: string;
+  instant?: boolean;
+  run?: () => void;
+  insertText?: string;
+  replaceStart?: number;
+  replaceEnd?: number;
+}
+
+export interface ComposerExtSpec {
+  id: string;
+  order?: number;
+  getSuggestions?: (
+    val: string,
+    cursor: number,
+    ctx: { shell: PiggyShell; refresh: () => void }
+  ) => { header: string; items: ComposerSuggestionItem[] } | null;
+  onBeforeSubmit?: (text: string, ctx: { shell: PiggyShell }) => boolean | void;
+  onSubmitted?: (text: string) => void;
+  onKeyDown?: (ev: KeyboardEvent, textarea: HTMLTextAreaElement, resize: () => void) => boolean | void;
+}
+
+export interface TranscriptHeaderExtSpec {
+  id: string;
+  order?: number;
+  mountHeader?: (
+    rightContainer: HTMLElement,
+    bannerContainer: HTMLElement,
+    ctx: { shell: PiggyShell; onFilterChange: (query: string) => void }
+  ) => {
+    setActive?: (hasActive: boolean) => void;
+    updateMatchCount?: (count: number, query: string) => void;
+    dispose?: () => void;
+  } | void;
+  mountSettings?: (
+    settingsContainer: HTMLElement,
+    ctx: { shell: PiggyShell; getDurableId: () => string; showMessage: (msg: string) => void }
+  ) => void | (() => void);
+}
+
 export interface FacetHost {
   shell: PiggyShell;
   registerView: (spec: ViewSpec) => () => void;
@@ -608,6 +676,11 @@ export interface FacetHost {
   registerToolCard: (spec: ToolCardSpec) => () => void;
   registerPaletteAction: (action: PaletteActionSpec) => () => void;
   registerShortcutHelp: (group: string, keys: string, description: string) => () => void;
+  registerChromeToolbarItem: (spec: ChromeToolbarItemSpec) => () => void;
+  registerCodingInspectorTab: (spec: CodingInspectorTabSpec) => () => void;
+  registerSessionSidebarExt: (spec: SessionSidebarExtSpec) => () => void;
+  registerComposerExt: (spec: ComposerExtSpec) => () => void;
+  registerTranscriptHeaderExt: (spec: TranscriptHeaderExtSpec) => () => void;
   onDispose: (fn: () => void) => void;
 }
 
@@ -618,7 +691,19 @@ export interface PiggyShell {
   registerToolCard(spec: ToolCardSpec): () => void;
   getToolCard(toolName: string): ToolCardSpec | null;
   registerPaletteAction(action: PaletteActionSpec): () => void;
+  getPaletteActions(): Array<PaletteActionSpec & { pluginName: string }>;
   registerShortcutHelp(group: string, keys: string, description: string): () => void;
+  getShortcutHelps(): Array<ShortcutHelpSpec & { pluginName: string }>;
+  registerChromeToolbarItem(spec: ChromeToolbarItemSpec): () => void;
+  getChromeToolbarItems(): Array<ChromeToolbarItemSpec & { pluginName: string }>;
+  registerCodingInspectorTab(spec: CodingInspectorTabSpec): () => void;
+  getCodingInspectorTabs(): Array<CodingInspectorTabSpec & { pluginName: string }>;
+  registerSessionSidebarExt(spec: SessionSidebarExtSpec): () => void;
+  getSessionSidebarExts(): Array<SessionSidebarExtSpec & { pluginName: string }>;
+  registerComposerExt(spec: ComposerExtSpec): () => void;
+  getComposerExts(): Array<ComposerExtSpec & { pluginName: string }>;
+  registerTranscriptHeaderExt(spec: TranscriptHeaderExtSpec): () => void;
+  getTranscriptHeaderExts(): Array<TranscriptHeaderExtSpec & { pluginName: string }>;
   getViews(slot?: SlotName): Array<ViewSpec & { pluginName: string }>;
   getState(): ShellState;
   setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)): void;
@@ -676,6 +761,26 @@ export function registerShortcutHelp(group: string, keys: string, description: s
   return getShell().registerShortcutHelp(group, keys, description);
 }
 
+export function registerChromeToolbarItem(spec: ChromeToolbarItemSpec): () => void {
+  return getShell().registerChromeToolbarItem(spec);
+}
+
+export function registerCodingInspectorTab(spec: CodingInspectorTabSpec): () => void {
+  return getShell().registerCodingInspectorTab(spec);
+}
+
+export function registerSessionSidebarExt(spec: SessionSidebarExtSpec): () => void {
+  return getShell().registerSessionSidebarExt(spec);
+}
+
+export function registerComposerExt(spec: ComposerExtSpec): () => void {
+  return getShell().registerComposerExt(spec);
+}
+
+export function registerTranscriptHeaderExt(spec: TranscriptHeaderExtSpec): () => void {
+  return getShell().registerTranscriptHeaderExt(spec);
+}
+
 export function getState(): ShellState {
   return getShell().getState();
 }
@@ -716,6 +821,11 @@ import type {
   PiggyShell,
   PaletteActionSpec,
   ShortcutHelpSpec,
+  ChromeToolbarItemSpec,
+  CodingInspectorTabSpec,
+  SessionSidebarExtSpec,
+  ComposerExtSpec,
+  TranscriptHeaderExtSpec,
   SessionInfo,
   ShellState,
   SlotName,
@@ -734,6 +844,21 @@ interface RegisteredPaletteAction extends PaletteActionSpec {
   pluginName: string;
 }
 interface RegisteredShortcutHelp extends ShortcutHelpSpec {
+  pluginName: string;
+}
+interface RegisteredChromeToolbarItem extends ChromeToolbarItemSpec {
+  pluginName: string;
+}
+interface RegisteredCodingInspectorTab extends CodingInspectorTabSpec {
+  pluginName: string;
+}
+interface RegisteredSessionSidebarExt extends SessionSidebarExtSpec {
+  pluginName: string;
+}
+interface RegisteredComposerExt extends ComposerExtSpec {
+  pluginName: string;
+}
+interface RegisteredTranscriptHeaderExt extends TranscriptHeaderExtSpec {
   pluginName: string;
 }
 interface PluginRecord {
@@ -799,6 +924,11 @@ function createPiggyShell(): PiggyShell & {
   const paletteActions = new Map<string, RegisteredPaletteAction>();
   const shortcutHelps = new Map<string, RegisteredShortcutHelp>();
   let shortcutHelpSeq = 0;
+  const chromeToolbarItems = new Map<string, RegisteredChromeToolbarItem>();
+  const codingInspectorTabs = new Map<string, RegisteredCodingInspectorTab>();
+  const sessionSidebarExts = new Map<string, RegisteredSessionSidebarExt>();
+  const composerExts = new Map<string, RegisteredComposerExt>();
+  const transcriptHeaderExts = new Map<string, RegisteredTranscriptHeaderExt>();
   const plugins = new Map<string, PluginRecord>();
   const renderCleanups = new Map<string, () => void>();
   let currentPluginName = "core";
@@ -892,6 +1022,10 @@ function createPiggyShell(): PiggyShell & {
     return dispose;
   }
 
+  function getPaletteActions(): RegisteredPaletteAction[] {
+    return Array.from(paletteActions.values());
+  }
+
   function registerShortcutHelp(group: string, keys: string, description: string): () => void {
     const pluginName = currentPluginName;
     const key = pluginName + "::" + group + "::" + keys + "::" + String(++shortcutHelpSeq);
@@ -901,6 +1035,99 @@ function createPiggyShell(): PiggyShell & {
     };
     if (currentPluginDisposers) currentPluginDisposers.push(dispose);
     return dispose;
+  }
+
+  function getShortcutHelps(): RegisteredShortcutHelp[] {
+    return Array.from(shortcutHelps.values());
+  }
+
+  function notifyRegistryChange(kind: string) {
+    window.dispatchEvent(new CustomEvent("piggy:registry-changed", { detail: { kind } }));
+  }
+
+  function registerChromeToolbarItem(spec: ChromeToolbarItemSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    chromeToolbarItems.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      chromeToolbarItems.delete(key);
+      notifyRegistryChange("chromeToolbar");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    notifyRegistryChange("chromeToolbar");
+    return dispose;
+  }
+
+  function getChromeToolbarItems(): RegisteredChromeToolbarItem[] {
+    return Array.from(chromeToolbarItems.values()).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
+  }
+
+  function registerCodingInspectorTab(spec: CodingInspectorTabSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    codingInspectorTabs.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      codingInspectorTabs.delete(key);
+      notifyRegistryChange("codingInspectorTabs");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    notifyRegistryChange("codingInspectorTabs");
+    return dispose;
+  }
+
+  function getCodingInspectorTabs(): RegisteredCodingInspectorTab[] {
+    return Array.from(codingInspectorTabs.values()).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
+  }
+
+  function registerSessionSidebarExt(spec: SessionSidebarExtSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    sessionSidebarExts.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      sessionSidebarExts.delete(key);
+      notifyRegistryChange("sessionSidebar");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    notifyRegistryChange("sessionSidebar");
+    return dispose;
+  }
+
+  function getSessionSidebarExts(): RegisteredSessionSidebarExt[] {
+    return Array.from(sessionSidebarExts.values()).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
+  }
+
+  function registerComposerExt(spec: ComposerExtSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    composerExts.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      composerExts.delete(key);
+      notifyRegistryChange("composer");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    notifyRegistryChange("composer");
+    return dispose;
+  }
+
+  function getComposerExts(): RegisteredComposerExt[] {
+    return Array.from(composerExts.values()).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
+  }
+
+  function registerTranscriptHeaderExt(spec: TranscriptHeaderExtSpec): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.id;
+    transcriptHeaderExts.set(key, { ...spec, pluginName });
+    const dispose = () => {
+      transcriptHeaderExts.delete(key);
+      notifyRegistryChange("transcriptHeader");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    notifyRegistryChange("transcriptHeader");
+    return dispose;
+  }
+
+  function getTranscriptHeaderExts(): RegisteredTranscriptHeaderExt[] {
+    return Array.from(transcriptHeaderExts.values()).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
   }
 
   function registerTheme(tokens: Record<string, string>): () => void {
@@ -991,6 +1218,11 @@ function createPiggyShell(): PiggyShell & {
         registerToolCard,
         registerPaletteAction,
         registerShortcutHelp,
+        registerChromeToolbarItem,
+        registerCodingInspectorTab,
+        registerSessionSidebarExt,
+        registerComposerExt,
+        registerTranscriptHeaderExt,
         onDispose(fn: () => void) { disposers.push(fn); },
       };
       if (exported && typeof exported.setup === "function") {
@@ -1765,472 +1997,11 @@ function createPiggyShell(): PiggyShell & {
     });
   });
 
-  type CmdKAction = {
-    id: string;
-    label: string;
-    category: string;
-    shortcut?: string;
-    keywords?: string;
-    run: () => void;
-  };
-
-  function getCmdKActions(): CmdKAction[] {
-    const openAdminTarget = (tabId: string) => {
-      openAdminTab(tabId);
-      if (state.activeRoute !== "admin") {
-        setState({ activeRoute: "admin" });
-      } else {
-        scheduleRender();
-      }
-    };
-    const adminItems: CmdKAction[] = [
-      { id: "admin-secrets", label: "Secrets", category: "Admin", keywords: "keys api env", run: () => openAdminTarget("secrets") },
-      { id: "admin-providers", label: "Providers", category: "Admin", keywords: "models llm openai anthropic", run: () => openAdminTarget("providers") },
-      { id: "admin-backup", label: "Backup", category: "Admin", keywords: "export restore archive", run: () => openAdminTarget("backup") },
-      { id: "admin-plugins", label: "Plugins & Reload", category: "Admin", keywords: "hot reload chord extensions", run: () => openAdminTarget("plugins") },
-      { id: "admin-signin", label: "Sign-In", category: "Admin", keywords: "auth oauth login", run: () => openAdminTarget("signin") },
-      { id: "admin-control", label: "Control", category: "Admin", keywords: "daemon runtime control", run: () => openAdminTarget("control") },
-      { id: "admin-runtime", label: "Runtime Admin", category: "Admin", keywords: "status diagnostics runtime", run: () => openAdminTarget("admin") },
-      { id: "admin-notes", label: "Notes", category: "Admin", keywords: "scratchpad memo", run: () => openAdminTarget("notes") },
-    ];
-    return [
-      { id: "route-home", label: "Switch to Home", category: "Navigate", shortcut: "Cmd+1", keywords: "dashboard landing", run: () => setRoute("home") },
-      { id: "route-coding", label: "Switch to Coding", category: "Navigate", shortcut: "Cmd+2", keywords: "chat session workspace", run: () => setRoute("coding") },
-      { id: "route-admin", label: "Switch to Admin", category: "Navigate", shortcut: "Cmd+3", keywords: "settings plugins", run: () => setRoute("admin") },
-      ...adminItems,
-      {
-        id: "new-session",
-        label: "New Session",
-        category: "Session",
-        keywords: "clear fresh chat",
-        run: () => {
-          setState({
-            activeDurableId: null,
-            activeSessionId: null,
-            activeSessionPath: null,
-            activeSessionTitle: null,
-            messages: [],
-            activeRoute: "coding",
-          });
-          window.dispatchEvent(new CustomEvent("piggy:session-clear"));
-        },
-      },
-      {
-        id: "new-durable",
-        label: "New Durable Session",
-        category: "Session",
-        keywords: "sqlite conversation durable",
-        run: () => { void createDurableConversation(); },
-      },
-      ...Array.from(paletteActions.values()),
-      {
-        id: "toggle-inspector",
-        label: "Toggle Inspector",
-        category: "View",
-        keywords: "right panel sidebar workspace",
-        run: () => { window.dispatchEvent(new CustomEvent("piggy:toggle-inspector")); },
-      },
-      {
-        id: "toggle-theme",
-        label: "Toggle Light/Dark Theme",
-        category: "View",
-        keywords: "appearance color dark light mode",
-        run: () => { toggleTheme(); },
-      },
-      {
-        id: "apply-plugins",
-        label: "Apply Plugins",
-        category: "Runtime",
-        keywords: "reload rebuild hot-reload",
-        run: () => { void applyPlugins(); },
-      },
-      {
-        id: "keyboard-shortcuts",
-        label: "Keyboard Shortcuts",
-        category: "Help",
-        shortcut: "Cmd+/",
-        keywords: "hotkeys keybindings help cheat sheet",
-        run: () => { openShortcutsModal(); },
-      },
-    ];
-  }
-
-  function closeCmdKOverlay() {
-    const existing = document.getElementById("piggy-cmdk-overlay");
-    if (existing) existing.remove();
-  }
-
-  function openCmdKOverlay() {
-    closeCmdKOverlay();
-    const overlay = document.createElement("div");
-    overlay.id = "piggy-cmdk-overlay";
-    overlay.className = "piggy-cmdk-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Command Palette");
-    overlay.style.cssText =
-      "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;" +
-      "padding:min(14vh, 110px) 16px 24px;background:rgba(0,0,0,0.52);backdrop-filter:blur(4px);";
-
-    const modal = document.createElement("div");
-    modal.style.cssText =
-      "width:min(560px, 100%);max-height:min(70vh, 520px);display:flex;flex-direction:column;" +
-      "background:var(--bg-elev);color:var(--text);border:1px solid var(--border);border-radius:14px;" +
-      "box-shadow:0 24px 64px rgba(0,0,0,0.45);overflow:hidden;";
-
-    const header = document.createElement("div");
-    header.style.cssText =
-      "display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--bg);";
-
-    const input = document.createElement("input");
-    input.type = "text";
-    input.placeholder = "Type a command or jump to a view...";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.style.cssText =
-      "flex:1;min-width:0;background:transparent;color:var(--text);border:0;outline:none;font-size:14px;";
-
-    const escHint = document.createElement("kbd");
-    escHint.textContent = "ESC";
-    escHint.style.cssText =
-      "font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;border:1px solid var(--border);" +
-      "color:var(--text-muted);background:var(--bg-elev);flex-shrink:0;";
-    header.append(input, escHint);
-
-    const list = document.createElement("div");
-    list.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px;";
-
-    const footer = document.createElement("div");
-    footer.style.cssText =
-      "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;" +
-      "border-top:1px solid var(--border);background:var(--bg);font-size:11px;color:var(--text-muted);";
-    footer.textContent = "↑/↓ Navigate · Enter Execute · Cmd+K or ? Toggle · Esc Close";
-
-    modal.append(header, list, footer);
-    overlay.appendChild(modal);
-
-    const allActions = getCmdKActions();
-    let filtered: CmdKAction[] = allActions;
-    let selectedIdx = 0;
-
-    const executeAction = (action: CmdKAction | undefined) => {
-      if (!action) return;
-      closeCmdKOverlay();
-      action.run();
-    };
-
-    const renderItems = () => {
-      const q = input.value.trim().toLowerCase();
-      filtered = allActions.filter((a) => {
-        if (!q) return true;
-        const hay = (a.label + " " + a.category + " " + (a.keywords || "") + " " + (a.shortcut || "")).toLowerCase();
-        return hay.includes(q);
-      });
-      if (selectedIdx >= filtered.length) selectedIdx = Math.max(0, filtered.length - 1);
-      list.innerHTML = "";
-      if (filtered.length === 0) {
-        const empty = document.createElement("div");
-        empty.textContent = "No matching commands.";
-        empty.style.cssText = "padding:18px 12px;text-align:center;font-size:12.5px;color:var(--text-muted);";
-        list.appendChild(empty);
-        return;
-      }
-      filtered.forEach((act, idx) => {
-        const row = document.createElement("button");
-        row.type = "button";
-        const active = idx === selectedIdx;
-        row.style.cssText =
-          "width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;" +
-          "padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;" +
-          "border:1px solid " + (active ? "var(--accent)" : "transparent") + ";" +
-          "background:" + (active ? "var(--accent-soft)" : "transparent") + ";" +
-          "color:" + (active ? "var(--accent)" : "var(--text)") + ";";
-
-        const left = document.createElement("span");
-        left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;";
-        const cat = document.createElement("span");
-        cat.textContent = act.category;
-        cat.style.cssText =
-          "font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;" +
-          "padding:2px 6px;border-radius:5px;border:1px solid var(--border);color:var(--text-muted);flex-shrink:0;";
-        const lbl = document.createElement("span");
-        lbl.textContent = act.label;
-        lbl.style.cssText = "font-weight:" + (active ? "600" : "500") + ";overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-        left.append(cat, lbl);
-        row.appendChild(left);
-
-        if (act.shortcut) {
-          const kbd = document.createElement("kbd");
-          kbd.textContent = act.shortcut;
-          kbd.style.cssText =
-            "font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:5px;" +
-            "border:1px solid var(--border);color:var(--text-muted);background:var(--bg);flex-shrink:0;";
-          row.appendChild(kbd);
-        }
-        row.onmouseenter = () => {
-          if (selectedIdx !== idx) {
-            selectedIdx = idx;
-            renderItems();
-          }
-        };
-        row.onclick = () => executeAction(act);
-        list.appendChild(row);
-        if (active) {
-          row.scrollIntoView({ block: "nearest" });
-        }
-      });
-    };
-
-    input.oninput = () => {
-      selectedIdx = 0;
-      renderItems();
-    };
-    input.onkeydown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        closeCmdKOverlay();
-      } else if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        if (filtered.length > 0) {
-          selectedIdx = (selectedIdx + 1) % filtered.length;
-          renderItems();
-        }
-      } else if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        if (filtered.length > 0) {
-          selectedIdx = (selectedIdx - 1 + filtered.length) % filtered.length;
-          renderItems();
-        }
-      } else if (ev.key === "Enter") {
-        ev.preventDefault();
-        executeAction(filtered[selectedIdx]);
-      }
-    };
-    overlay.onclick = (ev: MouseEvent) => {
-      if (ev.target === overlay) closeCmdKOverlay();
-    };
-
-    document.body.appendChild(overlay);
-    renderItems();
-    input.focus();
-  }
-
-  function toggleCmdKOverlay() {
-    if (document.getElementById("piggy-cmdk-overlay")) {
-      closeCmdKOverlay();
-    } else {
-      openCmdKOverlay();
-    }
-  }
-
-  let shortcutsEscCleanup: (() => void) | null = null;
-
-  function closeShortcutsModal() {
-    if (shortcutsEscCleanup) {
-      const fn = shortcutsEscCleanup;
-      shortcutsEscCleanup = null;
-      fn();
-    }
-    const existing = document.getElementById("piggy-shortcuts-overlay");
-    if (existing) existing.remove();
-  }
-
-  function openShortcutsModal() {
-    closeCmdKOverlay();
-    closeShortcutsModal();
-    const overlay = document.createElement("div");
-    overlay.id = "piggy-shortcuts-overlay";
-    overlay.className = "piggy-shortcuts-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Keyboard Shortcuts");
-    overlay.style.cssText =
-      "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;" +
-      "padding:min(12vh, 96px) 16px 24px;background:rgba(0,0,0,0.52);backdrop-filter:blur(4px);";
-
-    const modal = document.createElement("div");
-    modal.style.cssText =
-      "width:min(540px, 100%);max-height:min(76vh, 580px);display:flex;flex-direction:column;" +
-      "background:var(--bg-elev);color:var(--text);border:1px solid var(--border);border-radius:14px;" +
-      "box-shadow:0 24px 64px rgba(0,0,0,0.45);overflow:hidden;";
-
-    const header = document.createElement("div");
-    header.style.cssText =
-      "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;" +
-      "border-bottom:1px solid var(--border);background:var(--bg);";
-    const title = document.createElement("div");
-    title.textContent = "Keyboard Shortcuts";
-    title.style.cssText = "font-size:14px;font-weight:700;color:var(--text);";
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.setAttribute("aria-label", "Close keyboard shortcuts");
-    closeBtn.textContent = "×";
-    closeBtn.style.cssText =
-      "width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;" +
-      "border:1px solid var(--border);background:var(--bg-elev);color:var(--text-muted);font-size:16px;line-height:1;cursor:pointer;";
-    header.append(title, closeBtn);
-
-    const body = document.createElement("div");
-    body.style.cssText =
-      "flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:16px;";
-
-    const groups: Array<{ title: string; items: Array<{ keys: string[]; label: string; sep?: string }> }> = [
-      {
-        title: "Navigation",
-        items: [
-          { keys: ["Cmd+1"], label: "Home" },
-          { keys: ["Cmd+2"], label: "Coding" },
-          { keys: ["Cmd+3"], label: "Admin" },
-          { keys: ["Cmd+K"], label: "Command Palette" },
-          { keys: ["Cmd+/"], label: "Keyboard Shortcuts" },
-        ],
-      },
-      {
-        title: "Workspace",
-        items: [
-          { keys: ["Cmd+O"], label: "Open Workspace (Desktop)" },
-          { keys: ["/"], label: "Slash Commands in Composer" },
-          { keys: ["@"], label: "Mention Workspace File" },
-        ],
-      },
-      {
-        title: "Composer",
-        items: [
-          { keys: ["Enter", "Shift+Enter"], sep: " / ", label: "Send / Newline" },
-          { keys: ["↑", "↓"], sep: " / ", label: "Prompt History Recall" },
-          { keys: ["Esc"], label: "Dismiss Autocomplete / Modal" },
-        ],
-      },
-    ];
-    for (const extra of shortcutHelps.values()) {
-      const targetGroup = extra.group || "Plugins";
-      let grp = groups.find((g) => g.title.toLowerCase() === targetGroup.toLowerCase());
-      if (!grp) {
-        grp = { title: targetGroup, items: [] };
-        groups.push(grp);
-      }
-      if (!grp.items.some((it) => it.keys.join("+") === extra.keys && it.label === extra.description)) {
-        grp.items.push({ keys: [extra.keys], label: extra.description });
-      }
-    }
-
-    groups.forEach((group) => {
-      const section = document.createElement("div");
-      section.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-
-      const heading = document.createElement("div");
-      heading.textContent = group.title;
-      heading.style.cssText =
-        "font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);padding-bottom:2px;";
-      section.appendChild(heading);
-
-      group.items.forEach((item) => {
-        const row = document.createElement("div");
-        row.style.cssText =
-          "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px;" +
-          "border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:12.5px;";
-        const labelEl = document.createElement("span");
-        labelEl.textContent = item.label;
-        labelEl.style.cssText = "color:var(--text);font-weight:500;";
-
-        const keysWrap = document.createElement("span");
-        keysWrap.style.cssText = "display:inline-flex;align-items:center;gap:4px;flex-shrink:0;";
-        item.keys.forEach((k, idx) => {
-          if (idx > 0 && item.sep) {
-            const sep = document.createElement("span");
-            sep.textContent = item.sep.trim();
-            sep.style.cssText = "font-size:11px;color:var(--text-muted);";
-            keysWrap.appendChild(sep);
-          }
-          const kbd = document.createElement("kbd");
-          kbd.textContent = k;
-          kbd.style.cssText =
-            "font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:5px;" +
-            "border:1px solid var(--border);color:var(--text-muted);background:var(--bg-elev);font-family:var(--font-mono, monospace);";
-          keysWrap.appendChild(kbd);
-        });
-        row.append(labelEl, keysWrap);
-        section.appendChild(row);
-      });
-
-      body.appendChild(section);
-    });
-
-    const footer = document.createElement("div");
-    footer.style.cssText =
-      "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 16px;" +
-      "border-top:1px solid var(--border);background:var(--bg);font-size:11px;color:var(--text-muted);";
-    footer.textContent = "Cmd+/ Toggle · Esc Close";
-
-    modal.append(header, body, footer);
-    overlay.appendChild(modal);
-
-    const onEsc = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        closeShortcutsModal();
-      }
-    };
-    shortcutsEscCleanup = () => {
-      window.removeEventListener("keydown", onEsc, true);
-    };
-    closeBtn.onclick = () => closeShortcutsModal();
-    overlay.onclick = (ev: MouseEvent) => {
-      if (ev.target === overlay) closeShortcutsModal();
-    };
-    window.addEventListener("keydown", onEsc, true);
-
-    document.body.appendChild(overlay);
-    closeBtn.focus();
-  }
-
-  function toggleShortcutsModal() {
-    if (document.getElementById("piggy-shortcuts-overlay")) {
-      closeShortcutsModal();
-    } else {
-      openShortcutsModal();
-    }
-  }
-
-  window.addEventListener("piggy:open-shortcuts", () => {
-    openShortcutsModal();
-  });
-
   window.addEventListener("keydown", (ev: KeyboardEvent) => {
     const mod = ev.metaKey || ev.ctrlKey;
-    const key = ev.key.toLowerCase();
-    if (mod && key === "k") {
-      ev.preventDefault();
-      closeShortcutsModal();
-      toggleCmdKOverlay();
-      return;
-    }
-    if (mod && !ev.altKey && (ev.key === "/" || ev.code === "Slash")) {
-      const activeEl = document.activeElement as HTMLElement | null;
-      const tag = activeEl?.tagName?.toUpperCase() || "";
-      const isEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!activeEl?.isContentEditable;
-      if (ev.metaKey || !isEditable) {
-        ev.preventDefault();
-        toggleShortcutsModal();
-        return;
-      }
-    }
     if (mod && !ev.shiftKey && !ev.altKey && (ev.key === "1" || ev.key === "2" || ev.key === "3")) {
       ev.preventDefault();
-      closeCmdKOverlay();
-      closeShortcutsModal();
       setRoute(ev.key === "1" ? "home" : ev.key === "2" ? "coding" : "admin");
-      return;
-    }
-    if (ev.key === "?" && !mod && !ev.altKey) {
-      const activeEl = document.activeElement as HTMLElement | null;
-      const tag = activeEl?.tagName?.toUpperCase() || "";
-      const isEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!activeEl?.isContentEditable;
-      if (!isEditable) {
-        ev.preventDefault();
-        toggleCmdKOverlay();
-      }
     }
   });
 
@@ -2966,7 +2737,19 @@ function createPiggyShell(): PiggyShell & {
     registerToolCard,
     getToolCard,
     registerPaletteAction,
+    getPaletteActions,
     registerShortcutHelp,
+    getShortcutHelps,
+    registerChromeToolbarItem,
+    getChromeToolbarItems,
+    registerCodingInspectorTab,
+    getCodingInspectorTabs,
+    registerSessionSidebarExt,
+    getSessionSidebarExts,
+    registerComposerExt,
+    getComposerExts,
+    registerTranscriptHeaderExt,
+    getTranscriptHeaderExts,
     getViews,
     getState: () => state,
     setState,

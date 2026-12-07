@@ -224,7 +224,8 @@ type Runtime struct {
 	lastApplyError string
 	failedPlugins  map[string]string
 
-	closed bool
+	minimal bool
+	closed  bool
 }
 
 // BaseDir resolves the base piggy instances directory: $PIGGY_HOME or ~/.pig/piggy.
@@ -332,7 +333,11 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 			minimal = true
 		}
 	}
-	if !minimal {
+	if minimal {
+		for _, spec := range ExtrasPlugins() {
+			_ = os.RemoveAll(filepath.Join(builtinDir, spec.ID))
+		}
+	} else {
 		if err := SeedExtrasPlugins(builtinDir); err != nil {
 			return nil, fmt.Errorf("seed extras plugins: %w", err)
 		}
@@ -361,6 +366,7 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		instanceFile:      instanceFile,
 		startedAt:         time.Now().UTC(),
 		failedPlugins:     map[string]string{},
+		minimal:           minimal,
 	}
 
 	// One Harness owns the SQLite session line and recovers persisted work before serving.
@@ -610,6 +616,16 @@ func (r *Runtime) PluginsDir() string { return r.userPluginsDir }
 
 // BuiltinPluginsDir returns the built-in plugins directory (<dataDir>/builtin-plugins).
 func (r *Runtime) BuiltinPluginsDir() string { return r.builtinPluginsDir }
+
+// Minimal reports whether this runtime was started in upstream-only minimal mode.
+func (r *Runtime) Minimal() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.minimal
+}
 
 // DurableSession returns the underlying Durable session kernel (nil if Durable failed to open).
 func (r *Runtime) DurableSession() durable.Session {

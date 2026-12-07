@@ -80,7 +80,7 @@ func TestSeedCoreP4Plugins(t *testing.T) {
 			hasServer:  true,
 			hasWeb:     true,
 			serverNeed: []string{`@piggy/app/v1`, `piggy.coding.workspace`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `Git Diff`, `Apply Changes`, `Backends`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `Files`, `Apply Changes`, `Backends`, `getCodingInspectorTabs`},
 		},
 		{
 			id:         "harness",

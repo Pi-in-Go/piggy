@@ -19,6 +19,12 @@ func TestSeedExtrasPlugins(t *testing.T) {
 		"@piggy/git-workbench",
 		"@piggy/workspaces",
 		"@piggy/export-md",
+		"@piggy/command-palette",
+		"@piggy/keyboard-shortcuts",
+		"@piggy/workspace-search",
+		"@piggy/session-pins",
+		"@piggy/composer-extras",
+		"@piggy/transcript-search",
 	}
 	if got := ExtrasPluginNames(); !reflect.DeepEqual(got, wantNames) {
 		t.Fatalf("ExtrasPluginNames() = %v, want %v", got, wantNames)
@@ -46,19 +52,55 @@ func TestSeedExtrasPlugins(t *testing.T) {
 			id:         "git-workbench",
 			pkg:        "@piggy/git-workbench",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.git-workbench.status`, `/api/workspace/git`, `stageSupported`, `commitSupported`},
-			webNeed:    []string{`@piggy/app/v1/web`, `registerPaletteAction`, `registerShortcutHelp`, `open-git-diff`, `Open Git Diff & Commit`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerCodingInspectorTab`, `Git Diff`, `piggy-git-workbench`, `/api/workspace/git/stage`, `/api/workspace/git/commit`, `/api/workspace/git/log`, `registerPaletteAction`, `registerShortcutHelp`, `open-git-diff`},
 		},
 		{
 			id:         "workspaces",
 			pkg:        "@piggy/workspaces",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.workspaces.status`, `/api/workspace`, `recentEnabled`},
-			webNeed:    []string{`@piggy/app/v1/web`, `registerPaletteAction`, `registerShortcutHelp`, `switch-workspace`, `Switch Workspace...`, `Cmd+O`, `/api/workspace/recent`, `/api/workspace/select`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerChromeToolbarItem`, `piggy-workspace-chip`, `piggy-workspace-popover`, `registerPaletteAction`, `registerShortcutHelp`, `switch-workspace`, `Switch Workspace...`, `Cmd+O`, `/api/workspace/recent`, `/api/workspace/select`},
 		},
 		{
 			id:         "export-md",
 			pkg:        "@piggy/export-md",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.export-md.status`, `"md"`, `durableSupported`},
-			webNeed:    []string{`@piggy/app/v1/web`, `registerPaletteAction`, `export-durable-md`, `Export Current Durable (.md)`, `/api/durable/conversations/`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerTranscriptHeaderExt`, `piggy-export-buttons`, `Export .md`, `Export .json`, `registerPaletteAction`, `export-durable-md`, `Export Current Durable (.md)`, `/api/durable/conversations/`},
+		},
+		{
+			id:         "command-palette",
+			pkg:        "@piggy/command-palette",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.command-palette.status`, `"Cmd+K"`, `enabled`},
+			webNeed:    []string{`@piggy/app/v1/web`, `piggy-cmdk-overlay`, `Command Palette`, `getPaletteActions`, `registerShortcutHelp`, `piggy:open-palette`},
+		},
+		{
+			id:         "keyboard-shortcuts",
+			pkg:        "@piggy/keyboard-shortcuts",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.keyboard-shortcuts.status`, `"Cmd+/"`, `enabled`},
+			webNeed:    []string{`@piggy/app/v1/web`, `piggy-shortcuts-overlay`, `Keyboard Shortcuts`, `getShortcutHelps`, `registerPaletteAction`, `piggy:open-shortcuts`},
+		},
+		{
+			id:         "workspace-search",
+			pkg:        "@piggy/workspace-search",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.workspace-search.status`, `/api/workspace/search`, `enabled`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerCodingInspectorTab`, `piggy-workspace-search-tab`, `/api/workspace/search`, `Search workspace file contents...`},
+		},
+		{
+			id:         "session-pins",
+			pkg:        "@piggy/session-pins",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.session-pins.status`, `piggy.pinnedSessions`, `enabled`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerSessionSidebarExt`, `piggy-session-pin-btn`, `piggy-session-count-badge`, `piggy.pinnedSessions`, `Focus Session Filter`},
+		},
+		{
+			id:         "composer-extras",
+			pkg:        "@piggy/composer-extras",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.composer-extras.status`, `slashCommands`, `fileMentions`, `promptHistory`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerComposerExt`, `piggy.promptHistory`, `Slash commands`, `Workspace files`, `/fork`, `piggy:fork-latest`},
+		},
+		{
+			id:         "transcript-search",
+			pkg:        "@piggy/transcript-search",
+			serverNeed: []string{`@piggy/app/v1`, `piggy.transcript-search.status`, `enabled`},
+			webNeed:    []string{`@piggy/app/v1/web`, `registerTranscriptHeaderExt`, `piggy-transcript-search-toggle`, `piggy-transcript-search`, `Search turns in this transcript...`},
 		},
 	}
 
@@ -221,4 +263,93 @@ func TestMinimalModeSkipsExtrasPlugins(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestWebEntryCoreHasNoMovedExtrasUI(t *testing.T) {
+	// Core web entry must not embed the moved Cmd+K palette or Keyboard Shortcuts modals.
+	forbidden := []string{
+		"piggy-cmdk-overlay",
+		"piggy-shortcuts-overlay",
+		"openCmdKOverlay",
+		"openShortcutsModal",
+		"Command Palette",
+		"Keyboard Shortcuts",
+		"Switch Workspace...",
+		"Open Git Diff & Commit",
+		"Export Current Durable (.md)",
+	}
+	for _, marker := range forbidden {
+		if strings.Contains(piggyWebEntryTS, marker) {
+			t.Errorf("core piggyWebEntryTS must not contain moved extras marker %q", marker)
+		}
+	}
+
+	// Core p4 plugins must not embed the moved additive UI markers.
+	coreForbidden := []struct {
+		name   string
+		source string
+		needle string
+	}{
+		{"chrome", p4ChromeWebTS, "piggy-workspace-chip"},
+		{"chrome", p4ChromeWebTS, "/api/workspace/recent"},
+		{"coding", p4CodingWebTS, "Git Diff"},
+		{"coding", p4CodingWebTS, "/api/workspace/git/stage"},
+		{"coding", p4CodingWebTS, "/api/workspace/search"},
+		{"sessions", p4SessionsWebTS, "piggy.pinnedSessions"},
+		{"home", p4HomeWebTS, "piggy.pinnedSessions"},
+		{"transcript", p4TranscriptWebTS, "piggy-transcript-search"},
+		{"transcript", p4TranscriptWebTS, "Export .md"},
+		{"transcript", p4TranscriptWebTS, "piggy.promptHistory"},
+		{"transcript", p4TranscriptWebTS, "Slash commands"},
+	}
+	for _, tc := range coreForbidden {
+		if strings.Contains(tc.source, tc.needle) {
+			t.Errorf("core @piggy/%s must not contain moved extras marker %q", tc.name, tc.needle)
+		}
+	}
+}
+
+func TestMinimalModeRemovesPreseededExtrasOnRestart(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+
+	t.Setenv("PIGGY_MINIMAL", "")
+	rtDefault, err := Start(ctx, Options{
+		Name:         "toggle-extras",
+		DataDir:      dataDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("Start default: %v", err)
+	}
+	if rtDefault.Minimal() {
+		t.Fatalf("expected default runtime Minimal()=false")
+	}
+	for _, spec := range ExtrasPlugins() {
+		if _, err := os.Stat(filepath.Join(rtDefault.BuiltinPluginsDir(), spec.ID, "web.ts")); err != nil {
+			t.Fatalf("expected %s in default mode: %v", spec.ID, err)
+		}
+	}
+	_ = rtDefault.Close(ctx)
+
+	// Restarting the same dataDir in minimal mode must remove the extras dirs so minimal has none.
+	rtMinimal, err := Start(ctx, Options{
+		Name:         "toggle-extras",
+		DataDir:      dataDir,
+		DisableChord: true,
+		Minimal:      true,
+	})
+	if err != nil {
+		t.Fatalf("Start minimal: %v", err)
+	}
+	defer func() { _ = rtMinimal.Close(ctx) }()
+
+	if !rtMinimal.Minimal() {
+		t.Fatalf("expected minimal runtime Minimal()=true")
+	}
+	for _, spec := range ExtrasPlugins() {
+		if _, err := os.Stat(filepath.Join(rtMinimal.BuiltinPluginsDir(), spec.ID)); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be removed in minimal mode, stat err=%v", spec.ID, err)
+		}
+	}
 }

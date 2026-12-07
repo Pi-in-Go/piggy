@@ -78,9 +78,15 @@ type InteractiveResponse struct {
 	Cancel bool           `json:"cancel,omitempty"`
 }
 
+// ContextUsage reports harness-measured context window usage when the harness stream emits it.
+type ContextUsage struct {
+	Used   int `json:"used"`
+	Window int `json:"window"`
+}
+
 // StreamEvent is a normalized event streamed from a pig-* harness turn over SSE.
 type StreamEvent struct {
-	Type           string          `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, retry, compaction, notice, interactive_request, interactive_resolved, stderr, error, done
+	Type           string          `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, context_usage, retry, compaction, notice, interactive_request, interactive_resolved, stderr, error, done
 	RunID          string          `json:"runId,omitempty"`
 	Harness        string          `json:"harness,omitempty"`
 	EntryKind      string          `json:"entryKind,omitempty"` // user, assistant, shell, notice, compaction, error, retry
@@ -97,6 +103,9 @@ type StreamEvent struct {
 	ChildSessionID string          `json:"childSessionId,omitempty"`
 	Tokens         *TokenUsage     `json:"tokens,omitempty"`
 	Cost           *float64        `json:"cost,omitempty"`
+	ContextUsage   *ContextUsage   `json:"contextUsage,omitempty"`
+	DurationMs     *int64          `json:"durationMs,omitempty"`
+	TimestampMs    int64           `json:"timestampMs,omitempty"`
 	Retry          *RetryInfo      `json:"retry,omitempty"`
 	Request        *PendingRequest `json:"request,omitempty"`
 	RequestID      string          `json:"requestId,omitempty"`
@@ -106,17 +115,17 @@ type StreamEvent struct {
 
 // RunRequest configures a single JSON-streaming turn against a pig* binary.
 type RunRequest struct {
-	RunID       string
-	HarnessID   string
-	BinaryPath  string
-	Prompt      string
-	CWD         string
-	SessionPath string
-	Model       string
-	ExtraArgs   []string
-	Interactive bool // when true, keep stdin open for interactive_response and steer lines (omit --no-stdin)
+	RunID         string
+	HarnessID     string
+	BinaryPath    string
+	Prompt        string
+	CWD           string
+	SessionPath   string
+	Model         string
+	ThinkingLevel string
+	ExtraArgs     []string
+	Interactive   bool // when true, keep stdin open for interactive_response and steer lines (omit --no-stdin)
 }
-
 type activeRun struct {
 	cancel  context.CancelFunc
 	stdinMu sync.Mutex
@@ -313,8 +322,10 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
+	if lvl := strings.TrimSpace(req.ThinkingLevel); lvl != "" {
+		args = append(args, "--thinking", lvl)
+	}
 	args = append(args, "--", req.Prompt)
-
 	cmd := exec.CommandContext(runCtx, req.BinaryPath, args...)
 	if req.CWD != "" {
 		cmd.Dir = req.CWD
@@ -384,7 +395,8 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		ar.stdinMu.Unlock()
 	}
 
-	safeEmit(StreamEvent{Type: "start"})
+	turnStart := time.Now()
+	safeEmit(StreamEvent{Type: "start", TimestampMs: turnStart.UnixMilli()})
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -394,10 +406,22 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	}()
 
 	scanNDJSON(stdout, func(ev StreamEvent) {
+		now := time.Now()
+		if ev.TimestampMs == 0 {
+			ev.TimestampMs = now.UnixMilli()
+		}
+		if ev.Type == "message_end" {
+			dur := now.Sub(turnStart).Milliseconds()
+			if dur < 0 {
+				dur = 0
+			}
+			ev.DurationMs = &dur
+			turnStart = now
+		}
 		if ev.Type == "interactive_request" && ev.Request != nil {
 			ev.Request.RunID = runID
 			if ev.Request.CreatedAt == "" {
-				ev.Request.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+				ev.Request.CreatedAt = now.UTC().Format(time.RFC3339)
 			}
 			r.mu.Lock()
 			ar.pending[ev.Request.ID] = *ev.Request
@@ -551,13 +575,23 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 
 	case "message_end":
 		ev := StreamEvent{
-			Type:      "message_end",
-			EntryKind: stringField(top, "entryKind", "kind"),
-			Tokens:    parseTokenUsage(top["usage"], top["tokens"], top["message"]),
-			Cost:      parseCost(top["cost"], top["usage"], top["message"]),
+			Type:         "message_end",
+			EntryKind:    stringField(top, "entryKind", "kind"),
+			Tokens:       parseTokenUsage(top["usage"], top["tokens"], top["message"]),
+			Cost:         parseCost(top["cost"], top["usage"], top["message"]),
+			ContextUsage: parseContextUsage(top["contextUsage"]),
 		}
 		return ev, true
 
+	case "context_usage":
+		cu := parseContextUsage(top)
+		if cu == nil {
+			return StreamEvent{}, false
+		}
+		return StreamEvent{
+			Type:         "context_usage",
+			ContextUsage: cu,
+		}, true
 	case "retry", "session_retry":
 		attempt := intField(top, "attempt", "count")
 		nextAt := stringField(top, "nextAt", "next_at", "retryAt")
@@ -705,6 +739,13 @@ func floatField(m map[string]any, keys ...string) (float64, bool) {
 	return 0, false
 }
 
+// parseTokenUsage extracts normalized token counts where Input is strictly uncached input tokens
+// (matching PiG's ai.Usage definition).
+// Accepted shapes:
+//   - PiG / normalized: { input, output, cacheRead, cacheWrite } (input is already uncached)
+//   - Anthropic: { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } (input_tokens is already uncached)
+//   - OpenAI: { prompt_tokens, completion_tokens, prompt_tokens_details: { cached_tokens } } (or cache_read/cacheRead):
+//     normalized to uncached input = max(0, prompt_tokens - cached_tokens).
 func parseTokenUsage(candidates ...any) *TokenUsage {
 	for _, c := range candidates {
 		m, ok := c.(map[string]any)
@@ -714,15 +755,45 @@ func parseTokenUsage(candidates ...any) *TokenUsage {
 		if u, ok := m["usage"].(map[string]any); ok {
 			m = u
 		}
-		in := intField(m, "input", "inputTokens", "input_tokens", "prompt_tokens")
 		out := intField(m, "output", "outputTokens", "output_tokens", "completion_tokens")
 		cr := intField(m, "cacheRead", "cache_read", "cacheReadInputTokens", "cache_read_input_tokens")
+		if cr == 0 {
+			if details, ok := m["prompt_tokens_details"].(map[string]any); ok {
+				cr = intField(details, "cached_tokens")
+			}
+		}
 		cw := intField(m, "cacheWrite", "cache_write", "cacheCreationInputTokens", "cache_creation_input_tokens")
+
+		var in int
+		if v, has := intFieldPresent(m, "input", "inputTokens", "input_tokens"); has {
+			in = v
+		} else if totalPrompt, has := intFieldPresent(m, "prompt_tokens"); has {
+			in = totalPrompt - cr
+			if in < 0 {
+				in = 0
+			}
+		}
 		if in > 0 || out > 0 || cr > 0 || cw > 0 {
 			return &TokenUsage{Input: in, Output: out, CacheRead: cr, CacheWrite: cw}
 		}
 	}
 	return nil
+}
+
+func intFieldPresent(m map[string]any, keys ...string) (int, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			switch n := v.(type) {
+			case float64:
+				return int(n), true
+			case int:
+				return n, true
+			case int64:
+				return int(n), true
+			}
+		}
+	}
+	return 0, false
 }
 
 func parseCost(candidates ...any) *float64 {
@@ -884,4 +955,19 @@ func truncateResult(s string) string {
 		return s[:4096] + "\n... (truncated)"
 	}
 	return s
+}
+
+// parseContextUsage accepts strictly the documented shape: an object with numeric
+// "used" >= 0 and "window" > 0 both explicitly present.
+func parseContextUsage(v any) *ContextUsage {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	used, hasUsed := intFieldPresent(m, "used")
+	win, hasWin := intFieldPresent(m, "window")
+	if !hasUsed || !hasWin || used < 0 || win <= 0 {
+		return nil
+	}
+	return &ContextUsage{Used: used, Window: win}
 }

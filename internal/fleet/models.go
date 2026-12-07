@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -10,13 +11,14 @@ import (
 
 // ModelOption describes an available LLM model discovered from the pig CLI.
 type ModelOption struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Context  string `json:"context"`
-	MaxOut   string `json:"maxOut"`
-	Thinking bool   `json:"thinking"`
-	Images   bool   `json:"images"`
+	ID            string `json:"id"`
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	Context       string `json:"context"`
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	MaxOut        string `json:"maxOut"`
+	Thinking      bool   `json:"thinking"`
+	Images        bool   `json:"images"`
 }
 
 const (
@@ -150,6 +152,9 @@ func parseModelsTable(raw string) []ModelOption {
 		}
 		if len(fields) >= 3 {
 			opt.Context = fields[2]
+			if cw := parseContextWindow(fields[2]); cw > 0 {
+				opt.ContextWindow = cw
+			}
 		}
 		if len(fields) >= 4 {
 			opt.MaxOut = fields[3]
@@ -172,4 +177,27 @@ func parseBoolField(s string) bool {
 	default:
 		return false
 	}
+}
+
+// parseContextWindow parses context window sizes such as "200k", "1M", "128000", "200,000".
+// Returns 0 when the field is absent, "-", or not a positive integer/scaled number.
+func parseContextWindow(raw string) int {
+	s := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(raw, ",", "")))
+	if s == "" || s == "-" || s == "n/a" || s == "unknown" {
+		return 0
+	}
+	mult := 1.0
+	switch {
+	case strings.HasSuffix(s, "k"):
+		mult = 1000
+		s = strings.TrimSuffix(s, "k")
+	case strings.HasSuffix(s, "m"):
+		mult = 1000000
+		s = strings.TrimSuffix(s, "m")
+	}
+	val, err := strconv.ParseFloat(s, 64)
+	if err != nil || val <= 0 {
+		return 0
+	}
+	return int(val * mult)
 }

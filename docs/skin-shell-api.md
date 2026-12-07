@@ -1,5 +1,7 @@
 # Piggy Skin Shell API Reference
 
+> **Rule for skins:** A skin draws a figure or a control **only** when the shell provides the data or the action; otherwise it is not drawn. Never hard-code metrics (such as tok/s), assume context window sizes, or wire local-only controls that do not reach the harness.
+
 This document describes the shell state fields, actions, events, HTTP endpoints, and isolation flags added for Piggy UI skins (`@piggy/app/v1/web`).
 
 ## 1. Data Isolation (`--isolated-root` / `PIGGY_ISOLATED_ROOT`)
@@ -80,6 +82,7 @@ if (pending[0]?.kind === "approval") {
 
 ### Types
 ```ts
+// input is strictly uncached input tokens (matching PiG's ai.Usage; OpenAI prompt_tokens has cached_tokens subtracted).
 export interface TokenUsage { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; }
 export interface RetryInfo { attempt: number; nextAt?: string; message?: string; }
 export interface DiffStats { additions: number; deletions: number; files?: number; }
@@ -103,10 +106,10 @@ export interface ToolCallItem {
 kind?: "user" | "assistant" | "shell" | "notice" | "compaction" | "error" | "retry";
 tokens?: TokenUsage;
 cost?: number;
+durationMs?: number; // measured wall time (ms) from run start / previous message_end to this message_end; absent when not measured
 retry?: RetryInfo;
 toolCalls?: ToolCallItem[];
 ```
-
 ### Source Coverage by Harness
 | Field | Live NDJSON Stream (`pig*`) | Saved PiG v3 JSONL | Codex Rollout JSONL | DSH v4 JSONL |
 | --- | --- | --- | --- | --- |
@@ -183,3 +186,37 @@ All mutating `/api/*` endpoints (`/api/runtime/stop`, `/api/plugins/apply`, `/ap
 3. **Remote authentication:** Requests from non-loopback `RemoteAddr` (when `--allow-remote` is enabled) must present a valid `SignInController.AuthenticateHTTP` session; otherwise `401`.
 
 Embedded cross-origin portals (such as MainstAI hosting Piggy from a different origin) should reverse-proxy Piggy under the same origin or use a future explicit `--allow-origin` allow-list rather than weakening the default same-origin rule.
+
+## 8. Reasoning Level, Turn Timing, Context Window & Action Errors
+
+### Reasoning Level
+```ts
+// On ShellState:
+thinkingLevels?: string[]; // levels accepted by active harness & model; absent/empty when unsupported
+thinkingLevel?: string;    // active level (synced with /api/providers defaultThinking)
+
+// On PiggyShell:
+shell.setThinkingLevel(level: string): Promise<void>;
+```
+- PiG harnesses (`pig`, `pig-*`, `oh-my-*-pig`) accept `["off","minimal","low","medium","high","xhigh","max"]` via `--thinking <level>` on `POST /api/chat/stream`. Plugin harnesses may declare `"thinkingLevels": [...]` in `harness.json`; harnesses without support omit `thinkingLevels`, and models with `thinking: false` clear `thinkingLevels` on `ShellState`.
+- Example:
+```ts
+if (state.thinkingLevels?.length) {
+  await shell.setThinkingLevel("high");
+}
+```
+
+### Turn Timing & Context Window / Usage
+```ts
+// On ModelInfo (ShellState.models[]):
+contextWindow?: number; // parsed from provider/CLI model catalogue; absent when unknown
+// On ShellState:
+contextUsage?: { used: number; window: number }; // requires both numeric used >= 0 and window > 0 in a context_usage event or message_end.contextUsage
+
+// On ChatMessage:
+durationMs?: number; // wall-clock milliseconds from run start (or previous message_end) to message_end; absent for historical messages
+```
+- **Current harness support for `contextUsage`:** **none yet.** Shipped PiG (`pig`, `pig-*`, `oh-my-*-pig`) JSON stream mode does not currently emit `context_usage` or `message_end.contextUsage` (and Piggy does not guess it from `max_tokens` or token sums), so skins should omit context-usage rings/meters until a harness emits that event.
+
+### Action Error Contract
+`archiveSession`, `deleteSession`, `renameSession`, `respondApproval`, `respondClarify`, `respondForm`, `gitStage`, `gitUnstage`, `gitDiscard`, `gitCommit`, and `setThinkingLevel` reject their returned `Promise` with an `Error` containing the server's readable message (or validation message) on failure. Skins should show success/error toasts **after** awaiting the promise.

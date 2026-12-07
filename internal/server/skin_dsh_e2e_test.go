@@ -184,6 +184,11 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"dsh-traj-wrap",
 		"dsh-rightbar-col",
 		"dsh-settings-panel",
+		"dsh-takeover-card",
+		"respondApproval",
+		"respondClarify",
+		"steerRun",
+		"Montserrat",
 		"Into the Unknown",
 	}
 	for _, want := range requiredTokensAndContracts {
@@ -192,12 +197,35 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		}
 	}
 
-	// Brand compliance: must not contain upstream full trademark in UI bundle.
-	if strings.Contains(skinJS, "DeepSeek Harness") {
-		t.Fatalf("unexpected upstream full trademark in @piggy/skin-dsh bundle")
+	// Brand & honesty compliance: must not contain upstream full trademark or invented telemetry literals.
+	for _, forbidden := range []string{
+		"DeepSeek Harness",
+		"18000 tok/s",
+		"Completed in 1s",
+		"Copied response to share",
+		"Cache hit",
+	} {
+		if strings.Contains(skinJS, forbidden) {
+			t.Fatalf("unexpected forbidden literal %q in @piggy/skin-dsh bundle", forbidden)
+		}
 	}
-
-	// 5. Remove skin plugin, apply again, and verify clean restoration to default UI & fleet.
+	// 4b. Verify bundled Montserrat font assets and full SIL OFL 1.1 text are served via /plugins/<name>/assets/*.
+	for _, assetPath := range []string{
+		"/plugins/@piggy/skin-dsh/assets/montserrat-regular.woff2",
+		"/plugins/@piggy/skin-dsh/assets/montserrat-light.woff2",
+		"/plugins/@piggy/skin-dsh/assets/montserrat-medium.woff2",
+		"/plugins/@piggy/skin-dsh/assets/Montserrat-OFL.txt",
+	} {
+		respAsset, err := http.Get(ts.URL + assetPath)
+		if err != nil {
+			t.Fatalf("GET %s: %v", assetPath, err)
+		}
+		bodyAsset, _ := io.ReadAll(respAsset.Body)
+		_ = respAsset.Body.Close()
+		if respAsset.StatusCode != http.StatusOK || len(bodyAsset) == 0 {
+			t.Fatalf("GET %s = %d (len=%d)", assetPath, respAsset.StatusCode, len(bodyAsset))
+		}
+	}
 	if err := os.RemoveAll(userSkinDir); err != nil {
 		t.Fatalf("remove userSkinDir: %v", err)
 	}
@@ -222,4 +250,211 @@ func TestSkinDshEndToEnd(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSkinDshInteractiveApprovalAndClarifyFlow(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(isoRoot, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+
+	// Fake pig-dsh harness emitting approval_request -> clarify_request -> plan approval -> tool + usage.
+	fakeBin := filepath.Join(binDir, "pig-dsh")
+	script := `#!/bin/sh
+printf '%s\n' '{"type":"approval_request","id":"dsh-appr-1","title":"Run workspace check","toolName":"bash","toolArgs":{"command":"echo alpha ok"}}'
+IFS= read -r line1 || exit 0
+case "$line1" in
+  *'"choice":"once"'*)
+    printf '%s\n' '{"type":"clarify_request","id":"dsh-q-1","title":"Target environment","options":[{"id":"dev","label":"Development"},{"id":"prod","label":"Production"}]}'
+    IFS= read -r line2 || exit 0
+    printf '%s\n' '{"type":"approval_request","id":"dsh-plan-1","title":"Review implementation plan","toolName":"plan_review","prompt":"Step 1: verify greet helper"}'
+    IFS= read -r line3 || exit 0
+    printf '%s\n' '{"type":"tool_execution_end","toolCallId":"tc-1","toolName":"bash","result":{"content":[{"type":"text","text":"alpha ok"}]}}'
+    printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"DSH_INTERACTIVE_OK"}}'
+    printf '%s\n' '{"type":"message_end","usage":{"input":1240,"output":48,"cost":{"total":0.0012}}}'
+    ;;
+  *)
+    printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"DSH_DENIED"}}'
+    ;;
+esac
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig-dsh: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "dsh-interactive",
+		IsolatedRoot: isoRoot,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	streamDone := make(chan string, 1)
+	go func() {
+		reqBody := `{"harness":"pig-dsh","prompt":"run interactive dsh flow","interactive":true}`
+		resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(reqBody))
+		if err != nil {
+			streamDone <- "ERR:" + err.Error()
+			return
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		streamDone <- string(b)
+	}()
+
+	waitPending := func(wantID string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			resp, err := http.Get(ts.URL + "/api/chat/pending")
+			if err == nil {
+				b, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if strings.Contains(string(b), wantID) {
+					return
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for pending request %q", wantID)
+	}
+
+	postRespond := func(payload string) {
+		t.Helper()
+		resp, err := http.Post(ts.URL+"/api/chat/respond", "application/json", bytes.NewBufferString(payload))
+		if err != nil {
+			t.Fatalf("POST /api/chat/respond: %v", err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /api/chat/respond = %d body=%s", resp.StatusCode, string(b))
+		}
+	}
+
+	waitPending("dsh-appr-1")
+	postRespond(`{"id":"dsh-appr-1","choice":"once"}`)
+	waitPending("dsh-q-1")
+	postRespond(`{"id":"dsh-q-1","answer":"dev"}`)
+	waitPending("dsh-plan-1")
+	postRespond(`{"id":"dsh-plan-1","choice":"once"}`)
+
+	select {
+	case out := <-streamDone:
+		if !strings.Contains(out, "DSH_INTERACTIVE_OK") {
+			t.Fatalf("expected DSH_INTERACTIVE_OK in SSE stream, got: %s", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for interactive stream completion")
+	}
+}
+
+// TestSkinDshStreamUsagePassthrough verifies that /api/chat/stream passes reported
+// token usage through verbatim and adds no usage fields when a harness emits none.
+// Browser DOM rendering of the skin is verified by the recorded comparison, not Go CI.
+func TestSkinDshStreamUsagePassthrough(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+
+	runHarness := func(t *testing.T, script string) string {
+		t.Helper()
+		isoRoot := t.TempDir()
+		workDir := t.TempDir()
+		binDir := filepath.Join(isoRoot, "home", ".local", "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatalf("mkdir binDir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(binDir, "pig-dsh"), []byte(script), 0o755); err != nil {
+			t.Fatalf("write fake pig-dsh: %v", err)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		rt, err := runtime.Start(ctx, runtime.Options{
+			Name:         "dsh-telemetry",
+			IsolatedRoot: isoRoot,
+			CWD:          workDir,
+			DisableChord: true,
+		})
+		if err != nil {
+			t.Fatalf("runtime.Start: %v", err)
+		}
+		t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+		srv, err := New(Config{
+			Host:         "127.0.0.1",
+			Port:         0,
+			CWD:          workDir,
+			IsolatedRoot: isoRoot,
+			Runtime:      rt,
+		})
+		if err != nil {
+			t.Fatalf("server.New: %v", err)
+		}
+		ts := httptest.NewServer(srv.Handler())
+		t.Cleanup(ts.Close)
+
+		resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(`{"harness":"pig-dsh","prompt":"ping"}`))
+		if err != nil {
+			t.Fatalf("POST /api/chat/stream: %v", err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /api/chat/stream = %d body=%s", resp.StatusCode, string(b))
+		}
+		return string(b)
+	}
+
+	t.Run("with_reported_usage", func(t *testing.T) {
+		out := runHarness(t, `#!/bin/sh
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"REPORTED_USAGE_OK"}}'
+printf '%s\n' '{"type":"message_end","usage":{"input":2650,"output":90,"cacheRead":530,"cost":{"total":0.0025}}}'
+`)
+		for _, want := range []string{"REPORTED_USAGE_OK", `"input":2650`, `"output":90`, `"cacheRead":530`} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("expected %q in stream output, got: %s", want, out)
+			}
+		}
+	})
+
+	t.Run("without_reported_usage", func(t *testing.T) {
+		out := runHarness(t, `#!/bin/sh
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"NO_USAGE_OK"}}'
+printf '%s\n' '{"type":"message_end"}'
+`)
+		if !strings.Contains(out, "NO_USAGE_OK") {
+			t.Fatalf("expected NO_USAGE_OK in stream output, got: %s", out)
+		}
+		for _, unwanted := range []string{`"input":`, `"output":`, `"cacheRead":`, "tok/s"} {
+			if strings.Contains(out, unwanted) {
+				t.Fatalf("unexpected %q in usage-free stream output: %s", unwanted, out)
+			}
+		}
+	})
 }

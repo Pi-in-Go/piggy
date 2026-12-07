@@ -584,3 +584,165 @@ func TestSecurityGuardDNSRebindingOriginAndRemoteRules(t *testing.T) {
 		t.Fatalf("AllowRemote cross-origin POST /api/chat/stop = %d, want 403", code)
 	}
 }
+
+func TestThinkingLevelTurnTimingContextUsageAndActionFailures(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := t.TempDir()
+
+	// 1. Fake PiG harness that echoes its received --thinking flag, emits context_usage and message_end.
+	pigThinkBin := filepath.Join(binDir, "pig-think")
+	script := `#!/bin/sh
+args="$*"
+printf '%s\n' '{"type":"context_usage","used":1200,"window":200000}'
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ARGS:'"$args"'"}}'
+printf '%s\n' '{"type":"message_end","usage":{"input":100,"output":25}}'
+`
+	if err := os.WriteFile(pigThinkBin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig-think: %v", err)
+	}
+
+	// 2. Non-PiG plugin harness without thinkingLevels support.
+	noThinkBin := filepath.Join(binDir, "custom-plain")
+	if err := os.WriteFile(noThinkBin, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatalf("write fake custom-plain: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "think-test",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	// Register custom-plain via plugin harness.json without thinkingLevels.
+	plainPlugDir := filepath.Join(rt.PluginsDir(), "plain-harness")
+	if err := os.MkdirAll(plainPlugDir, 0o755); err != nil {
+		t.Fatalf("mkdir plain-harness: %v", err)
+	}
+	_ = os.WriteFile(filepath.Join(plainPlugDir, "package.json"), []byte(`{"name":"@piggy/plain-harness","type":"module","private":true}`), 0o644)
+	_ = os.WriteFile(filepath.Join(plainPlugDir, "harness.json"), []byte(`{"id":"custom-plain","label":"Plain","binary":"custom-plain"}`), 0o644)
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// Verify /api/fleet exposes thinkingLevels for pig-think and omits them for custom-plain.
+	resp, raw := doJSONRequest(t, ts.Client(), http.MethodGet, ts.URL+"/api/fleet", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/fleet = %d body=%s", resp.StatusCode, string(raw))
+	}
+	var fleetResp struct {
+		Harnesses []struct {
+			ID             string   `json:"id"`
+			ThinkingLevels []string `json:"thinkingLevels"`
+		} `json:"harnesses"`
+	}
+	if err := json.Unmarshal(raw, &fleetResp); err != nil {
+		t.Fatalf("decode /api/fleet: %v", err)
+	}
+	var gotPigThink, gotPlain bool
+	for _, h := range fleetResp.Harnesses {
+		if h.ID == "pig-think" {
+			gotPigThink = true
+			if len(h.ThinkingLevels) != 7 {
+				t.Fatalf("pig-think thinkingLevels = %v, want 7 levels", h.ThinkingLevels)
+			}
+		}
+		if h.ID == "custom-plain" {
+			gotPlain = true
+			if len(h.ThinkingLevels) != 0 {
+				t.Fatalf("custom-plain should have no thinkingLevels, got %v", h.ThinkingLevels)
+			}
+		}
+	}
+	if !gotPigThink || !gotPlain {
+		t.Fatalf("missing expected harnesses: pig-think=%v custom-plain=%v", gotPigThink, gotPlain)
+	}
+
+	// Persist thinkingLevel "high" via /api/providers, then sendPrompt with thinkingLevel "high".
+	resp, raw = doJSONRequest(t, ts.Client(), http.MethodPut, ts.URL+"/api/providers", map[string]any{
+		"defaultThinking": "high",
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"defaultThinking":"high"`) {
+		t.Fatalf("PUT /api/providers = %d body=%s", resp.StatusCode, string(raw))
+	}
+
+	body, _ := json.Marshal(map[string]any{
+		"harness":       "pig-think",
+		"prompt":        "check thinking",
+		"thinkingLevel": "high",
+	})
+	sResp, err := ts.Client().Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST /api/chat/stream: %v", err)
+	}
+	streamBytes, _ := io.ReadAll(sResp.Body)
+	_ = sResp.Body.Close()
+	if sResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/chat/stream = %d body=%s", sResp.StatusCode, string(streamBytes))
+	}
+	streamStr := string(streamBytes)
+	if !strings.Contains(streamStr, "--thinking high") {
+		t.Fatalf("expected --thinking high passed to harness, got stream:\n%s", streamStr)
+	}
+	if !strings.Contains(streamStr, `"used":1200`) || !strings.Contains(streamStr, `"window":200000`) {
+		t.Fatalf("expected contextUsage {used:1200,window:200000} in stream:\n%s", streamStr)
+	}
+	if !strings.Contains(streamStr, `"durationMs":`) {
+		t.Fatalf("expected measured durationMs on message_end in stream:\n%s", streamStr)
+	}
+
+	// Action failure cases: verify every mutating endpoint returns non-2xx with a readable JSON error message.
+	failCases := []struct {
+		name   string
+		method string
+		path   string
+		body   any
+		want   int
+	}{
+		{"archiveSession missing", http.MethodPost, "/api/durable/conversations/999999/archive", map[string]any{"archived": true}, http.StatusNotFound},
+		{"deleteSession missing", http.MethodDelete, "/api/durable/conversations/999999", nil, http.StatusNotFound},
+		{"renameSession missing", http.MethodPatch, "/api/durable/conversations/999999", map[string]any{"title": "X"}, http.StatusNotFound},
+		{"respondApproval unknown", http.MethodPost, "/api/chat/respond", map[string]any{"id": "no-such-req", "choice": "once"}, http.StatusNotFound},
+		{"respondClarify unknown", http.MethodPost, "/api/chat/respond", map[string]any{"id": "no-such-clarify", "answer": "a"}, http.StatusNotFound},
+		{"respondForm unknown", http.MethodPost, "/api/chat/respond", map[string]any{"id": "no-such-form", "values": map[string]any{}}, http.StatusNotFound},
+		{"gitStage invalid path", http.MethodPost, "/api/workspace/git/stage", map[string]any{"path": "../escape"}, http.StatusBadRequest},
+		{"gitUnstage invalid path", http.MethodPost, "/api/workspace/git/unstage", map[string]any{"path": "../escape"}, http.StatusBadRequest},
+		{"gitDiscard invalid path", http.MethodPost, "/api/workspace/git/discard", map[string]any{"path": "../escape"}, http.StatusBadRequest},
+		{"gitCommit empty message", http.MethodPost, "/api/workspace/git/commit", map[string]any{"message": ""}, http.StatusBadRequest},
+	}
+	for _, fc := range failCases {
+		r, rb := doJSONRequest(t, ts.Client(), fc.method, ts.URL+fc.path, fc.body)
+		if r.StatusCode != fc.want {
+			t.Errorf("%s: status = %d, want %d body=%s", fc.name, r.StatusCode, fc.want, string(rb))
+			continue
+		}
+		var errPayload struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(rb, &errPayload); err != nil || strings.TrimSpace(errPayload.Error) == "" {
+			t.Errorf("%s: expected readable JSON error message, got %s", fc.name, string(rb))
+		}
+	}
+}

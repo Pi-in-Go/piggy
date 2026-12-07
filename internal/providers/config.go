@@ -37,6 +37,7 @@ var validThinkingLevels = map[string]bool{
 	"medium":  true,
 	"high":    true,
 	"xhigh":   true,
+	"max":     true,
 }
 
 // DefaultConfig returns the default role-slot configuration.
@@ -68,7 +69,7 @@ func normalizeThinking(raw, fallback string) (string, error) {
 		return "medium", nil
 	}
 	if !validThinkingLevels[t] {
-		return "", fmt.Errorf("invalid thinking level %q: must be one of off|minimal|low|medium|high|xhigh", raw)
+		return "", fmt.Errorf("invalid thinking level %q: must be one of off|minimal|low|medium|high|xhigh|max", raw)
 	}
 	return t, nil
 }

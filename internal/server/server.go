@@ -789,6 +789,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		CWD                   string `json:"cwd"`
 		SessionPath           string `json:"sessionPath"`
 		Model                 string `json:"model"`
+		ThinkingLevel         string `json:"thinkingLevel"`
 		DurableConversationID string `json:"durableConversationId"`
 		Interactive           bool   `json:"interactive"`
 	}
@@ -840,16 +841,33 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	var assistantText strings.Builder
+	thinkingLevel := strings.TrimSpace(req.ThinkingLevel)
+	if thinkingLevel != "" && len(h.ThinkingLevels) > 0 {
+		allowed := false
+		for _, lvl := range h.ThinkingLevels {
+			if strings.EqualFold(lvl, thinkingLevel) {
+				thinkingLevel = lvl
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			thinkingLevel = ""
+		}
+	} else if len(h.ThinkingLevels) == 0 {
+		thinkingLevel = ""
+	}
 	_ = s.runner.Run(r.Context(), harness.RunRequest{
-		RunID:       runID,
-		HarnessID:   h.ID,
-		BinaryPath:  h.BinaryPath,
-		Prompt:      req.Prompt,
-		CWD:         s.resolveRequestCWD(req.CWD),
-		SessionPath: strings.TrimSpace(req.SessionPath),
-		Model:       strings.TrimSpace(req.Model),
-		ExtraArgs:   h.Args,
-		Interactive: req.Interactive,
+		RunID:         runID,
+		HarnessID:     h.ID,
+		BinaryPath:    h.BinaryPath,
+		Prompt:        req.Prompt,
+		CWD:           s.resolveRequestCWD(req.CWD),
+		SessionPath:   strings.TrimSpace(req.SessionPath),
+		Model:         strings.TrimSpace(req.Model),
+		ThinkingLevel: thinkingLevel,
+		ExtraArgs:     h.Args,
+		Interactive:   req.Interactive,
 	}, func(ev harness.StreamEvent) {
 		if ev.Type == "text_delta" && ev.Text != "" {
 			assistantText.WriteString(ev.Text)

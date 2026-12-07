@@ -478,3 +478,72 @@ func TestAgentPartsEffectsGateNewTasks(t *testing.T) {
 	var _ env.ExecutionEnv
 	_ = errors.New("unused")
 }
+
+func TestParseNDJSONContextUsageStrict(t *testing.T) {
+	// message_end carrying max_tokens (output cap) and usage but no contextUsage must yield nil ContextUsage.
+	ev, ok := ParseNDJSONLine([]byte(`{"type":"message_end","message":{"max_tokens":8192,"usage":{"input":100,"output":50}},"usage":{"input":100,"output":50,"max_tokens":8192}}`))
+	if !ok {
+		t.Fatal("expected message_end to parse")
+	}
+	if ev.ContextUsage != nil {
+		t.Fatalf("expected nil ContextUsage when only max_tokens/usage present, got %+v", ev.ContextUsage)
+	}
+
+	// Partial context_usage missing used or window must be rejected.
+	if _, ok := ParseNDJSONLine([]byte(`{"type":"context_usage","window":200000}`)); ok {
+		t.Fatal("expected context_usage missing 'used' to be rejected")
+	}
+	if _, ok := ParseNDJSONLine([]byte(`{"type":"context_usage","used":1200,"window":0}`)); ok {
+		t.Fatal("expected context_usage with window=0 to be rejected")
+	}
+
+	// Valid context_usage event and valid message_end.contextUsage both parse.
+	ev, ok = ParseNDJSONLine([]byte(`{"type":"context_usage","used":1200,"window":200000}`))
+	if !ok || ev.ContextUsage == nil || ev.ContextUsage.Used != 1200 || ev.ContextUsage.Window != 200000 {
+		t.Fatalf("context_usage = (%+v, %v), want {1200, 200000}", ev.ContextUsage, ok)
+	}
+	ev, ok = ParseNDJSONLine([]byte(`{"type":"message_end","contextUsage":{"used":0,"window":128000}}`))
+	if !ok || ev.ContextUsage == nil || ev.ContextUsage.Used != 0 || ev.ContextUsage.Window != 128000 {
+		t.Fatalf("message_end.contextUsage = (%+v, %v), want {0, 128000}", ev.ContextUsage, ok)
+	}
+}
+
+func TestParseNDJSONTokenUsageNormalization(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want TokenUsage
+	}{
+		{
+			name: "PiG normalized (input is uncached)",
+			line: `{"type":"message_end","usage":{"input":200,"output":50,"cacheRead":800,"cacheWrite":100}}`,
+			want: TokenUsage{Input: 200, Output: 50, CacheRead: 800, CacheWrite: 100},
+		},
+		{
+			name: "Anthropic (input_tokens is uncached)",
+			line: `{"type":"message_end","usage":{"input_tokens":150,"output_tokens":40,"cache_read_input_tokens":600,"cache_creation_input_tokens":50}}`,
+			want: TokenUsage{Input: 150, Output: 40, CacheRead: 600, CacheWrite: 50},
+		},
+		{
+			name: "OpenAI (prompt_tokens includes cached_tokens -> subtracted to uncached input)",
+			line: `{"type":"message_end","usage":{"prompt_tokens":1000,"completion_tokens":60,"prompt_tokens_details":{"cached_tokens":750}}}`,
+			want: TokenUsage{Input: 250, Output: 60, CacheRead: 750},
+		},
+		{
+			name: "OpenAI without cached_tokens",
+			line: `{"type":"message_end","usage":{"prompt_tokens":400,"completion_tokens":30}}`,
+			want: TokenUsage{Input: 400, Output: 30},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev, ok := ParseNDJSONLine([]byte(tc.line))
+			if !ok || ev.Tokens == nil {
+				t.Fatalf("ParseNDJSONLine = (%+v, %v), want non-nil Tokens", ev, ok)
+			}
+			if *ev.Tokens != tc.want {
+				t.Fatalf("Tokens = %+v, want %+v", *ev.Tokens, tc.want)
+			}
+		})
+	}
+}

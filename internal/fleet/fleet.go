@@ -13,28 +13,30 @@ import (
 
 // Harness describes a discovered pig* CLI binary on the local machine.
 type Harness struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	BinaryPath   string    `json:"binaryPath"`
-	Size         int64     `json:"size"`
-	ModTime      time.Time `json:"modTime"`
-	Description  string    `json:"description"`
-	Capabilities []string  `json:"capabilities"`
-	Accent       string    `json:"accent"`
-	Args         []string  `json:"args,omitempty"`
-	Source       string    `json:"source,omitempty"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	BinaryPath     string    `json:"binaryPath"`
+	Size           int64     `json:"size"`
+	ModTime        time.Time `json:"modTime"`
+	Description    string    `json:"description"`
+	Capabilities   []string  `json:"capabilities"`
+	ThinkingLevels []string  `json:"thinkingLevels,omitempty"`
+	Accent         string    `json:"accent"`
+	Args           []string  `json:"args,omitempty"`
+	Source         string    `json:"source,omitempty"`
 }
 
 // HarnessDecl describes a harness declared by a plugin manifest (harness.json).
 type HarnessDecl struct {
-	ID           string   `json:"id"`
-	Label        string   `json:"label"`
-	Binary       string   `json:"binary"`
-	Args         []string `json:"args,omitempty"`
-	Description  string   `json:"description,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
-	Accent       string   `json:"accent,omitempty"`
-	PluginName   string   `json:"-"`
+	ID             string   `json:"id"`
+	Label          string   `json:"label"`
+	Binary         string   `json:"binary"`
+	Args           []string `json:"args,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	Capabilities   []string `json:"capabilities,omitempty"`
+	ThinkingLevels []string `json:"thinkingLevels,omitempty"`
+	Accent         string   `json:"accent,omitempty"`
+	PluginName     string   `json:"-"`
 }
 
 // Validate checks that a plugin-declared harness manifest has a safe ID, label, and binary name.
@@ -59,12 +61,17 @@ func (d HarnessDecl) Validate() error {
 	return nil
 }
 
+// DefaultPiGThinkingLevels is the ordered set of 7 thinking levels accepted by PiG harnesses
+// via `--thinking <level>` (mirrors internal/harness/contract.go THINKING_LEVELS).
+var DefaultPiGThinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
 type harnessMeta struct {
-	name         string
-	description  string
-	capabilities []string
-	accent       string
-	order        int
+	name           string
+	description    string
+	capabilities   []string
+	thinkingLevels []string
+	accent         string
+	order          int
 }
 
 var knownHarnesses = map[string]harnessMeta{
@@ -277,17 +284,24 @@ func DiscoverHarnessesWithDecls(decls []HarnessDecl, binDirs ...string) []Harnes
 		if strings.TrimSpace(d.PluginName) != "" {
 			source = "plugin:" + strings.TrimSpace(d.PluginName)
 		}
+		var levels []string
+		if len(d.ThinkingLevels) > 0 {
+			levels = append([]string(nil), d.ThinkingLevels...)
+		} else if isPiGBinaryID(id) {
+			levels = append([]string(nil), DefaultPiGThinkingLevels...)
+		}
 		h := Harness{
-			ID:           id,
-			Name:         strings.TrimSpace(d.Label),
-			BinaryPath:   binPath,
-			Size:         info.Size(),
-			ModTime:      info.ModTime().UTC(),
-			Description:  desc,
-			Capabilities: caps,
-			Accent:       accent,
-			Args:         argsCopy,
-			Source:       source,
+			ID:             id,
+			Name:           strings.TrimSpace(d.Label),
+			BinaryPath:     binPath,
+			Size:           info.Size(),
+			ModTime:        info.ModTime().UTC(),
+			Description:    desc,
+			Capabilities:   caps,
+			ThinkingLevels: levels,
+			Accent:         accent,
+			Args:           argsCopy,
+			Source:         source,
 		}
 		if idx, exists := byID[id]; exists {
 			base[idx] = h
@@ -394,19 +408,28 @@ func harnessOrder(id string) (int, bool) {
 	return meta.order, ok
 }
 
+func isPiGBinaryID(id string) bool {
+	return id == "pig" || strings.HasPrefix(id, "pig-") || (strings.HasPrefix(id, "oh-my-") && strings.HasSuffix(id, "-pig"))
+}
+
 func buildHarness(id, fullPath string, info os.FileInfo) Harness {
 	if meta, ok := knownHarnesses[id]; ok {
 		caps := make([]string, len(meta.capabilities))
 		copy(caps, meta.capabilities)
+		levels := meta.thinkingLevels
+		if levels == nil && isPiGBinaryID(id) {
+			levels = append([]string(nil), DefaultPiGThinkingLevels...)
+		}
 		return Harness{
-			ID:           id,
-			Name:         meta.name,
-			BinaryPath:   fullPath,
-			Size:         info.Size(),
-			ModTime:      info.ModTime().UTC(),
-			Description:  meta.description,
-			Capabilities: caps,
-			Accent:       meta.accent,
+			ID:             id,
+			Name:           meta.name,
+			BinaryPath:     fullPath,
+			Size:           info.Size(),
+			ModTime:        info.ModTime().UTC(),
+			Description:    meta.description,
+			Capabilities:   caps,
+			ThinkingLevels: levels,
+			Accent:         meta.accent,
 		}
 	}
 
@@ -417,14 +440,19 @@ func buildHarness(id, fullPath string, info os.FileInfo) Harness {
 			parts[i] = strings.ToUpper(p[:1]) + p[1:]
 		}
 	}
+	var levels []string
+	if isPiGBinaryID(id) {
+		levels = append([]string(nil), DefaultPiGThinkingLevels...)
+	}
 	return Harness{
-		ID:           id,
-		Name:         strings.Join(parts, " "),
-		BinaryPath:   fullPath,
-		Size:         info.Size(),
-		ModTime:      info.ModTime().UTC(),
-		Description:  "Installed PiG harness binary",
-		Capabilities: []string{"cli", "json-stream"},
-		Accent:       "#64748b",
+		ID:             id,
+		Name:           strings.Join(parts, " "),
+		BinaryPath:     fullPath,
+		Size:           info.Size(),
+		ModTime:        info.ModTime().UTC(),
+		Description:    "Installed PiG harness binary",
+		Capabilities:   []string{"cli", "json-stream"},
+		ThinkingLevels: levels,
+		Accent:         "#64748b",
 	}
 }

@@ -484,8 +484,9 @@ export interface HarnessInfo {
   id: string;
   name: string;
   binaryPath: string;
-  available: boolean;
+  available?: boolean;
   version?: string;
+  thinkingLevels?: string[];
 }
 
 export interface SessionInfo {
@@ -505,11 +506,11 @@ export interface ModelInfo {
   provider?: string;
   model?: string;
   context?: string;
+  contextWindow?: number;
   maxOut?: string;
   thinking?: boolean;
   images?: boolean;
 }
-
 export interface DurableConversation {
   id: string;
   parentId?: string;
@@ -581,6 +582,11 @@ export interface PendingRequest {
   createdAt?: string;
 }
 
+export interface ContextUsage {
+  used: number;
+  window: number;
+}
+
 export interface ChatMessage {
   id: string;
   entryId?: string;
@@ -593,6 +599,7 @@ export interface ChatMessage {
   thinking?: string;
   tokens?: TokenUsage;
   cost?: number;
+  durationMs?: number;
   retry?: RetryInfo;
   toolCalls?: ToolCallItem[];
 }
@@ -603,6 +610,9 @@ export interface ShellState {
   activeHarness: string;
   models: ModelInfo[];
   activeModel: string;
+  thinkingLevels?: string[];
+  thinkingLevel?: string;
+  contextUsage?: ContextUsage;
   cwd: string;
   harnesses: HarnessInfo[];
   sessions: SessionInfo[];
@@ -629,7 +639,6 @@ export interface ShellState {
   activeSkin: string | null;
   missingHarness: string | null;
 }
-
 export interface ViewContext {
   shell: PiggyShell;
   state: ShellState;
@@ -828,7 +837,7 @@ export interface PiggyShell {
   deleteSession(id: string): Promise<void>;
   compactSession(id: string, summary?: string): Promise<any>;
   revertTurn(id: string, entryId: string): Promise<DurableConversation | null>;
-  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string; interactive?: boolean }): Promise<void>;
+  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean }): Promise<void>;
   steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
   stopRun(runId?: string): Promise<void>;
   getPendingRequests(): PendingRequest[];
@@ -847,6 +856,7 @@ export interface PiggyShell {
   setRoute(route: ShellState["activeRoute"]): void;
   setHarness(harnessId: string): void;
   setModel(modelId: string): void;
+  setThinkingLevel(level: string): Promise<void>;
 }
 
 export function getShell(): PiggyShell {
@@ -1713,14 +1723,39 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
+  function computeThinkingState(
+    harnesses: HarnessInfo[],
+    models: ModelInfo[],
+    activeHarnessId: string,
+    activeModelId: string,
+    preferredLevel?: string
+  ): { thinkingLevels?: string[]; thinkingLevel?: string } {
+    const h = harnesses.find((item) => item.id === activeHarnessId);
+    const rawLevels = Array.isArray(h?.thinkingLevels) ? h!.thinkingLevels.filter(Boolean) : [];
+    if (rawLevels.length === 0) {
+      return { thinkingLevels: undefined, thinkingLevel: undefined };
+    }
+    const m = models.find((item) => item.id === activeModelId);
+    if (m && m.thinking === false) {
+      return { thinkingLevels: undefined, thinkingLevel: undefined };
+    }
+    const wanted = (preferredLevel || state.thinkingLevel || "").trim().toLowerCase();
+    const matched = rawLevels.find((l) => l.toLowerCase() === wanted);
+    return {
+      thinkingLevels: rawLevels,
+      thinkingLevel: matched || rawLevels[0],
+    };
+  }
+
   async function refreshData() {
     try {
-      const [rt, fl, sess, mdl, dur] = await Promise.all([
+      const [rt, fl, sess, mdl, dur, prov] = await Promise.all([
         apiFetch<any>("/api/runtime").catch(() => null),
         apiFetch<any>("/api/fleet").catch(() => null),
         apiFetch<any>("/api/sessions").catch(() => null),
         apiFetch<any>("/api/models").catch(() => null),
         apiFetch<any>("/api/durable/conversations").catch(() => null),
+        apiFetch<any>("/api/providers").catch(() => null),
       ]);
       const harnesses = Array.isArray(fl?.harnesses) ? fl.harnesses : state.harnesses;
       let activeHarness = state.activeHarness;
@@ -1742,6 +1777,10 @@ function createPiggyShell(): PiggyShell & {
       if (!activeModel && typeof mdl?.defaultModel === "string" && mdl.defaultModel) {
         activeModel = mdl.defaultModel;
       }
+      const preferredThinking =
+        state.thinkingLevel ||
+        (typeof prov?.defaultThinking === "string" ? prov.defaultThinking : "");
+      const thinkingState = computeThinkingState(harnesses, models, activeHarness, activeModel, preferredThinking);
       const cwd = state.cwd || rt?.cwd || "";
       const flatSessions: SessionInfo[] = Array.isArray(sess?.sessions)
         ? sess.sessions
@@ -1758,6 +1797,8 @@ function createPiggyShell(): PiggyShell & {
         missingHarness,
         models,
         activeModel,
+        thinkingLevels: thinkingState.thinkingLevels,
+        thinkingLevel: thinkingState.thinkingLevel,
         cwd,
         sessions: flatSessions,
         durableConversations,
@@ -1847,6 +1888,7 @@ function createPiggyShell(): PiggyShell & {
           cwd: opts?.cwd || state.cwd,
           sessionPath: opts?.sessionPath || state.activeSessionPath || "",
           model: model || "",
+          thinkingLevel: opts?.thinkingLevel !== undefined ? opts.thinkingLevel : (state.thinkingLevel || ""),
           durableConversationId: durableConversationId || "",
           interactive: Boolean(opts?.interactive),
         }),
@@ -1935,8 +1977,16 @@ function createPiggyShell(): PiggyShell & {
               }));
               continue;
             }
+            if (ev.type === "context_usage" && ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0) {
+              setState({ contextUsage: { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) } });
+              continue;
+            }
             if (ev.type === "message_end") {
               setState((prev) => ({
+                contextUsage:
+                  ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0
+                    ? { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) }
+                    : prev.contextUsage,
                 messages: prev.messages.map((m) =>
                   m.id === asstId
                     ? {
@@ -1944,6 +1994,7 @@ function createPiggyShell(): PiggyShell & {
                         kind: ev.entryKind || m.kind || "assistant",
                         tokens: ev.tokens || m.tokens,
                         cost: typeof ev.cost === "number" ? ev.cost : m.cost,
+                        durationMs: typeof ev.durationMs === "number" ? ev.durationMs : m.durationMs,
                       }
                     : m
                 ),
@@ -2032,14 +2083,16 @@ function createPiggyShell(): PiggyShell & {
   }
 
   async function respondInteractive(id: string, payload: Record<string, any>) {
-    const req = state.pendingRequests.find((p) => p.id === id);
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Interactive request id is required");
+    const req = state.pendingRequests.find((p) => p.id === cleanId);
     const runId = req?.runId || state.activeRunId || "";
     await apiFetch("/api/chat/respond", {
       method: "POST",
-      body: JSON.stringify({ runId, id, ...payload }),
+      body: JSON.stringify({ runId, id: cleanId, ...payload }),
     });
     setState((prev) => ({
-      pendingRequests: prev.pendingRequests.filter((p) => p.id !== id),
+      pendingRequests: prev.pendingRequests.filter((p) => p.id !== cleanId),
     }));
   }
 
@@ -2060,21 +2113,25 @@ function createPiggyShell(): PiggyShell & {
   }
 
   async function renameSession(id: string, title: string): Promise<DurableConversation | null> {
-    if (!id || !title.trim()) return null;
-    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id), {
+    const cleanId = String(id || "").trim();
+    const cleanTitle = String(title || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    if (!cleanTitle) throw new Error("Session title is required");
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(cleanId), {
       method: "PATCH",
-      body: JSON.stringify({ title: title.trim() }),
+      body: JSON.stringify({ title: cleanTitle }),
     });
     await refreshDurableConversations();
-    if (state.activeDurableId === id) {
-      setState({ activeSessionTitle: title.trim() });
+    if (state.activeDurableId === cleanId) {
+      setState({ activeSessionTitle: cleanTitle });
     }
     return res?.conversation || null;
   }
 
   async function archiveSession(id: string, archived = true): Promise<DurableConversation | null> {
-    if (!id) return null;
-    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id) + "/archive", {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/archive", {
       method: "POST",
       body: JSON.stringify({ archived }),
     });
@@ -2083,9 +2140,10 @@ function createPiggyShell(): PiggyShell & {
   }
 
   async function deleteSession(id: string): Promise<void> {
-    if (!id) return;
-    await apiFetch("/api/durable/conversations/" + encodeURIComponent(id), { method: "DELETE" });
-    if (state.activeDurableId === id) {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    await apiFetch("/api/durable/conversations/" + encodeURIComponent(cleanId), { method: "DELETE" });
+    if (state.activeDurableId === cleanId) {
       setState({ activeDurableId: null, activeSessionId: null, activeSessionTitle: null, messages: [] });
     }
     await refreshDurableConversations();
@@ -2328,13 +2386,44 @@ function createPiggyShell(): PiggyShell & {
   }
 
   function setHarness(harnessId: string) {
-    setState({ activeHarness: harnessId });
+    const thinkingState = computeThinkingState(state.harnesses, state.models, harnessId, state.activeModel, state.thinkingLevel);
+    setState({
+      activeHarness: harnessId,
+      thinkingLevels: thinkingState.thinkingLevels,
+      thinkingLevel: thinkingState.thinkingLevel,
+    });
   }
 
   function setModel(modelId: string) {
     const val = String(modelId || "");
     try { localStorage.setItem("piggy.model", val); } catch {}
-    setState({ activeModel: val });
+    const thinkingState = computeThinkingState(state.harnesses, state.models, state.activeHarness, val, state.thinkingLevel);
+    setState({
+      activeModel: val,
+      thinkingLevels: thinkingState.thinkingLevels,
+      thinkingLevel: thinkingState.thinkingLevel,
+    });
+  }
+
+  async function setThinkingLevel(level: string): Promise<void> {
+    const clean = String(level || "").trim().toLowerCase();
+    const allowed = Array.isArray(state.thinkingLevels) ? state.thinkingLevels : [];
+    if (allowed.length === 0) {
+      throw new Error("Active harness or model does not support thinking levels");
+    }
+    const matched = allowed.find((l) => l.toLowerCase() === clean);
+    if (!matched) {
+      throw new Error("Unsupported thinking level: " + level + " (allowed: " + allowed.join(", ") + ")");
+    }
+    setState({ thinkingLevel: matched });
+    try {
+      await apiFetch("/api/providers", {
+        method: "PUT",
+        body: JSON.stringify({ defaultThinking: matched }),
+      });
+    } catch (_) {
+      // Best-effort persistence when runtime is attached; active shell state still holds the chosen level.
+    }
   }
   function renderSlotViews(container: HTMLElement, slot: SlotName): number {
     const slotViews = getViews(slot);
@@ -3547,6 +3636,7 @@ function createPiggyShell(): PiggyShell & {
     setRoute,
     setHarness,
     setModel,
+    setThinkingLevel,
     loadPluginFacet,
     syncWebScripts,
     mount(root: HTMLElement) {

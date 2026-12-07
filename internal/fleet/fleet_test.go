@@ -527,3 +527,23 @@ func TestDiscoverHarnessesWithDecls(t *testing.T) {
 		t.Fatalf("expected validation error for binary with path separator")
 	}
 }
+
+func TestParseModelsTableContextWindow(t *testing.T) {
+	raw := "provider  model  context  max-out  thinking  images\n" +
+		"anthropic  claude-sonnet-4-5  200k  8k  yes  yes\n" +
+		"openai     gpt-5              1M    32k yes  yes\n" +
+		"local      mystery            -     4k  no   no\n"
+	got := parseModelsTable(raw)
+	if len(got) != 3 {
+		t.Fatalf("len(got) = %d, want 3", len(got))
+	}
+	if got[0].ContextWindow != 200000 || !got[0].Thinking {
+		t.Fatalf("model[0] = %+v, want ContextWindow=200000 Thinking=true", got[0])
+	}
+	if got[1].ContextWindow != 1000000 {
+		t.Fatalf("model[1] = %+v, want ContextWindow=1000000", got[1])
+	}
+	if got[2].ContextWindow != 0 || got[2].Thinking {
+		t.Fatalf("model[2] = %+v, want ContextWindow=0 Thinking=false", got[2])
+	}
+}

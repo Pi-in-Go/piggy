@@ -89,11 +89,11 @@ export function renderLeftSidebar(
     btn.setAttribute("data-nav-id", item.id);
     const chipsHtml =
       item.kbdChips.length > 0
-        ? `<span style="margin-left:auto;display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${item.kbdChips
+        ? `<span class="hd-kbd-chips">${item.kbdChips
             .map((k) => `<kbd class="hd-kbd-chip">${k}</kbd>`)
             .join("")}</span>`
         : "";
-    btn.innerHTML = `${item.icon}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+    btn.innerHTML = `${item.icon}<span class="hd-trunc-flex">${escapeHtml(
       item.label
     )}</span>${chipsHtml}`;
     btn.onclick = item.onClick;
@@ -224,9 +224,17 @@ export function renderLeftSidebar(
         return (b.updatedAt || "").localeCompare(a.updatedAt || "");
       });
 
-    const pinnedSet = new Set(s.pinnedIds);
-    const pinnedRows = filtered.filter((r) => pinnedSet.has(r.id));
-    const recentRows = filtered.filter((r) => !pinnedSet.has(r.id));
+    const formatRelTime = (iso: string): string => {
+      if (!iso) return "";
+      const ms = Date.now() - Date.parse(iso);
+      if (!Number.isFinite(ms) || ms < 0) return "";
+      const mins = Math.floor(ms / 60000);
+      if (mins < 2) return "now";
+      if (mins < 60) return `${mins}m`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h`;
+      return `${Math.floor(hrs / 24)}d`;
+    };
 
     const scroll = document.createElement("div");
     scroll.className = "hd-sidebar-scroll";
@@ -241,10 +249,11 @@ export function renderLeftSidebar(
       btn.setAttribute("data-active", String(isActive));
       btn.setAttribute("data-session-id", r.id);
       const dotStatus = isActive && shellState.streaming ? "running" : isActive ? "active" : "idle";
+      const rel = formatRelTime(r.updatedAt);
       btn.innerHTML = `
         <span class="hd-session-dot" data-status="${dotStatus}"></span>
         <span class="hd-session-title">${escapeHtml(r.title)}</span>
-        ${pinnedSet.has(r.id) ? `<span style="color:var(--ui-text-quaternary);">${ICONS.pin(11)}</span>` : ""}
+        ${rel ? `<span class="hd-session-meta">${escapeHtml(rel)}</span>` : ""}
       `;
       btn.onclick = () => {
         shell.setRoute("coding");
@@ -256,19 +265,8 @@ export function renderLeftSidebar(
       };
       btn.oncontextmenu = (e) => {
         e.preventDefault();
-        const isPinned = pinnedSet.has(r.id);
         const durableId = r.kind === "durable" ? r.id.replace(/^durable:/, "") : null;
         const items = [
-          {
-            id: "pin",
-            label: isPinned ? "Unpin session" : "Pin session",
-            onSelect: () => {
-              const next = isPinned
-                ? store.get().pinnedIds.filter((id) => id !== r.id)
-                : [...store.get().pinnedIds, r.id];
-              store.set({ pinnedIds: next });
-            },
-          },
           ...(durableId
             ? [
                 {
@@ -337,34 +335,31 @@ export function renderLeftSidebar(
       return btn;
     };
 
-    if (pinnedRows.length > 0) {
-      scroll.appendChild(renderCollapsibleSection("pinned", `Pinned (${pinnedRows.length})`, pinnedRows.map(renderRow), store));
+    if (s.sidebarGrouping === "project") {
+      const projectNames = Array.from(new Set(allRows.map((r) => r.project).filter(Boolean)));
+      if (projectNames.length > 0) {
+        const projectEls = projectNames.map((proj) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "hd-session-row";
+          btn.setAttribute("data-active", String(s.activeProjectFilter === proj));
+          btn.innerHTML = `${ICONS.folder(13)}<span class="hd-session-title">${escapeHtml(proj)}</span>`;
+          btn.onclick = () =>
+            store.set({ activeProjectFilter: store.get().activeProjectFilter === proj ? null : proj });
+          return btn;
+        });
+        scroll.appendChild(renderCollapsibleSection("projects", "Projects", projectEls, store));
+      }
     }
 
-    const projectNames = Array.from(new Set(allRows.map((r) => r.project).filter(Boolean)));
-    if (projectNames.length > 0) {
-      const projectEls = projectNames.map((proj) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "hd-session-row";
-        btn.setAttribute("data-active", String(s.activeProjectFilter === proj));
-        btn.innerHTML = `${ICONS.folder(13)}<span class="hd-session-title">${escapeHtml(proj)}</span>`;
-        btn.onclick = () =>
-          store.set({ activeProjectFilter: store.get().activeProjectFilter === proj ? null : proj });
-        return btn;
-      });
-      scroll.appendChild(renderCollapsibleSection("projects", "Projects", projectEls, store));
-    }
-
-    if (recentRows.length === 0 && pinnedRows.length === 0) {
+    if (filtered.length === 0) {
       const empty = document.createElement("div");
       empty.style.cssText = "padding:18px 8px;text-align:center;font-size:0.75rem;color:var(--ui-text-tertiary);";
       empty.textContent = `No sessions matching "${s.sidebarSearch}"`;
       scroll.appendChild(empty);
     } else {
-      scroll.appendChild(renderCollapsibleSection("recents", "Sessions", recentRows.map(renderRow), store));
+      scroll.appendChild(renderCollapsibleSection("recents", "Sessions", filtered.map(renderRow), store));
     }
-
     el.appendChild(scroll);
   }
 
@@ -466,7 +461,7 @@ export function renderRightRail(
   if (s.rightTab === "files") {
     const rawFiles = (shellState.workspaceFiles || []) as unknown[];
     if (rawFiles.length === 0) {
-      body.innerHTML = `<div style="padding:16px 8px;color:var(--ui-text-tertiary);">No workspace files indexed in ${escapeHtml(
+      body.innerHTML = `<div class="hd-empty-pad">No workspace files indexed in ${escapeHtml(
         shellState.cwd || "."
       )}</div>`;
     } else {
@@ -477,7 +472,7 @@ export function renderRightRail(
         row.type = "button";
         row.className = "hd-file-row";
         row.setAttribute("data-active", String(shellState.selectedFile === relPath));
-        row.innerHTML = `${dir ? ICONS.folder(12) : ICONS.file(12)}<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
+        row.innerHTML = `${dir ? ICONS.folder(12) : ICONS.file(12)}<span class="hd-trunc">${escapeHtml(
           relPath
         )}</span>`;
         row.onclick = () => {
@@ -531,7 +526,7 @@ export function renderRightRail(
   } else if (s.rightTab === "review") {
     const diff = shellState.gitDiff || "";
     if (!diff.trim()) {
-      body.innerHTML = `<div style="padding:16px 8px;color:var(--ui-text-tertiary);">Working tree is clean.</div>`;
+      body.innerHTML = `<div class="hd-empty-pad">Working tree is clean.</div>`;
     } else {
       const changedFiles = Array.from(
         new Set(

@@ -214,12 +214,15 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"gitCommit",
 		"pluginAssetUrl",
 		"JetBrainsMono-Regular.woff2",
-		"Give PiG a task",
+		"What should we tackle?",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {
 			t.Fatalf("expected %q in served @piggy/skin-hermes bundle %s", want, skinScriptURL)
 		}
+	}
+	if strings.Contains(skinJS, `style="`) {
+		t.Fatalf("served @piggy/skin-hermes bundle must not contain inline style= attributes (blocked by CSP style-src 'self')")
 	}
 
 	// 4b. Verify bundled JetBrains Mono font asset and its licence text are served via /plugins/<name>/assets/*.

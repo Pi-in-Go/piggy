@@ -98,7 +98,7 @@ function renderStatusbar(
     const hObj = (st.harnesses || []).find((h) => h.id === st.activeHarness);
     const ready = !st.missingHarness && Boolean(hObj?.available);
     gwBtn.style.color = ready ? "var(--ui-text-tertiary)" : "var(--dt-destructive)";
-    gwBtn.innerHTML = `${ready ? ICONS.activity(12) : ICONS.alert(12)}<span>Backend</span><span style="color:var(--ui-text-quaternary);margin-left:2px;">${
+    gwBtn.innerHTML = `${ready ? ICONS.activity(12) : ICONS.alert(12)}<span>Backend</span><span class="hd-text-quat">${
       ready ? "ready" : "offline"
     }</span>`;
     gwBtn.title = ready ? `Backend ready (${st.activeHarness})` : "Backend offline";
@@ -106,7 +106,21 @@ function renderStatusbar(
     left.appendChild(gwBtn);
   }
 
-  // Right statusbar items: only shown while streaming (upstream keeps idle statusbar minimal)
+  if (st.cwd) {
+    const cwdBtn = document.createElement("button");
+    cwdBtn.type = "button";
+    cwdBtn.className = "hd-sb-item";
+    const base = st.cwd.split(/[\\/]/).filter(Boolean).pop() || st.cwd;
+    cwdBtn.innerHTML = `${ICONS.folder(11)}<span>${escapeHtml(base)}</span>`;
+    cwdBtn.title = st.cwd;
+    cwdBtn.onclick = () => {
+      navigator.clipboard?.writeText(st.cwd).catch(() => {});
+      store.notify(`Copied workspace path: ${st.cwd}`);
+    };
+    left.appendChild(cwdBtn);
+  }
+
+  // Right statusbar items: streaming indicator + real harness version if reported by shell
   if (st.streaming) {
     const runItem = document.createElement("span");
     runItem.className = "hd-sb-item";
@@ -115,6 +129,14 @@ function renderStatusbar(
     right.appendChild(runItem);
   }
 
+  const activeH = (st.harnesses || []).find((h) => h.id === st.activeHarness);
+  if (activeH?.version) {
+    const verSpan = document.createElement("span");
+    verSpan.className = "hd-sb-item";
+    verSpan.style.cursor = "default";
+    verSpan.textContent = `${activeH.id} ${activeH.version}`;
+    right.appendChild(verSpan);
+  }
   el.oncontextmenu = (e) => {
     e.preventDefault();
     const toggleItem = (id: string) => {
@@ -180,7 +202,7 @@ function renderWorkspaceSubpage(
     "max-width:75rem;margin:0 auto;width:100%;padding:24px clamp(1.25rem,4vw,4rem);box-sizing:border-box;display:flex;flex-direction:column;gap:14px;";
   const top = document.createElement("div");
   top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;";
-  top.innerHTML = `<div><h2 style="margin:0;font-size:1.125rem;">${escapeHtml(title)}</h2><p style="margin:4px 0 0;font-size:0.78rem;color:var(--ui-text-tertiary);">${escapeHtml(
+  top.innerHTML = `<div><h2 class="hd-subpage-h2">${escapeHtml(title)}</h2><p class="hd-subpage-p">${escapeHtml(
     subtitle
   )}</p></div>`;
   const backBtn = document.createElement("button");
@@ -427,7 +449,7 @@ export default defineFacet((host) => {
               `<div><strong>Loaded plugins (${(st.loadedPlugins || []).length}):</strong> ${(st.loadedPlugins || [])
                 .map((p) => `<code>${escapeHtml(p)}</code>`)
                 .join(", ") || "none"}</div>
-               <div style="margin-top:8px;"><strong>Available harnesses (${(st.harnesses || []).length}):</strong> ${(st.harnesses || [])
+               <div class="hd-mt-8"><strong>Available harnesses (${(st.harnesses || []).length}):</strong> ${(st.harnesses || [])
                  .map((h) => `<code>${escapeHtml(h.id)}</code>`)
                  .join(", ") || "none"}</div>`,
               shell

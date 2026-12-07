@@ -14,3 +14,8 @@ The following requests remain open:
 - **Requested API**: `ShellState.contextUsage?: { total: number; limit: number; breakdown: Record<string, number> }`, `ShellState.subagents?: SubagentRun[]`, `ShellState.telemetry?: { tps?: number; cacheHitRate?: number }`.
 - **Why**: Per-message `tokens` and `cost` are now available on `ChatMessage`, but session-level context-window breakdown, live subagent spawn trees, and TPS/cache hit-rate telemetry are not yet exposed on `ShellState`.
 - **Blocked rows**: `shell:statusbar:context-usage`, `shell:statusbar:cache-tps`, `shell:statusbar:agents`, `composer:status-stack:subagents`, `overlays:agents:spawn-tree`.
+
+## 3. Server-Backed Session Pinning
+- **Requested API**: `shell.pinSession(id: string, pinned: boolean): Promise<void>` and `SessionInfo.pinned?: boolean` / `DurableConversation.pinned?: boolean`.
+- **Why**: Upstream shows a `PINNED` section above `SESSIONS` synced across windows; Piggy's shell API does not yet expose a pin mutation or pinned field, so the skin omits the `PINNED` group until backed.
+- **Blocked rows**: `sidebar:sessions:pinned`.

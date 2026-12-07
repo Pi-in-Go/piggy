@@ -108,6 +108,9 @@ export function renderOverlays(
   const backdrop = document.createElement("div");
   backdrop.className = "hd-overlay-backdrop";
   backdrop.setAttribute("data-hermes-overlay", s.overlay);
+  if (s.overlay === "palette" || s.overlay === "switcher" || s.overlay === "model-picker") {
+    backdrop.setAttribute("data-hud", "true");
+  }
   backdrop.onmousedown = (e) => {
     if (e.target === backdrop) store.set({ overlay: null });
   };
@@ -140,24 +143,28 @@ function renderCommandPalette(
 
   const inputWrap = document.createElement("div");
   inputWrap.style.cssText =
-    "display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dt-border);";
-  inputWrap.innerHTML = ICONS.command(14);
+    "display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dt-primary);";
+  inputWrap.innerHTML = ICONS.search(14);
   const inp = document.createElement("input");
   inp.type = "text";
   inp.className = "hd-search-input";
-  inp.style.fontSize = "0.875rem";
+  inp.style.fontSize = "0.8125rem";
   inp.placeholder =
     s.palettePage === "theme"
       ? "Choose theme preset…"
       : s.palettePage === "mode"
       ? "Choose color mode…"
-      : "Search commands, sessions, settings…";
+      : "Search sessions, views, and actions";
   inp.value = s.paletteQuery;
   inp.oninput = () => store.set({ paletteQuery: inp.value, paletteIndex: 0 });
   inputWrap.appendChild(inp);
 
   const list = document.createElement("div");
-  list.style.cssText = "flex:1;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px;";
+  list.style.cssText = "flex:1;overflow-y:auto;padding:4px 6px 8px;display:flex;flex-direction:column;gap:1px;";
+  const groupHdr = document.createElement("div");
+  groupHdr.className = "hd-palette-group-hdr";
+  groupHdr.textContent = s.palettePage === "theme" ? "THEMES" : s.palettePage === "mode" ? "COLOR MODE" : "GO TO";
+  list.appendChild(groupHdr);
 
   type PaletteRow = { id: string; label: string; meta?: string; run: () => void };
   let rows: PaletteRow[] = [];
@@ -313,7 +320,7 @@ function renderCommandPalette(
       btn.style.background = "var(--dt-accent)";
       btn.style.color = "var(--dt-accent-foreground)";
     }
-    btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+    btn.innerHTML = `<span class="hd-trunc">${escapeHtml(
       r.label
     )}</span>${r.meta ? `<span class="hd-kbd">${escapeHtml(r.meta)}</span>` : ""}`;
     btn.onclick = r.run;
@@ -333,7 +340,7 @@ function renderSessionSwitcher(shell: PiggyShell, shellState: ShellState, store:
 
   const list = shellState.sessions || [];
   if (list.length === 0) {
-    card.innerHTML = `<div style="padding:12px;text-align:center;font-size:0.75rem;color:var(--ui-text-tertiary);">No recent sessions</div>`;
+    card.innerHTML = `<div class="hd-empty-center">No recent sessions</div>`;
     return card;
   }
 
@@ -345,7 +352,7 @@ function renderSessionSwitcher(shell: PiggyShell, shellState: ShellState, store:
       btn.style.background = "var(--dt-accent)";
       btn.style.color = "var(--dt-accent-foreground)";
     }
-    btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+    btn.innerHTML = `<span class="hd-trunc">${escapeHtml(
       sess.title || sess.id.slice(0, 12)
     )}</span><span class="hd-kbd">⌃${i + 1}</span>`;
     btn.onclick = () => {
@@ -361,12 +368,12 @@ function renderModelPickerOverlay(shell: PiggyShell, shellState: ShellState, sto
   const card = document.createElement("div");
   card.className = "hd-palette-card";
   card.setAttribute("data-hermes-model-picker", "1");
-  card.innerHTML = `<div style="padding:10px 12px;border-bottom:1px solid var(--dt-border);font-size:0.8125rem;font-weight:600;">Select Model</div>`;
+  card.innerHTML = `<div class="hd-picker-hdr">Select Model</div>`;
   const list = document.createElement("div");
   list.style.cssText = "padding:6px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;";
   const models = shellState.models || [];
   if (models.length === 0) {
-    list.innerHTML = `<div style="padding:12px;color:var(--ui-text-tertiary);font-size:0.75rem;">No models returned by /api/models</div>`;
+    list.innerHTML = `<div class="hd-empty-sm">No models returned by /api/models</div>`;
   } else {
     for (const m of models) {
       const btn = document.createElement("button");
@@ -400,9 +407,7 @@ function renderSettingsOverlay(
   const header = document.createElement("div");
   header.style.cssText =
     "display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--dt-border);";
-  header.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:0.875rem;">${ICONS.settings(
-    15
-  )}<span>Settings</span></div>`;
+  header.innerHTML = `<div class="hd-card-hdr-lg">${ICONS.settings(15)}<span>Settings</span></div>`;
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "hd-icon-btn";
@@ -421,15 +426,23 @@ function renderSettingsOverlay(
   search.type = "search";
   search.className = "hd-search-input";
   search.style.cssText =
-    "border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);margin-bottom:6px;";
+    "flex:0 0 auto;height:28px;border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);margin-bottom:6px;";
   search.placeholder = "Filter settings…";
   search.value = s.settingsSearch;
   search.oninput = () => store.set({ settingsSearch: search.value });
   nav.appendChild(search);
 
   const q = s.settingsSearch.trim().toLowerCase();
+  let lastGroup = "";
   for (const tab of SETTINGS_NAV) {
     if (q && !tab.label.toLowerCase().includes(q) && !tab.group.toLowerCase().includes(q)) continue;
+    if (tab.group !== lastGroup) {
+      lastGroup = tab.group;
+      const hdr = document.createElement("div");
+      hdr.className = "hd-settings-group-hdr";
+      hdr.textContent = tab.group;
+      nav.appendChild(hdr);
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hd-nav-btn";
@@ -450,8 +463,8 @@ function renderSettingsOverlay(
       typeof activeMod?.contextWindow === "number" && activeMod.contextWindow > 0
         ? ` · Context window: ${activeMod.contextWindow.toLocaleString()} tok`
         : "";
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Model &amp; Harness</h3>
-      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-tertiary);">Active harness: <code>${escapeHtml(
+    main.innerHTML = `<h3 class="hd-settings-h3">Model &amp; Harness</h3>
+      <p class="hd-settings-p">Active harness: <code>${escapeHtml(
         shellState.activeHarness || "pig-hermes"
       )}</code> · Active model: <code>${escapeHtml(shellState.activeModel || "none")}</code>${escapeHtml(ctxStr)}</p>`;
     const row = document.createElement("div");
@@ -487,7 +500,7 @@ function renderSettingsOverlay(
       main.append(lbl, lvlRow);
     }
   } else if (s.settingsTab === "appearance") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Appearance</h3>`;
+    main.innerHTML = `<h3 class="hd-settings-h3">Appearance</h3>`;
     const modeRow = document.createElement("div");
     modeRow.style.cssText = "display:flex;gap:8px;align-items:center;";
     const toggleBtn = document.createElement("button");
@@ -518,7 +531,7 @@ function renderSettingsOverlay(
     simpleBtn.onclick = () => store.set({ simpleMode: !s.simpleMode, rightOpen: s.simpleMode });
     main.appendChild(simpleBtn);
   } else if (s.settingsTab === "chat") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Chat</h3>`;
+    main.innerHTML = `<h3 class="hd-settings-h3">Chat</h3>`;
     const mkToggle = (label: string, val: boolean, onToggle: () => void) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -534,21 +547,21 @@ function renderSettingsOverlay(
       mkToggle("Hide inline code diffs", s.hideCodeDiffs, () => store.set({ hideCodeDiffs: !s.hideCodeDiffs }))
     );
   } else if (s.settingsTab === "keybinds") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Keybinds</h3>`;
+    main.innerHTML = `<h3 class="hd-settings-h3">Keybinds</h3>`;
     const table = document.createElement("table");
     table.style.cssText = "width:100%;border-collapse:collapse;font-size:0.78rem;";
     table.innerHTML = WEB_KEYBINDS.map(
       (kb) =>
-        `<tr style="border-bottom:1px solid var(--ui-stroke-quaternary);"><td style="padding:6px 4px;color:var(--ui-text-tertiary);">${escapeHtml(
+        `<tr class="hd-kb-tr"><td class="hd-kb-grp">${escapeHtml(
           kb.group
-        )}</td><td style="padding:6px 4px;">${escapeHtml(kb.label)}</td><td style="padding:6px 4px;text-align:right;font-family:var(--dt-font-kbd);">${escapeHtml(
+        )}</td><td class="hd-kb-lbl">${escapeHtml(kb.label)}</td><td class="hd-kb-key">${escapeHtml(
           kb.keys
         )}</td></tr>`
     ).join("");
     main.appendChild(table);
   } else if (s.settingsTab === "plugins") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Loaded Piggy Plugins</h3>
-      <ul style="margin:0;padding-left:18px;font-size:0.78rem;">${(shellState.loadedPlugins || [])
+    main.innerHTML = `<h3 class="hd-settings-h3">Loaded Piggy Plugins</h3>
+      <ul class="hd-settings-ul">${(shellState.loadedPlugins || [])
         .map((p) => `<li><code>${escapeHtml(p)}</code></li>`)
         .join("")}</ul>`;
     const applyBtn = document.createElement("button");
@@ -564,8 +577,8 @@ function renderSettingsOverlay(
     };
     main.appendChild(applyBtn);
   } else if (s.settingsTab === "about") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">About PiG · Piggy</h3>
-      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-secondary);">PiG desktop workspace skin for Piggy, bound to <code>pig-hermes</code>.</p>`;
+    main.innerHTML = `<h3 class="hd-settings-h3">About PiG · Piggy</h3>
+      <p class="hd-settings-p-sec">PiG desktop workspace skin for Piggy, bound to <code>pig-hermes</code>.</p>`;
     const resetSkin = document.createElement("button");
     resetSkin.type = "button";
     resetSkin.className = "hd-btn";
@@ -591,7 +604,7 @@ function renderCommandCenterOverlay(shell: PiggyShell, shellState: ShellState, s
   const header = document.createElement("div");
   header.style.cssText =
     "display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--dt-border);";
-  header.innerHTML = `<div style="font-weight:600;font-size:0.875rem;">Command Center</div>`;
+  header.innerHTML = `<div class="hd-card-hdr-lg">Command Center</div>`;
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "hd-icon-btn";
@@ -641,9 +654,10 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       }
     }
 
-    // Cmd+K / Cmd+P -> Command Palette
+    // Cmd+K / Cmd+P -> Command Palette (intercept before Piggy's default palette)
     if (mod && !e.shiftKey && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "p")) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       store.set({
         overlay: store.get().overlay === "palette" ? null : "palette",
         palettePage: "root",
@@ -779,7 +793,6 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       }
     }
   };
-
-  window.addEventListener("keydown", onKeyDown);
-  return () => window.removeEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => window.removeEventListener("keydown", onKeyDown, true);
 }

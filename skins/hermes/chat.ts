@@ -41,30 +41,61 @@ function toolVariant(name: string): "edit" | "terminal" | "memory" | "web" | "ex
 }
 
 function summarizeToolCall(tc: { name: string; input?: string }): string {
-  const n = tc.name;
+  const n = tc.name.toLowerCase();
   let target = "";
   if (tc.input) {
     try {
       const parsed = JSON.parse(tc.input);
-      target = parsed.path || parsed.file_path || parsed.command || parsed.query || parsed.pattern || parsed.url || "";
+      target = parsed.command || parsed.path || parsed.file_path || parsed.query || parsed.pattern || parsed.url || "";
     } catch {
       target = tc.input.slice(0, 72);
     }
   }
   const clean = String(target).replace(/\s+/g, " ").trim();
   const short = clean.length > 68 ? clean.slice(0, 65) + "…" : clean;
-  return short ? `${n} · ${short}` : n;
+  if (TERMINAL_TOOLS.has(n)) return short ? `Ran ${short}` : "Ran command";
+  if (EDIT_TOOLS.has(n)) return short ? `Edited ${short}` : "Edited file";
+  if (READ_SEARCH_TOOLS.has(n)) return short ? `Explored ${short}` : "Explored file";
+  return short ? `${tc.name} · ${short}` : tc.name;
+}
+
+function renderInlineMarkdown(raw: string): string {
+  return escapeHtml(raw)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener" class="hd-link">$1</a>'
+    );
+}
+
+function highlightCode(raw: string): string {
+  const escaped = escapeHtml(raw);
+  return escaped.replace(
+    /(\/\/[^\n]*|&quot;(?:[^&]|&(?!quot;))*&quot;|&#39;(?:[^&]|&(?!#39;))*&#39;|\b(package)\s+([a-zA-Z_]\w*)|\b(func)\s+([a-zA-Z_]\w*)|\b(?:import|return|const|let|var|if|else|for|range|type|struct|interface|async|await|export|default|from|true|false|nil|null)\b|\b([a-zA-Z_]\w*)(?=\()|\b\d+(?:\.\d+)?\b)/g,
+    (m, _all, pkgKw, pkgName, fnKw, fnName, callName) => {
+      if (pkgKw && pkgName) return `<span class="hd-tok-kw">${pkgKw}</span> <span class="hd-tok-pkg">${pkgName}</span>`;
+      if (fnKw && fnName) return `<span class="hd-tok-kw">${fnKw}</span> <span class="hd-tok-fn">${fnName}</span>`;
+      if (callName) return `<span class="hd-tok-fn">${callName}</span>`;
+      if (m.startsWith("//")) return `<span class="hd-tok-cmt">${m}</span>`;
+      if (m.startsWith("&quot;") || m.startsWith("&#39;")) return `<span class="hd-tok-str">${m}</span>`;
+      if (/^\d/.test(m)) return `<span class="hd-tok-num">${m}</span>`;
+      return `<span class="hd-tok-kw">${m}</span>`;
+    }
+  );
 }
 
 function renderSimpleMarkdown(raw: string): string {
   const text = String(raw || "");
   if (!text) return "";
-  // Extract fenced code blocks first so their contents stay verbatim.
   const blocks: string[] = [];
   const placeholder = (i: number) => `@@CODE_BLOCK_${i}@@`;
   const stripped = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
     const idx = blocks.length;
-    blocks.push(`<pre data-lang="${escapeHtml(lang || "text")}"><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+    blocks.push(
+      `<pre data-lang="${escapeHtml(lang || "text")}"><code>${highlightCode(code.replace(/\n$/, ""))}</code></pre>`
+    );
     return placeholder(idx);
   });
 
@@ -72,29 +103,17 @@ function renderSimpleMarkdown(raw: string): string {
     const trimmed = para.trim();
     if (!trimmed) return "";
     if (/^@@CODE_BLOCK_\d+@@$/.test(trimmed)) return trimmed;
-    // Basic GFM table detection
     if (trimmed.includes("|") && trimmed.split("\n").length >= 2 && /^\|?[\s:-]+\|/.test(trimmed.split("\n")[1])) {
       const rows = trimmed.split("\n").filter((r) => r.trim());
       const headers = rows[0].split("|").map((c) => c.trim()).filter(Boolean);
       const bodyRows = rows.slice(2).map((r) => r.split("|").map((c) => c.trim()).filter(Boolean));
-      return `<div style="overflow-x:auto;margin:6px 0;"><table style="border-collapse:collapse;width:100%;font-size:0.75rem;"><thead><tr>${headers
-        .map((h) => `<th style="text-align:left;padding:4px 8px;border:1px solid var(--dt-border);background:var(--dt-card);">${escapeHtml(h)}</th>`)
+      return `<div class="hd-table-wrap"><table class="hd-md-table"><thead><tr>${headers
+        .map((h) => `<th>${renderInlineMarkdown(h)}</th>`)
         .join("")}</tr></thead><tbody>${bodyRows
-        .map(
-          (cols) =>
-            `<tr>${cols
-              .map((c) => `<td style="padding:4px 8px;border:1px solid var(--dt-border);">${escapeHtml(c)}</td>`)
-              .join("")}</tr>`
-        )
+        .map((cols) => `<tr>${cols.map((c) => `<td>${renderInlineMarkdown(c)}</td>`).join("")}</tr>`)
         .join("")}</tbody></table></div>`;
     }
-    let html = escapeHtml(trimmed)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--dt-primary);text-decoration:underline;">$1</a>')
-      .replace(/\n/g, "<br>");
-    return `<p>${html}</p>`;
+    return `<p>${renderInlineMarkdown(trimmed).replace(/\n/g, "<br>")}</p>`;
   });
 
   let joined = paragraphs.filter(Boolean).join("");
@@ -244,17 +263,11 @@ export function renderChatPane(
       const titleText = req.title || (req.kind === "approval" ? `Approve ${req.toolName || "action"}` : "Input requested");
       const detailText = req.prompt || req.toolArgs || "";
       card.innerHTML = `
-        <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:600;">
+        <div class="hd-card-hdr">
           ${req.kind === "approval" ? ICONS.shield(14) : ICONS.message(14)}
           <span>${escapeHtml(titleText)}</span>
         </div>
-        ${
-          detailText
-            ? `<pre style="margin:0;padding:6px 8px;border-radius:4px;background:var(--dt-card);border:1px solid var(--dt-border);font-family:var(--dt-font-mono);font-size:0.72rem;overflow-x:auto;">${escapeHtml(
-                detailText
-              )}</pre>`
-            : ""
-        }
+        ${detailText ? `<pre class="hd-card-pre">${escapeHtml(detailText)}</pre>` : ""}
       `;
 
       if (req.kind === "approval") {
@@ -404,7 +417,7 @@ function renderMessageItem(
       card.className = "hd-error-card";
       card.setAttribute("data-hermes-error-card", "1");
       card.innerHTML = `
-        <div style="display:flex;align-items:center;gap:6px;font-weight:600;color:var(--dt-destructive);">
+        <div class="hd-card-hdr-err">
           ${ICONS.alert(14)}<span>Turn error</span>
         </div>
         <div>${escapeHtml(msg.content)}</div>
@@ -435,7 +448,7 @@ function renderMessageItem(
     return note;
   }
 
-  // User message bubble (sticky)
+  // Sticky user message bar (matches upstream full-width bar; no timestamp or Edit link at rest)
   if (msg.role === "user") {
     const wrap = document.createElement("div");
     wrap.className = "hd-user-turn";
@@ -448,36 +461,21 @@ function renderMessageItem(
     const body = document.createElement("div");
     body.className = "hd-prose";
     body.innerHTML = renderSimpleMarkdown(msg.content);
+    bubble.appendChild(body);
 
-    const meta = document.createElement("div");
-    meta.className = "hd-user-meta";
-    const ts = document.createElement("span");
-    ts.textContent = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    meta.appendChild(ts);
-
-    const rightControls = document.createElement("div");
-    rightControls.style.cssText = "display:flex;align-items:center;gap:4px;";
     if (shellState.streaming && idx === shellState.messages.length - 1) {
       const stopBtn = document.createElement("button");
       stopBtn.type = "button";
       stopBtn.className = "hd-icon-btn";
+      stopBtn.style.alignSelf = "flex-end";
       stopBtn.title = "Stop turn";
       stopBtn.innerHTML = `${ICONS.stop(11)}<span>Stop</span>`;
-      stopBtn.onclick = () => shell.stopRun(shellState.activeRunId || undefined);
-      rightControls.appendChild(stopBtn);
+      stopBtn.onclick = () => {
+        shell.stopRun(shellState.activeRunId || undefined).catch((err) => store.notify(String(err), "error"));
+      };
+      bubble.appendChild(stopBtn);
     }
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "hd-icon-btn";
-    editBtn.textContent = "Edit";
-    editBtn.onclick = () => {
-      store.set({ draft: msg.content });
-      store.notify("Loaded message into composer for edit");
-    };
-    rightControls.appendChild(editBtn);
-    meta.appendChild(rightControls);
 
-    bubble.append(body, meta);
     wrap.appendChild(bubble);
     return wrap;
   }
@@ -488,7 +486,7 @@ function renderMessageItem(
   turn.setAttribute("data-role", "assistant");
   turn.setAttribute("data-message-id", msg.id || String(idx));
 
-  // 1. Thinking/Reasoning disclosure
+  // 1. Thinking/Reasoning disclosure (upstream label: "Thought ›")
   if (msg.thinking && s.showReasoning) {
     const thinkKey = `think:${msg.id || idx}`;
     const isOpen = Boolean(s.expandedThinking[thinkKey]);
@@ -498,9 +496,7 @@ function renderMessageItem(
     row.type = "button";
     row.className = "hd-scaffold-row";
     row.setAttribute("aria-expanded", String(isOpen));
-    row.innerHTML = `${isOpen ? ICONS.chevronDown(12) : ICONS.chevronRight(12)} ${ICONS.brain(12)} <span>${
-      msg.streaming ? "Thinking…" : "Thought briefly"
-    }</span>`;
+    row.innerHTML = `<span>${msg.streaming ? "Thinking…" : "Thought"}</span>${isOpen ? ICONS.chevronDown(11) : ICONS.chevronRight(11)}`;
     row.onclick = () =>
       store.set({ expandedThinking: { ...store.get().expandedThinking, [thinkKey]: !isOpen } });
     wrap.appendChild(row);
@@ -538,7 +534,7 @@ function renderMessageItem(
           summaryRow.type = "button";
           summaryRow.className = "hd-scaffold-row";
           summaryRow.setAttribute("data-hermes-tool-group", "1");
-          summaryRow.innerHTML = `${open ? ICONS.chevronDown(12) : ICONS.chevronRight(12)} ${ICONS.search(12)} <span>Explored ${count} files</span>`;
+          summaryRow.innerHTML = `<span>Explored ${count} files</span>`;
           summaryRow.onclick = () =>
             store.set({ expandedGroups: { ...store.get().expandedGroups, [groupKey]: !open } });
           groupWrap.appendChild(summaryRow);
@@ -582,16 +578,16 @@ function renderMessageItem(
       const dels = tc.diffStats?.deletions ?? lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
       return { path: String(p), adds, dels };
     });
-  if (!msg.streaming && editedFiles.length > 0) {
+  if (!msg.streaming && editedFiles.length > 0 && idx === shellState.messages.length - 1 && shellState.gitDiff?.trim()) {
     const cf = document.createElement("div");
     cf.className = "hd-changed-files-card";
     cf.setAttribute("data-hermes-changed-files", "1");
-    cf.innerHTML = `<div style="font-weight:600;color:var(--ui-text-secondary);">Changed files (${editedFiles.length})</div>`;
+    cf.innerHTML = `<div class="hd-bold-sec">Changed files (${editedFiles.length})</div>`;
     for (const f of editedFiles) {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "hd-file-row";
-      row.innerHTML = `${ICONS.file(12)}<span style="flex:1;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(f.path)}</span><span style="color:var(--ui-green);font-family:var(--dt-font-mono);">+${f.adds}</span><span style="color:var(--ui-red);font-family:var(--dt-font-mono);">-${f.dels}</span>`;
+      row.innerHTML = `${ICONS.file(12)}<span class="hd-trunc-flex">${escapeHtml(f.path)}</span><span class="hd-mono-add">+${f.adds}</span><span class="hd-mono-del">-${f.dels}</span>`;
       row.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
       cf.appendChild(row);
     }
@@ -613,17 +609,30 @@ function renderMessageItem(
     };
     actions.appendChild(copyBtn);
 
-    const regenBtn = document.createElement("button");
-    regenBtn.type = "button";
-    regenBtn.className = "hd-icon-btn";
-    regenBtn.title = "Regenerate";
-    regenBtn.innerHTML = `${ICONS.refresh(12)}<span>Regenerate</span>`;
-    regenBtn.onclick = () => {
-      const prevUser = shellState.messages.slice(0, idx).reverse().find((m) => m.role === "user");
-      if (prevUser) shell.sendPrompt(prevUser.content);
-    };
-    actions.appendChild(regenBtn);
-
+    if (shellState.activeDurableId && msg.entryId) {
+      const regenBtn = document.createElement("button");
+      regenBtn.type = "button";
+      regenBtn.className = "hd-icon-btn";
+      regenBtn.title = "Regenerate (revert turn and resend)";
+      regenBtn.innerHTML = `${ICONS.refresh(12)}<span>Regenerate</span>`;
+      regenBtn.onclick = () => {
+        const prevUser = shellState.messages.slice(0, idx).reverse().find((m) => m.role === "user");
+        if (!prevUser) return;
+        shell
+          .revertTurn(shellState.activeDurableId!, msg.entryId!)
+          .then((forked) =>
+            shell.sendPrompt(prevUser.content, {
+              harness: shellState.activeHarness,
+              model: shellState.activeModel,
+              cwd: shellState.cwd,
+              durableConversationId: forked?.id || shellState.activeDurableId || undefined,
+              interactive: true,
+            })
+          )
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      actions.appendChild(regenBtn);
+    }
     if (shellState.activeDurableId && msg.entryId) {
       const forkBtn = document.createElement("button");
       forkBtn.type = "button";
@@ -694,7 +703,7 @@ function renderSingleToolCard(
       if (parsed.question) question = String(parsed.question);
       if (Array.isArray(parsed.choices)) choices = parsed.choices.map(String);
     } catch {}
-    card.innerHTML = `<div style="font-weight:600;">${escapeHtml(question)}</div>`;
+    card.innerHTML = `<div class="hd-bold">${escapeHtml(question)}</div>`;
     if (choices.length > 0) {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
@@ -738,15 +747,14 @@ function renderSingleToolCard(
       : ICONS.search(12);
 
   const statusBadge = isRunning
-    ? `<span style="margin-left:auto;color:var(--dt-primary);">running</span>`
+    ? `<span class="hd-badge-run">running</span>`
     : isErr
-    ? `<span style="margin-left:auto;color:var(--dt-destructive);">error</span>`
-    : `<span style="margin-left:auto;color:var(--ui-text-quaternary);">${ICONS.check(11)}</span>`;
+    ? `<span class="hd-badge-err">error</span>`
+    : "";
 
-  header.innerHTML = `${open ? ICONS.chevronDown(12) : ICONS.chevronRight(12)} ${icon} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+  header.innerHTML = `${icon} <span class="hd-trunc">${escapeHtml(
     summarizeToolCall(tc)
   )}</span>${statusBadge}`;
-
   header.onclick = () => store.set({ expandedTools: { ...store.get().expandedTools, [key]: !open } });
   card.appendChild(header);
 
@@ -768,22 +776,21 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const inner = document.createElement("div");
   inner.className = "hd-composer-inner";
 
-  // 1. Collapsible ComposerStatusStack drawer (shown only when git diff exists or session has messages)
+  // 1. Collapsible ComposerStatusStack drawer (only shown when uncommitted git diff exists)
   const diffLines = (shellState.gitDiff || "").split("\n").filter((l) => l.startsWith("diff --git ")).length;
-  if (diffLines > 0 || (shellState.messages || []).length > 0) {
-    const stack = document.createElement("div");
+  if (diffLines > 0) {
     stack.className = "hd-status-stack";
     stack.setAttribute("data-hermes-status-stack", "1");
     const cwdBase = (shellState.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace";
     const bar = document.createElement("div");
     bar.className = "hd-status-stack-bar";
     bar.innerHTML = `
-      <span style="display:inline-flex;align-items:center;gap:6px;">
+      <span class="hd-inline-row">
         ${ICONS.gitBranch(12)}
         <span>${escapeHtml(cwdBase)}</span>
-        <span style="color:var(--ui-text-tertiary);">${diffLines > 0 ? `${diffLines} changed` : "clean"}</span>
+        <span class="hd-text-muted">${diffLines > 0 ? `${diffLines} changed` : "clean"}</span>
       </span>
-      <span style="display:inline-flex;align-items:center;gap:6px;color:var(--ui-text-tertiary);">
+      <span class="hd-inline-muted">
         <span>${escapeHtml(shellState.activeHarness || "pig-hermes")}</span>
         ${s.statusStackExpanded ? ICONS.chevronDown(12) : ICONS.chevronRight(12)}
       </span>
@@ -794,7 +801,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       const detail = document.createElement("div");
       detail.style.cssText =
         "padding:6px 10px;border-top:1px solid var(--ui-stroke-quaternary);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;";
-      detail.innerHTML = `<span style="font-family:var(--dt-font-mono);color:var(--ui-text-tertiary);overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
+      detail.innerHTML = `<span class="hd-mono-muted">${escapeHtml(
         shellState.cwd || "."
       )}</span>`;
       const revBtn = document.createElement("button");
@@ -890,7 +897,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const ta = document.createElement("textarea");
   ta.className = "hd-composer-textarea";
   ta.setAttribute("data-hermes-composer-input", "1");
-  ta.placeholder = shellState.streaming ? "Send follow-up" : "Give PiG a task";
+  ta.placeholder = shellState.streaming ? "Send follow-up" : "What should we tackle?";
   ta.rows = 1;
   ta.value = s.draft;
   const autoResize = () => {
@@ -1001,8 +1008,8 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   modelPill.setAttribute("aria-label", hasModel ? `Model: ${activeModelLabel}` : "Select model");
   modelPill.setAttribute("data-hermes-model-pill", "1");
   modelPill.innerHTML = hasModel
-    ? `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(activeModelLabel)}</span>${ICONS.chevronDown(10)}`
-    : `<span style="opacity:0.5;">⠋</span>${ICONS.chevronDown(10)}`;
+    ? `<span class="hd-trunc">${escapeHtml(activeModelLabel)}</span>${ICONS.chevronDown(10)}`
+    : `<span class="hd-spin-dim">⠋</span>${ICONS.chevronDown(10)}`;
   modelPill.onclick = (e) => {
     const rect = modelPill.getBoundingClientRect();
     const items =

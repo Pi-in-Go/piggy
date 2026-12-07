@@ -62,7 +62,7 @@ export const HERMES_SKIN_CSS = `
 
 [data-skin="hermes.desktop"] .hd-tb-left-zone[data-collapsed="true"] {
   width: auto;
-  padding-left: 12px;
+  padding-left: 14px;
   background: transparent;
 }
 
@@ -107,7 +107,7 @@ export const HERMES_SKIN_CSS = `
 [data-skin="hermes.desktop"] .hd-tb-cluster {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   padding-right: 12px;
   flex-shrink: 0;
 }
@@ -554,11 +554,11 @@ export const HERMES_SKIN_CSS = `
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 12px;
+  padding: 0 0 0 12px;
 }
 
 [data-skin="hermes.desktop"] .hd-prose {
-  font-size: var(--conversation-text-font-size, 0.8125rem);
+  font-size: calc(var(--conversation-text-font-size, 0.8125rem) * var(--chat-text-scale, 1.1));
   line-height: 1.5;
   color: var(--dt-foreground);
   word-break: break-word;
@@ -583,14 +583,14 @@ export const HERMES_SKIN_CSS = `
 
 [data-skin="hermes.desktop"] .hd-prose pre {
   margin: 6px 0;
-  padding: 4px 0;
-  border-radius: 4px;
+  padding: 10px 12px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   overflow-x: auto;
   font-family: var(--dt-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.5;
+  font-size: 12.32px;
+  line-height: 20.02px;
 }
 
 [data-skin="hermes.desktop"] .hd-prose pre code {
@@ -617,7 +617,7 @@ export const HERMES_SKIN_CSS = `
 [data-skin="hermes.desktop"] .hd-md-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 0.8125rem;
+  font-size: calc(var(--conversation-text-font-size, 0.8125rem) * var(--chat-text-scale, 1.1));
 }
 [data-skin="hermes.desktop"] .hd-md-table thead tr {
   border-bottom: 1px solid var(--dt-border);

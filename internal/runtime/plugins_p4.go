@@ -290,10 +290,12 @@ export default defineFacet(() => {
 			const crumbSep2 = document.createElement("span");
 			crumbSep2.textContent = "/";
 			crumbSep2.style.color = "var(--text-dim)";
-			const crumbTitle = document.createElement("span");
+			const crumbTitle = document.createElement("button");
+			crumbTitle.type = "button";
 			crumbTitle.className = "piggy-session-badge";
 			crumbTitle.textContent = "New session";
 			crumbTitle.style.cssText =
+				"border:0;background:transparent;padding:0;cursor:pointer;font-size:inherit;" +
 				"color:var(--text);font-weight:500;min-width:0;max-width:260px;" +
 				"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 			breadcrumb.append(crumbSep1, crumbApp, crumbSep2, crumbTitle);
@@ -547,7 +549,7 @@ function loadGrid(): GridState {
 	const defaults: GridState = {
 		sidebarOpen: true,
 		inspectorOpen: false,
-		sidebarWidth: 280,
+		sidebarWidth: 288,
 		inspectorWidth: 340,
 	};
 	try {
@@ -1195,8 +1197,9 @@ interface DurableConvItem {
 	updatedAt?: string;
 	title?: string;
 	active?: boolean;
+	pinned?: boolean;
+	archived?: boolean;
 }
-
 const HARNESS_BADGES: Record<string, { label: string; color: string }> = {
 	pig: { label: "PiG", color: "#25c99b" },
 	codex: { label: "Codex", color: "#10b981" },
@@ -1458,24 +1461,40 @@ export default defineFacet(() => {
 						}
 					}
 
-					for (const { conv: c, depth } of orderedDur) {
+					const sortedDur = [...orderedDur].sort((a, b) => {
+						const ap = a.conv.pinned ? 1 : 0;
+						const bp = b.conv.pinned ? 1 : 0;
+						return bp - ap;
+					});
+					for (const { conv: c, depth } of sortedDur) {
 						shown++;
-						const row = document.createElement("button");
-						row.type = "button";
+						const rowWrap = document.createElement("div");
+						rowWrap.className = "pg-rail-row-wrap";
+						rowWrap.dataset.codingSessionRow = c.id;
+						if (c.pinned) rowWrap.dataset.pinned = "true";
 						const isActive = activeDurableID !== "" && activeDurableID === c.id;
 						const indentPx = Math.min(depth, 4) * 14;
-						row.style.cssText =
+						rowWrap.style.cssText =
 							"width:" + (indentPx > 0 ? ("calc(100% - " + indentPx + "px)") : "100%") + ";" +
 							(indentPx > 0 ? ("margin-left:" + indentPx + "px;") : "") +
-							"display:flex;align-items:center;justify-content:space-between;gap:6px;" +
-							"text-align:left;padding:7px 8px;margin-bottom:3px;border-radius:8px;cursor:pointer;" +
+							"display:flex;align-items:center;justify-content:space-between;gap:4px;" +
+							"padding:5px 6px;margin-bottom:3px;border-radius:8px;" +
 							"border:1px solid " + (isActive ? "var(--accent)" : "transparent") + ";" +
 							"background:" + (isActive ? "var(--accent-soft)" : "transparent") + ";color:var(--text);";
 
-						const leftCol = document.createElement("span");
-						leftCol.style.cssText =
-							"display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden;";
+						const row = document.createElement("button");
+						row.type = "button";
+						row.style.cssText =
+							"flex:1;min-width:0;display:flex;align-items:center;gap:5px;text-align:left;" +
+							"padding:2px;border:0;background:transparent;color:inherit;cursor:pointer;overflow:hidden;";
 
+						if (c.pinned) {
+							const pinMark = document.createElement("span");
+							pinMark.textContent = "★";
+							pinMark.title = "Pinned";
+							pinMark.style.cssText = "font-size:11px;color:var(--accent);flex-shrink:0;";
+							row.append(pinMark);
+						}
 						if (c.parentId) {
 							const forkTag = document.createElement("span");
 							forkTag.textContent = depth > 0 ? "↳" : "↳ fork";
@@ -1483,7 +1502,7 @@ export default defineFacet(() => {
 							forkTag.style.cssText =
 								"font-size:" + (depth > 0 ? "12px" : "10px") + ";font-weight:700;" +
 								"color:" + (isActive ? "var(--accent)" : "var(--text-dim)") + ";flex-shrink:0;";
-							leftCol.append(forkTag);
+							row.append(forkTag);
 						}
 
 						const labelText = formatDurableTitle(c);
@@ -1491,25 +1510,141 @@ export default defineFacet(() => {
 						titleSpan.textContent = labelText;
 						titleSpan.title = labelText + " (" + c.id + ")";
 						titleSpan.style.cssText =
-							"font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" +
+							"font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" +
 							(isActive ? "font-weight:600;color:var(--accent);" : "");
-						leftCol.append(titleSpan);
-
-						const hasMixedSessions = groups.some((g) => Array.isArray(g.sessions) && g.sessions.length > 0);
-						if (hasMixedSessions) {
-							const badge = document.createElement("span");
-							badge.textContent = "Durable";
-							badge.style.cssText =
-								"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
-								"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
-							row.append(leftCol, badge);
-						} else {
-							row.append(leftCol);
-						}
+						row.append(titleSpan);
 						row.onclick = () => {
 							void openDurable(c);
 						};
-						durSection.append(row);
+
+						const actions = document.createElement("div");
+						actions.className = "pg-rail-row-actions";
+
+						const pinBtn = document.createElement("button");
+						pinBtn.type = "button";
+						pinBtn.className = "pg-rail-icon-btn" + (c.pinned ? " pinned" : "");
+						pinBtn.textContent = c.pinned ? "★" : "☆";
+						pinBtn.title = c.pinned ? "Unpin conversation" : "Pin conversation";
+						pinBtn.setAttribute("aria-label", c.pinned ? "Unpin conversation" : "Pin conversation");
+						pinBtn.onclick = async (ev: MouseEvent) => {
+							ev.stopPropagation();
+							const nextPinned = !c.pinned;
+							try {
+								const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/pin", {
+									method: "POST",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ pinned: nextPinned }),
+								});
+								if (!resp.ok) return;
+								c.pinned = nextPinned;
+								if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+									const st = sh.getState() || {};
+									const nextList = Array.isArray(st.durableConversations)
+										? st.durableConversations.map((x: any) => x && x.id === c.id ? { ...x, pinned: nextPinned } : x)
+										: st.durableConversations;
+									sh.setState({ durableConversations: nextList });
+								}
+								renderList();
+							} catch {}
+						};
+
+						const renBtn = document.createElement("button");
+						renBtn.type = "button";
+						renBtn.className = "pg-rail-icon-btn";
+						renBtn.textContent = "✎";
+						renBtn.title = "Rename conversation";
+						renBtn.setAttribute("aria-label", "Rename conversation");
+						renBtn.onclick = (ev: MouseEvent) => {
+							ev.stopPropagation();
+							const inp = document.createElement("input");
+							inp.type = "text";
+							inp.value = labelText;
+							inp.setAttribute("aria-label", "Conversation title");
+							inp.style.cssText =
+								"flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--accent);" +
+								"border-radius:5px;padding:2px 6px;font-size:12.5px;outline:none;";
+							const commit = async () => {
+								const nextTitle = inp.value.trim();
+								if (!nextTitle || nextTitle === labelText) {
+									renderList();
+									return;
+								}
+								try {
+									const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id), {
+										method: "PATCH",
+										headers: { "Content-Type": "application/json" },
+										body: JSON.stringify({ title: nextTitle }),
+									});
+									if (resp.ok) {
+										c.title = nextTitle;
+										if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+											const st = sh.getState() || {};
+											const nextList = Array.isArray(st.durableConversations)
+												? st.durableConversations.map((x: any) => x && x.id === c.id ? { ...x, title: nextTitle } : x)
+												: st.durableConversations;
+											const patch: any = { durableConversations: nextList };
+											if (st.activeDurableId === c.id) patch.activeSessionTitle = nextTitle;
+											sh.setState(patch);
+										}
+									}
+								} catch {}
+								renderList();
+							};
+							inp.onkeydown = (ke: KeyboardEvent) => {
+								if (ke.key === "Enter") { ke.preventDefault(); void commit(); }
+								else if (ke.key === "Escape") { ke.preventDefault(); renderList(); }
+							};
+							inp.onblur = () => { void commit(); };
+							row.replaceWith(inp);
+							inp.focus();
+							inp.select();
+						};
+
+						let delArmed = false;
+						const delBtn = document.createElement("button");
+						delBtn.type = "button";
+						delBtn.className = "pg-rail-icon-btn danger";
+						delBtn.textContent = "×";
+						delBtn.title = "Delete conversation";
+						delBtn.setAttribute("aria-label", "Delete conversation");
+						delBtn.onclick = async (ev: MouseEvent) => {
+							ev.stopPropagation();
+							if (!delArmed) {
+								delArmed = true;
+								delBtn.textContent = "Del?";
+								delBtn.title = "Click again to confirm delete";
+								window.setTimeout(() => {
+									if (delArmed) {
+										delArmed = false;
+										delBtn.textContent = "×";
+										delBtn.title = "Delete conversation";
+									}
+								}, 3000);
+								return;
+							}
+							try {
+								const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id), { method: "DELETE" });
+								if (!resp.ok) return;
+								durableConvs = durableConvs.filter((x) => x.id !== c.id);
+								if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+									const st = sh.getState() || {};
+									const patch: any = { durableConversations: durableConvs };
+									if (st.activeDurableId === c.id) {
+										patch.activeDurableId = null;
+										patch.activeSessionId = null;
+										patch.activeSessionTitle = null;
+										patch.messages = [];
+										window.dispatchEvent(new CustomEvent("piggy:session-clear"));
+									}
+									sh.setState(patch);
+								}
+								renderList();
+							} catch {}
+						};
+
+						actions.append(pinBtn, renBtn, delBtn);
+						rowWrap.append(row, actions);
+						durSection.append(rowWrap);
 					}
 				}
 				list.append(durSection);
@@ -2459,7 +2594,7 @@ function renderBasicMarkdown(text: string): string {
 			i++;
 		}
 		const joined = paraLines.join("<br>").replace(/^(<br>)+|(<br>)+$/g, "");
-		if (joined) out.push(joined);
+		if (joined) out.push("<p>" + joined + "</p>");
 	}
 
 	return out
@@ -2732,228 +2867,120 @@ function createToolCopyButton(getText: () => string, title: string): HTMLButtonE
 	return btn;
 }
 
-function renderBashToolCard(tc: ToolCallItem): HTMLElement {
+function formatCallWords(tc: ToolCallItem): string {
+	const argsObj = parseToolArgs(tc.args);
+	if (argsObj) {
+		for (const val of Object.values(argsObj)) {
+			if (typeof val === "string" && val.length > 0 && val.length <= 120) {
+				return tc.name + " " + val;
+			}
+		}
+	}
+	return tc.name;
+}
+
+function callStatusWord(status: string): string {
+	switch (status) {
+		case "running":
+		case "pending":
+			return "Running";
+		case "parked":
+			return "Waiting";
+		case "err":
+		case "error":
+			return "Failed";
+		case "interrupted":
+			return "Interrupted";
+		case "cancelled":
+			return "Cancelled";
+		default:
+			return "";
+	}
+}
+
+function renderUpstreamCallCard(tc: ToolCallItem): HTMLElement {
+	const statusAttr = tc.status === "err" ? "error" : (tc.status === "ok" ? "done" : tc.status);
 	const card = document.createElement("div");
-	card.className = "pg-tool-card pg-tool-card-bash";
-	card.style.cssText =
-		"border:1px solid var(--border);border-radius:10px;overflow:hidden;" +
-		"background:var(--bg-elev);font-size:12px;";
+	card.className = "pg-call-card";
+	card.dataset.transcriptCall = tc.name;
+	card.dataset.status = statusAttr;
+
+	const head = document.createElement("p");
+	head.className = "pg-call-head";
+	const words = document.createElement("span");
+	words.className = "pg-call-words";
+	words.textContent = formatCallWords(tc);
+	words.title = words.textContent;
+	const statusEl = document.createElement("span");
+	statusEl.className = "pg-call-status";
+	statusEl.textContent = callStatusWord(tc.status);
+	head.append(words, statusEl);
+	card.append(head);
+
+	const detail = document.createElement("div");
+	detail.className = "pg-call-detail";
 
 	const argsObj = parseToolArgs(tc.args);
-	const cmd = String(argsObj?.command || argsObj?.cmd || argsObj?.script || tc.args || "").trim();
-
-	const header = document.createElement("div");
-	header.style.cssText =
-		"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-		"padding:6px 10px;background:var(--bg-hover);border-bottom:1px solid var(--border);";
-
-	const cmdEl = document.createElement("code");
-	cmdEl.textContent = "$ " + (cmd || tc.name);
-	cmdEl.title = cmd || tc.name;
-	cmdEl.style.cssText =
-		"font-family:var(--pg-font-mono, monospace);font-size:11.5px;font-weight:600;color:var(--text);" +
-		"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;";
-
-	const right = document.createElement("div");
-	right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
-	const copyPayload = tc.result ? (cmd ? ("$ " + cmd + "\n" + tc.result) : tc.result) : (cmd || tc.name);
-	right.append(
-		createToolCopyButton(() => copyPayload, "Copy command and output"),
-		createStatusPill(tc.status),
-	);
-
-	header.append(cmdEl, right);
-	card.append(header);
+	const argsText = argsObj ? JSON.stringify(argsObj, null, 2) : (tc.args || "");
+	if (argsText) {
+		const argsCap = document.createElement("p");
+		argsCap.className = "pg-call-caption";
+		argsCap.textContent = "Arguments";
+		const argsPre = document.createElement("pre");
+		argsPre.className = "pg-call-snippet";
+		argsPre.textContent = argsText;
+		detail.append(argsCap, argsPre);
+	}
 
 	if (tc.result) {
-		const pre = document.createElement("pre");
-		pre.textContent = tc.result;
-		pre.style.cssText =
-			"margin:0;padding:8px 10px;background:#0b1412;color:#d6e9e2;" +
-			"font-family:var(--pg-font-mono, monospace);font-size:11px;line-height:1.45;" +
-			"max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-word;";
-		card.append(pre);
+		const outCap = document.createElement("p");
+		outCap.className = "pg-call-caption";
+		outCap.textContent = "Output";
+		detail.append(outCap);
+
+		const lines = tc.result.split("\n");
+		const isEditOrDiff = tc.name.toLowerCase() === "edit" || tc.name.toLowerCase() === "edit_file" ||
+			lines.some((l) => l.startsWith("@@") || l.startsWith("+++ ") || l.startsWith("--- "));
+		if (isEditOrDiff) {
+			const diffBox = document.createElement("div");
+			diffBox.className = "pg-call-diff";
+			for (const line of lines.slice(0, 120)) {
+				const row = document.createElement("div");
+				let cls = "pg-diff-line";
+				if (line.startsWith("+") && !line.startsWith("+++")) cls += " add";
+				else if (line.startsWith("-") && !line.startsWith("---")) cls += " del";
+				else if (line.startsWith("@@")) cls += " hunk";
+				row.className = cls;
+				row.textContent = line || " ";
+				diffBox.append(row);
+			}
+			detail.append(diffBox);
+		} else {
+			const outPre = document.createElement("pre");
+			outPre.className = "pg-call-snippet";
+			outPre.textContent = tc.result;
+			detail.append(outPre);
+		}
 	}
+
+	card.append(detail);
 	return card;
+}
+
+function renderBashToolCard(tc: ToolCallItem): HTMLElement {
+	return renderUpstreamCallCard(tc);
 }
 
 function renderFileToolCard(tc: ToolCallItem): HTMLElement {
-	const card = document.createElement("details");
-	card.className = "pg-tool-card pg-tool-card-file";
-	card.open = tc.status === "err" || tc.name.toLowerCase() === "edit";
-	card.style.cssText =
-		"border:1px solid var(--border);border-radius:10px;overflow:hidden;" +
-		"background:var(--bg-elev);font-size:12px;";
-
-	const argsObj = parseToolArgs(tc.args);
-	const filePath = String(argsObj?.path || argsObj?.file_path || argsObj?.filePath || argsObj?.file || "").trim();
-	const previewText = tc.result || (argsObj && typeof argsObj.content === "string" ? argsObj.content : "") || tc.args;
-
-	const summary = document.createElement("summary");
-	summary.style.cssText =
-		"display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;" +
-		"padding:6px 10px;list-style:none;user-select:none;";
-
-	const left = document.createElement("div");
-	left.style.cssText = "display:flex;align-items:center;gap:7px;min-width:0;flex:1;";
-
-	const opBadge = document.createElement("span");
-	opBadge.textContent = tc.name;
-	opBadge.style.cssText =
-		"font-family:var(--pg-font-mono, monospace);font-size:10.5px;font-weight:700;" +
-		"padding:1px 6px;border-radius:5px;background:var(--bg-hover);color:var(--accent);flex-shrink:0;";
-
-	const pathBadge = document.createElement("code");
-	pathBadge.textContent = filePath || "(file)";
-	pathBadge.title = filePath;
-	pathBadge.style.cssText =
-		"font-family:var(--pg-font-mono, monospace);font-size:11.5px;color:var(--text);" +
-		"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;";
-
-	left.append(opBadge, pathBadge);
-
-	const right = document.createElement("div");
-	right.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
-	right.append(
-		createToolCopyButton(() => previewText || filePath || tc.name, "Copy file preview"),
-		createStatusPill(tc.status),
-	);
-
-	summary.append(left, right);
-	card.append(summary);
-
-	if (previewText) {
-		const body = document.createElement("div");
-		body.style.cssText =
-			"border-top:1px solid var(--border);background:var(--bg);padding:6px 0;" +
-			"font-family:var(--pg-font-mono, monospace);font-size:11px;line-height:1.45;" +
-			"max-height:220px;overflow:auto;";
-		const lines = previewText.split("\n").slice(0, 80);
-		const showGutter = lines.length > 1;
-		const looksDiff = lines.some((l) => l.startsWith("@@") || l.startsWith("+++") || l.startsWith("---")) ||
-			(lines.some((l) => l.startsWith("+") && !l.startsWith("+++")) && lines.some((l) => l.startsWith("-") && !l.startsWith("---")));
-		for (let i = 0; i < lines.length; i++) {
-			const line = lines[i];
-			const row = document.createElement("div");
-			let rowBg = "";
-			let rowFg = "var(--text-muted)";
-			let rowWeight = "";
-			if (looksDiff) {
-				if (line.startsWith("+") && !line.startsWith("+++")) {
-					rowBg = "background:rgba(37,201,155,0.14);";
-					rowFg = "var(--accent, #25c99b)";
-				} else if (line.startsWith("-") && !line.startsWith("---")) {
-					rowBg = "background:rgba(244,148,140,0.14);";
-					rowFg = "var(--err, #f4948c)";
-				} else if (line.startsWith("@@")) {
-					rowFg = "var(--text-dim)";
-					rowWeight = "font-weight:600;";
-				}
-			}
-			if (showGutter) {
-				row.style.cssText = "display:flex;align-items:flex-start;" + rowBg + "color:" + rowFg + ";" + rowWeight;
-				const gutter = document.createElement("span");
-				gutter.textContent = String(i + 1);
-				gutter.style.cssText =
-					"user-select:none;flex-shrink:0;min-width:34px;padding:0 8px 0 6px;text-align:right;" +
-					"color:var(--text-dim);opacity:0.65;border-right:1px solid var(--border);margin-right:8px;" +
-					"font-variant-numeric:tabular-nums;";
-				const codeSpan = document.createElement("span");
-				codeSpan.textContent = line || " ";
-				codeSpan.style.cssText = "flex:1;min-width:0;padding-right:10px;white-space:pre-wrap;word-break:break-word;";
-				row.append(gutter, codeSpan);
-			} else {
-				row.textContent = line || " ";
-				row.style.cssText = "padding:0 10px;white-space:pre-wrap;word-break:break-word;" + rowBg + "color:" + rowFg + ";" + rowWeight;
-			}
-			body.append(row);
-		}
-		card.append(body);
-	}
-	return card;
+	return renderUpstreamCallCard(tc);
 }
 
 function renderSearchToolCard(tc: ToolCallItem): HTMLElement {
-	const card = document.createElement("details");
-	card.className = "pg-tool-card pg-tool-card-search";
-	card.style.cssText =
-		"border:1px solid var(--border);border-radius:10px;overflow:hidden;" +
-		"background:var(--bg-elev);font-size:12px;";
-
-	const argsObj = parseToolArgs(tc.args);
-	const query = String(argsObj?.pattern || argsObj?.query || argsObj?.glob || argsObj?.path || tc.args || "").trim();
-	const resultLines = tc.result ? tc.result.split("\n").filter((l) => l.trim().length > 0) : [];
-
-	const summary = document.createElement("summary");
-	summary.style.cssText =
-		"display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;" +
-		"padding:6px 10px;list-style:none;user-select:none;";
-
-	const left = document.createElement("div");
-	left.style.cssText = "display:flex;align-items:center;gap:7px;min-width:0;flex:1;";
-
-	const opBadge = document.createElement("span");
-	opBadge.textContent = tc.name;
-	opBadge.style.cssText =
-		"font-family:var(--pg-font-mono, monospace);font-size:10.5px;font-weight:700;" +
-		"padding:1px 6px;border-radius:5px;background:var(--bg-hover);color:var(--text-muted);flex-shrink:0;";
-
-	const queryPill = document.createElement("code");
-	queryPill.textContent = query || "*";
-	queryPill.title = query;
-	queryPill.style.cssText =
-		"font-family:var(--pg-font-mono, monospace);font-size:11px;padding:1px 7px;border-radius:999px;" +
-		"background:var(--bg);border:1px solid var(--border);color:var(--text);" +
-		"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px;";
-
-	const countSpan = document.createElement("span");
-	countSpan.textContent = resultLines.length + (resultLines.length === 1 ? " match" : " matches");
-	countSpan.style.cssText = "font-size:11px;color:var(--text-dim);flex-shrink:0;";
-
-	left.append(opBadge, queryPill, countSpan);
-	summary.append(left, createStatusPill(tc.status));
-	card.append(summary);
-
-	if (tc.result) {
-		const pre = document.createElement("pre");
-		pre.textContent = tc.result;
-		pre.style.cssText =
-			"margin:0;padding:8px 10px;border-top:1px solid var(--border);background:var(--bg);" +
-			"font-family:var(--pg-font-mono, monospace);font-size:11px;line-height:1.45;" +
-			"max-height:180px;overflow:auto;white-space:pre-wrap;color:var(--text-muted);";
-		card.append(pre);
-	}
-	return card;
+	return renderUpstreamCallCard(tc);
 }
 
 function renderFallbackToolCard(tc: ToolCallItem): HTMLElement {
-	const tcDetails = document.createElement("details");
-	tcDetails.style.cssText =
-		"padding:5px 10px;border:1px solid var(--border);border-radius:9px;" +
-		"background:var(--bg-elev);font-size:12px;";
-	const tcSummary = document.createElement("summary");
-	tcSummary.textContent = tc.name + " · " + tc.status;
-	tcSummary.style.cssText =
-		"cursor:pointer;font-family:var(--pg-font-mono, monospace);font-size:11.5px;font-weight:600;color:" +
-		(tc.status === "err" ? "var(--err, #f4948c)" : "var(--text-muted)") + ";";
-	tcDetails.append(tcSummary);
-	if (tc.args) {
-		const argsPre = document.createElement("pre");
-		argsPre.textContent = tc.args;
-		argsPre.style.cssText =
-			"margin:6px 0 0;padding:6px 8px;background:var(--bg);border-radius:6px;" +
-			"max-height:120px;overflow:auto;font-size:11px;white-space:pre-wrap;color:var(--text-muted);";
-		tcDetails.append(argsPre);
-	}
-	if (tc.result) {
-		const resPre = document.createElement("pre");
-		resPre.textContent = tc.result;
-		resPre.style.cssText =
-			"margin:6px 0 0;padding:6px 8px;background:var(--bg);border-radius:6px;" +
-			"max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap;";
-		tcDetails.append(resPre);
-	}
-	return tcDetails;
+	return renderUpstreamCallCard(tc);
 }
 
 function mountToolCard(tc: ToolCallItem, sh: any): HTMLElement {
@@ -3016,23 +3043,35 @@ export default defineFacet(() => {
 			// Minimal SessionHeader (upstream session-header.tsx)
 			const sessionHeader = document.createElement("div");
 			sessionHeader.className = "piggy-session-header";
+			sessionHeader.dataset.codingSessionHeader = "";
 			sessionHeader.style.cssText =
 				"display:flex;align-items:center;justify-content:space-between;gap:10px;" +
-				"padding:9px 20px;border-bottom:1px solid var(--border);background:var(--bg);flex-shrink:0;";
+				"padding:16px 20px 8px;border-bottom:0;background:var(--bg);flex-shrink:0;";
 
 			const shLeft = document.createElement("div");
 			shLeft.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;";
+
+			const mobileRailBtn = document.createElement("button");
+			mobileRailBtn.type = "button";
+			mobileRailBtn.className = "pg-mobile-rail-btn";
+			mobileRailBtn.textContent = "☰";
+			mobileRailBtn.title = "Open sessions drawer";
+			mobileRailBtn.setAttribute("aria-label", "Open sessions drawer");
+			mobileRailBtn.onclick = () => {
+				window.dispatchEvent(new CustomEvent("piggy:toggle-sidebar"));
+			};
 
 			const statusDot = document.createElement("span");
 			statusDot.style.cssText =
 				"width:8px;height:8px;border-radius:999px;background:var(--accent);flex-shrink:0;";
 
-			const shTitle = document.createElement("span");
+			const shTitle = document.createElement("h2");
 			shTitle.textContent = "New session";
 			shTitle.style.cssText =
-				"font-size:13.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+				"margin:0;font-size:18px;line-height:24px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 
 			const shPill = document.createElement("span");
+			shPill.dataset.piggyPill = "";
 			shPill.style.cssText =
 				"display:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;flex-shrink:0;" +
 				"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
@@ -3051,8 +3090,7 @@ export default defineFacet(() => {
 				}
 			};
 
-			shLeft.append(statusDot, shTitle, shPill, shParentBtn);
-
+			shLeft.append(mobileRailBtn, statusDot, shTitle, shPill, shParentBtn);
 			const shRight = document.createElement("div");
 			shRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;position:relative;";
 
@@ -3065,12 +3103,13 @@ export default defineFacet(() => {
 			headerExtRightSlot.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
 			const shSettingsBtn = document.createElement("button");
 			shSettingsBtn.type = "button";
-			shSettingsBtn.textContent = "⚙";
+			shSettingsBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 			shSettingsBtn.title = "Session settings";
 			shSettingsBtn.setAttribute("aria-label", "Session settings");
 			shSettingsBtn.style.cssText =
-				"display:none;background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
-				"border-radius:7px;padding:3px 8px;font-size:12px;font-weight:600;cursor:pointer;";
+				"display:none;align-items:center;justify-content:center;width:28px;height:28px;" +
+				"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:0;cursor:pointer;";
 
 			const settingsPopover = document.createElement("div");
 			settingsPopover.className = "piggy-session-settings-popover";
@@ -3120,6 +3159,7 @@ export default defineFacet(() => {
 
 			const shInspectorBtn = document.createElement("button");
 			shInspectorBtn.type = "button";
+			shInspectorBtn.dataset.piggyInspectorToggle = "";
 			shInspectorBtn.textContent = "Workspace";
 			shInspectorBtn.title = "Toggle workspace inspector";
 			shInspectorBtn.style.cssText =
@@ -3136,10 +3176,12 @@ export default defineFacet(() => {
 			headerExtBannerSlot.className = "piggy-transcript-banner-ext";
 			headerExtBannerSlot.style.cssText = "display:flex;flex-direction:column;flex-shrink:0;";
 			const timeline = document.createElement("div");
+			timeline.className = "pg-transcript-timeline";
+			timeline.dataset.transcriptScroller = "";
 			timeline.setAttribute("role", "log");
 			timeline.setAttribute("aria-label", "Conversation transcript");
 			timeline.style.cssText =
-				"flex:1;min-height:0;overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;gap:20px;";
+				"flex:1;min-height:0;overflow-y:auto;padding:8px 20px;display:flex;flex-direction:column;gap:16px;";
 			const jumpLatestBtn = document.createElement("button");
 			jumpLatestBtn.type = "button";
 			jumpLatestBtn.className = "pg-jump-latest";
@@ -3383,8 +3425,10 @@ export default defineFacet(() => {
 					const conv = Array.isArray(st.durableConversations)
 						? st.durableConversations.find((c: any) => c.id === st.activeDurableId)
 						: null;
-					shTitle.textContent = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
+					const durTitle = (st.activeSessionTitle && String(st.activeSessionTitle)) ||
 						("Durable " + String(st.activeDurableId).slice(0, 8));
+					shTitle.textContent = durTitle;
+					shSettingsBtn.setAttribute("aria-label", "Settings of " + durTitle);
 					shPill.textContent = conv?.parentId ? "Durable · ↳ fork" : "Durable";
 					shPill.style.display = "inline-flex";
 					shSettingsBtn.style.display = "inline-flex";
@@ -3434,6 +3478,49 @@ export default defineFacet(() => {
 
 			const fillAssistantBody = (wrap: HTMLElement, turn: TurnItem, shNow: any, isLastTurn: boolean, activeDurId = "") => {
 				wrap.innerHTML = "";
+				if (turn.tools.length > 0) {
+					const runningCount = turn.tools.filter((tc) => tc.status === "running").length;
+					const failedCount = turn.tools.filter((tc) => tc.status === "err").length;
+					const ticker = document.createElement("details");
+					ticker.className = "pg-activity-ticker";
+					ticker.dataset.transcriptActivity = "";
+					ticker.style.marginBottom = "12px";
+					if (runningCount > 0) {
+						ticker.open = true;
+						ticker.dataset.running = "";
+					}
+					const sum = document.createElement("summary");
+					const stepsIcon = document.createElement("span");
+					stepsIcon.className = "pg-ticker-icon";
+					stepsIcon.setAttribute("aria-hidden", "true");
+					stepsIcon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+					const wordsSpan = document.createElement("span");
+					wordsSpan.className = "pg-ticker-words";
+					const n = turn.tools.length;
+					wordsSpan.textContent = runningCount > 0
+						? ("Running " + (n === 1 ? "1 tool" : n + " tools"))
+						: ("Used " + (n === 1 ? "1 tool" : n + " tools"));
+					sum.append(stepsIcon, wordsSpan);
+					if (failedCount > 0) {
+						const failSpan = document.createElement("span");
+						failSpan.className = "pg-ticker-failures";
+						failSpan.textContent = failedCount + " failed";
+						sum.append(failSpan);
+					}
+					const chev = document.createElement("span");
+					chev.className = "pg-ticker-chevron";
+					chev.setAttribute("aria-hidden", "true");
+					chev.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+					sum.append(chev);
+
+					const list = document.createElement("div");
+					list.className = "pg-activity-ticker-list";
+					for (const tc of turn.tools) {
+						list.append(mountToolCard(tc, shNow));
+					}
+					ticker.append(sum, list);
+					wrap.append(ticker);
+				}
 				if (turn.thinking) {
 					const details = document.createElement("details");
 					details.className = "pg-thought-details";
@@ -3443,47 +3530,15 @@ export default defineFacet(() => {
 					const pre = document.createElement("pre");
 					pre.textContent = turn.thinking;
 					pre.style.cssText =
-						"white-space:pre-wrap;margin:6px 0 2px;font-family:var(--pg-font-mono, monospace);font-size:11.5px;color:var(--text-muted);";
+						"white-space:pre-wrap;margin:6px 0 2px;font-family:var(--pg-font-mono, monospace);font-size:12px;color:var(--text-muted);";
 					details.append(summary, pre);
 					wrap.append(details);
-				}
-
-				if (turn.tools.length > 0) {
-					const runningCount = turn.tools.filter((tc) => tc.status === "running").length;
-					const failedCount = turn.tools.filter((tc) => tc.status === "err").length;
-					if (turn.tools.length > 1) {
-						const ticker = document.createElement("details");
-						ticker.className = "pg-activity-ticker";
-						ticker.dataset.transcriptActivity = "";
-						if (runningCount > 0) ticker.open = true;
-						const sum = document.createElement("summary");
-						const counts = new Map<string, number>();
-						for (const tc of turn.tools) {
-							const k = tc.name.toLowerCase();
-							counts.set(k, (counts.get(k) || 0) + 1);
-						}
-						const parts = Array.from(counts.entries()).map(([n, c]) => (c > 1 ? c + " " + n : n));
-						sum.textContent = (runningCount > 0 ? "Running " : "Used ") + parts.join(", ") +
-							(failedCount > 0 ? " · " + failedCount + " failed" : "");
-						const list = document.createElement("div");
-						list.className = "pg-activity-ticker-list";
-						for (const tc of turn.tools) {
-							list.append(mountToolCard(tc, shNow));
-						}
-						ticker.append(sum, list);
-						wrap.append(ticker);
-					} else {
-						const toolsRow = document.createElement("div");
-						toolsRow.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-						toolsRow.append(mountToolCard(turn.tools[0], shNow));
-						wrap.append(toolsRow);
-					}
 				}
 				const prose = document.createElement("div");
 				prose.className = "pg-prose";
 				const isStreamingThis = Boolean(transcriptState.streaming && isLastTurn);
 				prose.style.cssText =
-					"color:var(--text);font-size:15px;line-height:1.6;word-break:break-word;";
+					"color:var(--text);font-size:16px;line-height:24px;overflow-wrap:anywhere;";
 				if (isStreamingThis) prose.classList.add("pg-streaming-cursor");
 				prose.innerHTML = renderBasicMarkdown(turn.text || (isStreamingThis ? "" : ""));
 				wrap.append(prose);
@@ -3536,15 +3591,10 @@ export default defineFacet(() => {
 					quoteBtn.onpointerdown = keepFocus;
 					quoteBtn.onmousedown = keepFocus;
 					quoteBtn.onclick = () => {
-						const ta = document.querySelector<HTMLTextAreaElement>("textarea");
-						if (!ta) return;
-						const quoted = turn.text.trim().split("\n").map((l) => "> " + l).join("\n") + "\n\n";
-						ta.value = ta.value ? (ta.value.replace(/\s+$/, "") + "\n\n" + quoted) : quoted;
-						ta.dispatchEvent(new Event("input", { bubbles: true }));
-						ta.focus();
-						ta.selectionStart = ta.selectionEnd = ta.value.length;
+						window.dispatchEvent(new CustomEvent("piggy:composer-quote", {
+							detail: { key: turn.id, markdown: turn.text },
+						}));
 					};
-
 					footer.append(copyBtn, quoteBtn);
 					if (activeDurId && turn.entryId) {
 						const forkBtn = document.createElement("button");
@@ -3601,23 +3651,43 @@ export default defineFacet(() => {
 				wrap.dataset.turnId = turn.id;
 				wrap.style.cssText = isUser
 					? "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;"
-					: "align-self:flex-start;width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px;";
+					: "align-self:flex-start;width:100%;max-width:744px;display:flex;flex-direction:column;gap:4px;";
 
 				const timeInfo = formatShortTime(turn.timestamp);
 				if (isUser) {
 					const bubble = document.createElement("div");
 					bubble.style.cssText =
-						"padding:10px 14px;border-radius:14px 14px 4px 14px;" +
+						"padding:8px 14px;border-radius:14px 14px 4px 14px;" +
 						"background:var(--bg-hover);border:1px solid var(--border);" +
-						"color:var(--text);font-size:15px;line-height:1.5;word-break:break-word;display:flex;flex-direction:column;gap:4px;";
-					const body = document.createElement("div");
-					body.innerHTML = renderBasicMarkdown(turn.text);
-					bubble.append(body);
+						"color:var(--text);font-size:16px;line-height:24px;word-break:break-word;display:flex;flex-direction:column;gap:2px;";
+					// Upstream quote-text.ts: split leading > quote lines into styled quote reference
+					const rawLines = turn.text.split("\n");
+					let qi = 0;
+					const quoteLines: string[] = [];
+					while (qi < rawLines.length && /^ {0,3}>/.test(rawLines[qi])) {
+						quoteLines.push(rawLines[qi].replace(/^ {0,3}> ?/, ""));
+						qi++;
+					}
+					while (qi < rawLines.length && rawLines[qi].trim() === "") qi++;
+					if (quoteLines.length > 0) {
+						const qEl = document.createElement("blockquote");
+						qEl.className = "pg-user-quote";
+						qEl.dataset.messageQuote = "";
+						qEl.textContent = quoteLines.join(" ").replace(/\s+/g, " ").trim();
+						bubble.append(qEl);
+					}
+					const bodyText = quoteLines.length > 0 ? rawLines.slice(qi).join("\n") : turn.text;
+					if (bodyText) {
+						const body = document.createElement("p");
+						body.style.cssText = "margin:0;white-space:pre-wrap;";
+						body.textContent = bodyText;
+						bubble.append(body);
+					}
 					if (timeInfo) {
 						const timeEl = document.createElement("time");
 						timeEl.dateTime = timeInfo.iso;
 						timeEl.textContent = timeInfo.label;
-						timeEl.style.cssText = "align-self:flex-end;font-size:12px;color:var(--text-dim);";
+						timeEl.style.cssText = "align-self:flex-end;font-size:12px;line-height:16px;color:var(--text-dim);";
 						bubble.append(timeEl);
 					}
 					wrap.append(bubble);
@@ -3798,7 +3868,7 @@ export default defineFacet(() => {
 				}
 
 				const col = document.createElement("div");
-				col.style.cssText = "max-width:780px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;";
+				col.style.cssText = "max-width:744px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px;";
 				renderedCol = col;
 
 				const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
@@ -4030,10 +4100,101 @@ export default defineFacet(() => {
 			el.innerHTML = "";
 
 			const wrap = document.createElement("div");
+			wrap.className = "pg-composer-outer";
+			wrap.dataset.composer = "";
 			wrap.style.cssText = "background:var(--bg);padding:8px 20px 14px;";
 
 			const inner = document.createElement("div");
-			inner.style.cssText = "max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:8px;";
+			inner.style.cssText = "max-width:744px;margin:0 auto;display:flex;flex-direction:column;gap:8px;";
+
+			const noticeHost = document.createElement("div");
+			noticeHost.dataset.composerNotice = "";
+			noticeHost.style.display = "none";
+
+			const chipsRow = document.createElement("div");
+			chipsRow.className = "pg-composer-chips";
+			chipsRow.style.display = "none";
+
+			interface ComposerChipItem {
+				kind: "paste" | "quote";
+				id: string;
+				label: string;
+				text: string;
+			}
+			const chips: ComposerChipItem[] = [];
+			const promptHistory: string[] = [];
+			let historyIdx = -1;
+			let historyScratch = "";
+
+			const showComposerNotice = (msg: string) => {
+				noticeHost.innerHTML = "";
+				if (!msg) {
+					noticeHost.style.display = "none";
+					return;
+				}
+				const boxN = document.createElement("div");
+				boxN.className = "pg-composer-notice";
+				boxN.setAttribute("role", "alert");
+				const spanN = document.createElement("span");
+				spanN.textContent = msg;
+				const closeN = document.createElement("button");
+				closeN.type = "button";
+				closeN.textContent = "×";
+				closeN.setAttribute("aria-label", "Dismiss notice");
+				closeN.className = "pg-composer-chip-x";
+				closeN.onclick = () => {
+					noticeHost.style.display = "none";
+					noticeHost.innerHTML = "";
+				};
+				boxN.append(spanN, closeN);
+				noticeHost.append(boxN);
+				noticeHost.style.display = "block";
+			};
+
+			const renderChips = () => {
+				chipsRow.innerHTML = "";
+				if (chips.length === 0) {
+					chipsRow.style.display = "none";
+					return;
+				}
+				chipsRow.style.display = "flex";
+				for (let i = 0; i < chips.length; i++) {
+					const ch = chips[i];
+					const pill = document.createElement("span");
+					pill.className = "pg-composer-chip";
+					pill.dataset.composerChip = ch.kind;
+					pill.title = ch.text.slice(0, 300);
+					const lbl = document.createElement("span");
+					lbl.className = "pg-composer-chip-label";
+					lbl.textContent = ch.label;
+					const rm = document.createElement("button");
+					rm.type = "button";
+					rm.className = "pg-composer-chip-x";
+					rm.textContent = "×";
+					rm.setAttribute("aria-label", "Remove " + ch.label);
+					rm.onclick = () => {
+						chips.splice(i, 1);
+						renderChips();
+						syncControls();
+					};
+					pill.append(lbl, rm);
+					chipsRow.append(pill);
+				}
+			};
+
+			const composeSubmitText = (): string => {
+				const parts: string[] = [];
+				for (const ch of chips) {
+					if (ch.kind === "quote") {
+						parts.push(ch.text.trim().split("\n").map((l) => "> " + l).join("\n"));
+					} else {
+						parts.push(ch.text);
+					}
+				}
+				const typed = textarea.value.trim();
+				if (typed) parts.push(typed);
+				return parts.join("\n\n").trim();
+			};
 
 			// Floating rounded SessionComposer box + autocomplete wrapper
 			const boxWrap = document.createElement("div");
@@ -4048,15 +4209,17 @@ export default defineFacet(() => {
 				"overflow-y:auto;padding:4px;";
 
 			const box = document.createElement("div");
+			box.className = "pg-composer-box";
 			box.style.cssText =
-				"display:flex;align-items:center;gap:8px;" +
-				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;padding:10px 12px;";
+				"display:flex;align-items:flex-end;gap:8px;min-height:82px;" +
+				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;padding:12px 14px;";
 			const textarea = document.createElement("textarea");
 			textarea.rows = 1;
 			textarea.placeholder = "Message the agent…";
+			textarea.setAttribute("aria-label", "Message");
 			textarea.style.cssText =
-				"flex:1;border:0;background:transparent;color:var(--text);font-family:var(--pg-font-sans, sans-serif);" +
-				"font-size:14px;line-height:24px;height:28px;padding:2px 4px;margin:0;box-sizing:border-box;max-height:180px;resize:none;outline:none;overflow-y:auto;";
+				"flex:1;align-self:flex-start;border:0;background:transparent;color:var(--text);font-family:var(--pg-font-sans, sans-serif);" +
+				"font-size:16px;line-height:24px;height:28px;padding:2px 4px;margin:0;box-sizing:border-box;max-height:180px;resize:none;outline:none;overflow-y:auto;";
 
 			const getDraftKey = (st?: any): string => {
 				const s = st || (sh && typeof sh.getState === "function" ? sh.getState() : null);
@@ -4288,9 +4451,9 @@ export default defineFacet(() => {
 
 			// Subtle footer row: Model + Backend pickers (upstream rule: composer is the one place for model/backend)
 			const toolbar = document.createElement("div");
+			toolbar.className = "pg-composer-toolbar";
 			toolbar.style.cssText =
 				"display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 4px;";
-
 			const pickers = document.createElement("div");
 			pickers.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0;";
 
@@ -4436,8 +4599,15 @@ export default defineFacet(() => {
 			toolbar.append(pickers);
 
 			const submit = () => {
-				const val = textarea.value;
-				if (!val.trim() || transcriptState.streaming) return;
+				const val = composeSubmitText();
+				if (!val || transcriptState.streaming) return;
+				showComposerNotice("");
+				if (promptHistory.length === 0 || promptHistory[promptHistory.length - 1] !== val) {
+					promptHistory.push(val);
+					if (promptHistory.length > 50) promptHistory.shift();
+				}
+				historyIdx = -1;
+				historyScratch = "";
 				if (sh && typeof sh.getComposerExts === "function") {
 					for (const ext of sh.getComposerExts()) {
 						if (typeof ext.onSubmitted === "function") {
@@ -4450,11 +4620,73 @@ export default defineFacet(() => {
 					window.clearTimeout(draftTimer);
 					draftTimer = null;
 				}
+				const prevTyped = textarea.value;
+				const prevChips = chips.slice();
+				chips.length = 0;
+				renderChips();
 				saveDraftNow(currentDraftKey, "");
 				textarea.value = "";
 				textarea.style.height = "28px";
-				void sendPromptSSE(val);
+				syncControls();
+				void sendPromptSSE(val).then(() => {
+					const last = transcriptState.turns[transcriptState.turns.length - 1];
+					if (last && last.role === "assistant" && last.error && !last.text) {
+						showComposerNotice(last.error);
+						if (!textarea.value && prevTyped) {
+							textarea.value = prevTyped;
+							resizeTextarea();
+						}
+						if (chips.length === 0 && prevChips.length > 0) {
+							chips.push(...prevChips);
+							renderChips();
+						}
+						syncControls();
+					}
+				});
 			};
+
+			textarea.addEventListener("paste", (ev: ClipboardEvent) => {
+				const text = ev.clipboardData ? ev.clipboardData.getData("text/plain") : "";
+				if (!text) return;
+				const lines = text.split("\n").length;
+				if (lines > 10) {
+					ev.preventDefault();
+					chips.push({
+						kind: "paste",
+						id: "paste-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+						label: "Pasted | " + lines + " lines",
+						text,
+					});
+					renderChips();
+					syncControls();
+				}
+			});
+
+			const onComposerQuote = (ev: Event) => {
+				const detail = (ev as CustomEvent).detail || {};
+				const md = String(detail.markdown || "").trim();
+				if (!md) return;
+				const key = String(detail.key || md.slice(0, 32));
+				const lines = md.split("\n").length;
+				if (md.length > 200 || lines > 3) {
+					const id = "quote:" + key;
+					if (!chips.some((c) => c.id === id)) {
+						const plain = md.replace(/[#>*_~]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+						chips.push({ kind: "quote", id, label: "Quoted response: " + plain, text: md });
+						renderChips();
+						syncControls();
+					}
+				} else {
+					const quoted = md.split("\n").map((l) => "> " + l).join("\n") + "\n\n";
+					textarea.value = textarea.value ? (textarea.value.replace(/\s+$/, "") + "\n\n" + quoted) : quoted;
+					resizeTextarea();
+					saveDraftNow(currentDraftKey, textarea.value);
+					syncControls();
+				}
+				textarea.focus();
+				textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+			};
+			window.addEventListener("piggy:composer-quote", onComposerQuote);
 
 			sendBtn.onclick = submit;
 			stopBtn.onclick = () => {
@@ -4495,11 +4727,38 @@ export default defineFacet(() => {
 						}
 					}
 				}
+				// Prompt history recall on ArrowUp / ArrowDown at caret boundaries
+				if (e.key === "ArrowUp" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && promptHistory.length > 0 && textarea.selectionStart === 0 && textarea.selectionEnd === 0) {
+					e.preventDefault();
+					if (historyIdx === -1) {
+						historyScratch = textarea.value;
+						historyIdx = promptHistory.length - 1;
+					} else if (historyIdx > 0) {
+						historyIdx--;
+					}
+					textarea.value = promptHistory[historyIdx] || "";
+					resizeTextarea();
+					syncControls();
+					return;
+				}
+				if (e.key === "ArrowDown" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && historyIdx !== -1 && textarea.selectionStart === textarea.value.length) {
+					e.preventDefault();
+					if (historyIdx < promptHistory.length - 1) {
+						historyIdx++;
+						textarea.value = promptHistory[historyIdx] || "";
+					} else {
+						historyIdx = -1;
+						textarea.value = historyScratch;
+					}
+					resizeTextarea();
+					syncControls();
+					return;
+				}
 				const isCoarsePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 				if (e.key === "Enter" && !e.shiftKey && (!isCoarsePointer || e.metaKey || e.ctrlKey)) {
 					e.preventDefault();
 					submit();
-				} else if (e.key === "Escape" && textarea.value === "" && transcriptState.streaming) {
+				} else if (e.key === "Escape" && textarea.value === "" && chips.length === 0 && transcriptState.streaming) {
 					e.preventDefault();
 					void stopActiveRun();
 				}
@@ -4568,7 +4827,7 @@ export default defineFacet(() => {
 			const syncControls = () => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
 				const isStreaming = Boolean(transcriptState.streaming || (st && st.streaming));
-				const empty = textarea.value.trim() === "";
+				const empty = textarea.value.trim() === "" && chips.length === 0;
 				const showStop = isStreaming && empty;
 				stopBtn.style.display = showStop ? "inline-block" : "none";
 				sendBtn.style.display = showStop ? "none" : "inline-block";
@@ -4591,6 +4850,7 @@ export default defineFacet(() => {
 					syncThinking(st);
 					syncApprovals(st);
 					syncControls();
+					const nextKey = getDraftKey(st);
 					if (nextKey !== currentDraftKey) {
 						if (draftTimer !== null) {
 							window.clearTimeout(draftTimer);
@@ -4607,11 +4867,12 @@ export default defineFacet(() => {
 
 			box.append(textarea, stopBtn, sendBtn);
 			boxWrap.append(acPopup, box);
-			inner.append(boxWrap, toolbar);
+			inner.append(noticeHost, chipsRow, boxWrap, toolbar);
 			wrap.append(approvalDock, inner);
 			el.append(wrap);
 			return () => {
 				closeAc();
+				window.removeEventListener("piggy:composer-quote", onComposerQuote);
 				if (draftTimer !== null) {
 					window.clearTimeout(draftTimer);
 					draftTimer = null;

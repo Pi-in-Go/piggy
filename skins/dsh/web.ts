@@ -25,8 +25,8 @@ import {
 import { renderSidebar } from "./sidebar";
 import { DshStore } from "./state";
 import { DSH_CSS } from "./styles";
+import { disposeAllTerminals } from "./terminal";
 import { DSH_DARK_TOKENS, DSH_LIGHT_TOKENS, HARNESS_ID, SKIN_ID } from "./tokens";
-
 function buildFontFaceCss(shell: PiggyShell): string {
   const url = (file: string) =>
     typeof shell.pluginAssetUrl === "function"
@@ -193,9 +193,16 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
   const unsubShell = shell.subscribe(paint);
   const unsubStore = store.subscribe(paint);
 
+  if (typeof shell.listTerminals === "function") {
+    void shell.listTerminals().then((res) => {
+      if (res && typeof res.supported === "boolean") {
+        store.set({ terminalSupported: res.supported });
+      }
+    }).catch(() => {});
+  }
+
   const onResize = () => paint();
   window.addEventListener("resize", onResize);
-
   // Web-honourable keyboard shortcuts matching DSH web defaults
   const onKeyDown = (ev: KeyboardEvent) => {
     const mod = ev.metaKey || ev.ctrlKey;
@@ -248,6 +255,7 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
   return () => {
     unsubShell();
     unsubStore();
+    disposeAllTerminals(shell);
     window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("piggy:interactive-request", onInteractiveEvent);
@@ -308,8 +316,19 @@ export default defineFacet((host) => {
       label: "DSH: Toggle Right Sidebar",
       category: "DSH Skin",
       shortcut: "⇧⌘B",
-      keywords: "dsh right sidebar files preview diff",
+      keywords: "dsh right sidebar files preview diff terminal",
       run: () => store.set({ rightbarOpen: !store.get().rightbarOpen }),
+    }),
+    registerPaletteAction({
+      id: "dsh.open-terminal",
+      label: "DSH: Open Terminal Tab",
+      category: "DSH Skin",
+      keywords: "dsh terminal shell pty",
+      run: () => {
+        if (store.get().terminalSupported) {
+          store.openRightTab("terminal", "Terminal");
+        }
+      },
     }),
     registerPaletteAction({
       id: "dsh.toggle-trajectory",
@@ -324,7 +343,6 @@ export default defineFacet((host) => {
     }),
     registerShortcutHelp("DSH Web Skin", "⌘⌥B", "Toggle left sidebar"),
     registerShortcutHelp("DSH Web Skin", "⌘⇧B", "Toggle right sidebar"),
-    registerShortcutHelp("DSH Web Skin", "⌘⌥N", "New session"),
     registerShortcutHelp("DSH Web Skin", "⌘⌥,", "Open Settings"),
     registerShortcutHelp("DSH Web Skin", "⌘/", "Keyboard shortcuts"),
   ];

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"github.com/gorilla/websocket"
 )
 
 func TestSkinDshEndToEnd(t *testing.T) {
@@ -188,6 +189,11 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"respondClarify",
 		"steerRun",
 		"setThinkingLevel",
+		"openTerminal",
+		"listTerminals",
+		"pinSession",
+		"dsh-traj-timeline",
+		"dsh-md-table",
 		"Montserrat",
 		"Into the Unknown",
 	}
@@ -209,12 +215,17 @@ func TestSkinDshEndToEnd(t *testing.T) {
 			t.Fatalf("unexpected forbidden literal %q in @piggy/skin-dsh bundle", forbidden)
 		}
 	}
-	// 4b. Verify bundled Montserrat font assets and full SIL OFL 1.1 text are served via /plugins/<name>/assets/*.
+	// 4b. Verify bundled Montserrat font + xterm.js 6.0.0 assets and licence texts are served via /plugins/<name>/assets/*.
 	for _, assetPath := range []string{
 		"/plugins/@piggy/skin-dsh/assets/montserrat-regular.woff2",
 		"/plugins/@piggy/skin-dsh/assets/montserrat-light.woff2",
 		"/plugins/@piggy/skin-dsh/assets/montserrat-medium.woff2",
 		"/plugins/@piggy/skin-dsh/assets/Montserrat-OFL.txt",
+		"/plugins/@piggy/skin-dsh/assets/xterm.js",
+		"/plugins/@piggy/skin-dsh/assets/addon-fit.js",
+		"/plugins/@piggy/skin-dsh/assets/addon-webgl.js",
+		"/plugins/@piggy/skin-dsh/assets/xterm.css",
+		"/plugins/@piggy/skin-dsh/assets/xterm-LICENSE.txt",
 	} {
 		respAsset, err := http.Get(ts.URL + assetPath)
 		if err != nil {
@@ -517,5 +528,99 @@ printf '%s\n' '{"type":"message_end","usage":{"input":100,"output":25,"cacheRead
 	}
 	if !strings.Contains(string(b), "--thinking high") {
 		t.Fatalf("expected --thinking high forwarded to pig-dsh, got: %s", string(b))
+	}
+}
+
+// TestSkinDshTerminalEchoRoundTrip verifies the DSH skin's terminal API path:
+// GET /api/terminals -> POST /api/terminals -> WebSocket binary echo round trip -> resize -> DELETE.
+func TestSkinDshTerminalEchoRoundTrip(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("integrated PTY terminal is supported on macOS and Linux only (ConPTY not implemented)")
+	}
+	isoRoot := t.TempDir()
+	workDir := filepath.Join(isoRoot, "workspace")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("mkdir workspace: %v", err)
+	}
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// 1. listTerminals reports supported: true
+	listResp, err := http.Get(ts.URL + "/api/terminals")
+	if err != nil {
+		t.Fatalf("GET /api/terminals: %v", err)
+	}
+	var listPayload struct {
+		Supported bool `json:"supported"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listPayload)
+	_ = listResp.Body.Close()
+	if !listPayload.Supported {
+		t.Fatalf("expected GET /api/terminals supported=true on %s", goruntime.GOOS)
+	}
+
+	// 2. openTerminal
+	openResp, err := http.Post(ts.URL+"/api/terminals", "application/json", bytes.NewBufferString(`{"cols":80,"rows":24}`))
+	if err != nil {
+		t.Fatalf("POST /api/terminals: %v", err)
+	}
+	var openPayload struct {
+		ID    string `json:"id"`
+		WSURL string `json:"wsUrl"`
+	}
+	openBody, _ := io.ReadAll(openResp.Body)
+	_ = openResp.Body.Close()
+	if openResp.StatusCode != http.StatusOK && openResp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/terminals = %d body=%s", openResp.StatusCode, string(openBody))
+	}
+	if err := json.Unmarshal(openBody, &openPayload); err != nil || openPayload.ID == "" || openPayload.WSURL == "" {
+		t.Fatalf("unexpected openTerminal payload: %s", string(openBody))
+	}
+
+	// 3. Connect WebSocket, resize, send echo command, read round-trip output
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + openPayload.WSURL
+	hdr := http.Header{}
+	hdr.Set("Origin", ts.URL)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("dial %s: %v", wsURL, err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"resize","cols":100,"rows":30}`)); err != nil {
+		t.Fatalf("write resize: %v", err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, []byte("echo DSH_TERM_ROUNDTRIP_OK\n")); err != nil {
+		t.Fatalf("write echo: %v", err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var buf strings.Builder
+	for !strings.Contains(buf.String(), "DSH_TERM_ROUNDTRIP_OK") {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read before seeing DSH_TERM_ROUNDTRIP_OK (got %q): %v", buf.String(), err)
+		}
+		buf.Write(data)
+	}
+
+	// 4. Close terminal cleanly
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/terminals/"+openPayload.ID, nil)
+	delResp, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatalf("DELETE /api/terminals: %v", err)
+	}
+	_ = delResp.Body.Close()
+	if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE /api/terminals = %d", delResp.StatusCode)
 	}
 }

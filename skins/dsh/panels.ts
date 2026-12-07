@@ -5,7 +5,7 @@
 import { escapeHtml, type PiggyShell, type ShellState } from "@piggy/app/v1/web";
 import { svgIcon } from "./icons";
 import type { DshStore, SettingsSectionId } from "./state";
-
+import { disposeTerminalTab, mountTerminalTab } from "./terminal";
 export function renderRightSidebar(
   el: HTMLElement,
   shell: PiggyShell,
@@ -39,11 +39,13 @@ export function renderRightSidebar(
     btn.onclick = () => store.set({ activeRightTabId: tab.id });
 
     const closeBtn = document.createElement("span");
+    closeBtn.className = "dsh-tab-close-btn";
     closeBtn.innerHTML = svgIcon("close", 11);
-    closeBtn.style.display = "inline-flex";
-    closeBtn.style.opacity = "0.6";
     closeBtn.onclick = (ev) => {
       ev.stopPropagation();
+      if (tab.kind === "terminal") {
+        disposeTerminalTab(tab.id, shell);
+      }
       store.closeRightTab(tab.id);
     };
     btn.appendChild(closeBtn);
@@ -97,22 +99,29 @@ export function renderRightSidebar(
   if (!activeTab || activeTab.kind === "guide") {
     const grid = document.createElement("div");
     grid.className = "dsh-card-grid";
-    const entries: Array<{ kind: "files" | "changes"; title: string; desc: string; icon: "folder-open" | "files-diff" }> = [
+    const entries: Array<{ kind: "files" | "changes" | "terminal"; title: string; desc: string; icon: "folder-open" | "files-diff" | "terminal" }> = [
       { kind: "files", title: "Files", desc: "Browse workspace files and preview documents", icon: "folder-open" },
       { kind: "changes", title: "Changes Review", desc: "Inspect git diff hunks across modified files", icon: "files-diff" },
     ];
+    if (ui.terminalSupported) {
+      entries.push({
+        kind: "terminal",
+        title: "Terminal",
+        desc: "Interactive PTY shell in the active workspace",
+        icon: "terminal",
+      });
+    }
     for (const entry of entries) {
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "dsh-card";
-      card.style.cursor = "pointer";
-      card.style.textAlign = "left";
-      card.style.border = "0";
+      card.className = "dsh-card dsh-guide-card";
       card.innerHTML = `<div class="dsh-guide-card-title">${svgIcon(entry.icon, 16)}<span>${entry.title}</span></div><div class="dsh-muted-12">${entry.desc}</div>`;
       card.onclick = () => store.openRightTab(entry.kind, entry.title);
       grid.appendChild(card);
     }
     body.appendChild(grid);
+  } else if (activeTab.kind === "terminal") {
+    mountTerminalTab(body, activeTab.id, shell, shellState.theme, shellState.cwd);
   } else if (activeTab.kind === "files") {
     const files = shellState.workspaceFiles || [];
     if (files.length === 0) {
@@ -263,6 +272,11 @@ export function renderSettingsModal(
   header.className = "dsh-settings-header";
   const activeMeta = sections.find((s) => s.id === ui.settingsSection) || sections[0];
 
+  const mobileTitle = document.createElement("span");
+  mobileTitle.className = "dsh-settings-mobile-title";
+  mobileTitle.textContent = "Settings";
+  header.appendChild(mobileTitle);
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "dsh-icon-btn";
@@ -271,7 +285,6 @@ export function renderSettingsModal(
   closeBtn.onclick = () => store.set({ settingsOpen: false });
   header.appendChild(closeBtn);
   panel.appendChild(header);
-
   const options = document.createElement("div");
   options.className = "dsh-settings-options";
 
@@ -294,10 +307,9 @@ export function renderSettingsModal(
   if (ui.settingsSection === "general") {
     // Group 1: Preferences (Appearance + Font size — both genuinely change the UI)
     const prefGroup = document.createElement("div");
-    prefGroup.innerHTML = `<div class="dsh-settings-group-label">Preferences</div>`;
+    prefGroup.innerHTML = `<h3 class="dsh-settings-group-label">Preferences</h3>`;
     const prefCard = document.createElement("div");
     prefCard.className = "dsh-settings-card";
-
     const appRow = document.createElement("div");
     appRow.className = "dsh-settings-row";
     appRow.style.flexDirection = "column";
@@ -372,10 +384,9 @@ export function renderSettingsModal(
 
     // Group 2: Chat experience (only controls that change live rendering)
     const chatGroup = document.createElement("div");
-    chatGroup.innerHTML = `<div class="dsh-settings-group-label">Chat experience</div>`;
+    chatGroup.innerHTML = `<h3 class="dsh-settings-group-label">Chat experience</h3>`;
     const chatCard = document.createElement("div");
     chatCard.className = "dsh-settings-card";
-
     const detRow = document.createElement("div");
     detRow.className = "dsh-settings-row";
     detRow.innerHTML = `<div><div class="dsh-settings-row-title">Work details</div><div class="dsh-settings-row-desc">Choose how much detail to show for tool calls</div></div>`;
@@ -413,10 +424,9 @@ export function renderSettingsModal(
 
     // Group 3: Interaction and shortcuts
     const interGroup = document.createElement("div");
-    interGroup.innerHTML = `<div class="dsh-settings-group-label">Interaction and shortcuts</div>`;
+    interGroup.innerHTML = `<h3 class="dsh-settings-group-label">Interaction and shortcuts</h3>`;
     const interCard = document.createElement("div");
     interCard.className = "dsh-settings-card";
-
     const busyRow = document.createElement("div");
     busyRow.className = "dsh-settings-row";
     busyRow.innerHTML = `<div><div class="dsh-settings-row-title">Send behavior while busy</div><div class="dsh-settings-row-desc">What Enter and the Send button do while the agent is running</div></div>`;

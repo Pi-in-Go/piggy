@@ -14,10 +14,10 @@ Every displayed figure or interactive control in `@piggy/skin-dsh` requires real
 ## 3. Message Feedback (Like/Dislike) & Share Export
 - **Requested API**: `shell.submitFeedback(messageId, rating, comment?)` and `shell.shareConversation(sessionId)`.
 - **Blocked rows**: `chat-transcript:widget:message-feedback-like-dislike-dialog`.
-## 4. Integrated PTY Terminal (Deferred)
-- **Requested API**: `shell.openTerminal(opts?: { cwd?: string }): Promise<{ id: string; wsUrl: string }>`, `shell.closeTerminal(id: string): Promise<void>` (designed in `docs/skin-shell-api.md` §6, not yet built).
-- **Blocked rows**: `right-sidebar-and-panels:tab:interactive-terminal-tab`.
-
+## 4. Per-Tool-Call Start & End Timestamps for Trajectory Duration Mode
+- **Requested API**: Optional `startedAt?: number` (Unix ms) and `endedAt?: number` (or `durationMs?: number`) on `ToolCallItem` (and `startedAt`/`endedAt` on `ChatMessage`) so the Trajectory timeline can offer upstream's timed `duration` / `actual` projection modes (`timeline.ts:9,61-67`) without fabricating proportions.
+- **Blocked rows**: `tool-cards-and-trajectory:widget:trajectory-timeline-waterfall` (timed mode; equal-width `sequence` mode is ported).
+- **Note**: Integrated PTY Terminal (`openTerminal`, `resizeTerminal`, `closeTerminal`, `listTerminals`) and `pinSession` are now supported and wired in `terminal.ts` and `sidebar.ts`.
 ## 5. Automation Schedules Persistence & Execution
 - **Requested API**: `shell.listSchedules()`, `shell.saveSchedule(task)`, `shell.deleteSchedule(id)`, `shell.runScheduleNow(id)`.
 - **Blocked rows**: `settings-plugins-schedules:panel:schedule-task-manager-page-and-tab`.

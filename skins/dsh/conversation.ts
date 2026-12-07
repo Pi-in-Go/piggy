@@ -48,14 +48,93 @@ function renderMarkdownLite(md: string, msgId: string, store: DshStore): string 
     const escaped = escapeHtml(chunk);
     return escaped
       .replace(/`([^`]+)`/g, `<code class="dsh-inline-code">$1</code>`)
-      .replace(/\*\*([^*]+)\*\*/g, `<strong>$1</strong>`)
-      .replace(/\n\n+/g, `</p><p>`)
-      .replace(/\n/g, `<br>`);
+      .replace(/\*\*([^*]+)\*\*/g, `<strong>$1</strong>`);
+  };
+
+  const renderBlocks = (chunk: string): string => {
+    const lines = chunk.split("\n");
+    const out: string[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      // Markdown table: header | row + separator |---| row
+      if (
+        line.includes("|") &&
+        i + 1 < lines.length &&
+        /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1])
+      ) {
+        const parseCells = (r: string) =>
+          r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+        const headers = parseCells(line);
+        i += 2;
+        const bodyRows: string[][] = [];
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+          bodyRows.push(parseCells(lines[i]));
+          i++;
+        }
+        out.push(
+          `<div class="dsh-md-table-wrap"><table class="dsh-md-table"><thead><tr>` +
+            headers.map((h) => `<th>${formatInline(h)}</th>`).join("") +
+            `</tr></thead><tbody>` +
+            bodyRows
+              .map((r) => `<tr>${r.map((c) => `<td>${formatInline(c)}</td>`).join("")}</tr>`)
+              .join("") +
+            `</tbody></table></div>`
+        );
+        continue;
+      }
+      // Unordered list
+      if (/^\s*[-*]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
+          i++;
+        }
+        out.push(`<ul class="dsh-md-list">${items.map((it) => `<li>${formatInline(it)}</li>`).join("")}</ul>`);
+        continue;
+      }
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
+          i++;
+        }
+        out.push(`<ol class="dsh-md-list">${items.map((it) => `<li>${formatInline(it)}</li>`).join("")}</ol>`);
+        continue;
+      }
+      // Heading
+      const hMatch = /^(#{1,3})\s+(.+)$/.exec(line);
+      if (hMatch) {
+        const lvl = hMatch[1].length + 2;
+        out.push(`<h${lvl} class="dsh-md-heading">${formatInline(hMatch[2])}</h${lvl}>`);
+        i++;
+        continue;
+      }
+      // Paragraph
+      const pLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^\s*[-*]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i]) &&
+        !/^#{1,3}\s+/.test(lines[i])
+      ) {
+        pLines.push(lines[i]);
+        i++;
+      }
+      out.push(`<p>${pLines.map(formatInline).join("<br>")}</p>`);
+    }
+    return out.join("");
   };
 
   while ((match = fenceRe.exec(md)) !== null) {
     const before = md.slice(lastIdx, match.index).trim();
-    if (before) parts.push(`<p>${formatInline(before)}</p>`);
+    if (before) parts.push(renderBlocks(before));
     const lang = match[1] || "text";
     const code = match[2].replace(/\n$/, "");
     const blockKey = `${msgId}-cb-${blockIdx++}`;
@@ -76,7 +155,7 @@ function renderMarkdownLite(md: string, msgId: string, store: DshStore): string 
   }
 
   const tail = md.slice(lastIdx).trim();
-  if (tail) parts.push(`<p>${formatInline(tail)}</p>`);
+  if (tail) parts.push(renderBlocks(tail));
   return parts.join("") || `<p></p>`;
 }
 
@@ -101,17 +180,19 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
   } else if (name === "edit" || name === "write" || name === "apply_patch") {
     iconName = "files-diff";
     label = name;
-  } else if (name === "grep" || name === "glob") {
+  } else if (name === "grep" || name === "glob" || name === "search") {
     iconName = "search";
-    label = name;
+    label = name === "grep" ? "Grep" : name === "glob" ? "Glob" : "Search";
   } else if (name === "web_search" || name === "web_fetch") {
     iconName = "globe";
     label = name;
-  } else if (name === "todo_write") {
+  } else if (name === "todo_write" || name === "todowrite") {
     iconName = "checklist";
     label = "Update to-do list";
+  } else if ("childSessionId" in tool && Boolean(tool.childSessionId)) {
+    iconName = "plugins";
+    label = "Subagent";
   }
-
   const head = document.createElement("div");
   head.className = "dsh-tool-card-head";
   const summary = ui.workDetails === "detailed" ? (tool.input || "").slice(0, 72) : "";
@@ -147,6 +228,26 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
           return `<span>${escapeHtml(line)}</span>`;
         })
         .join("\n");
+    } else if (name === "todo_write" || name === "todowrite") {
+      const raw = tool.input || tool.output || "";
+      let rendered = false;
+      try {
+        const parsed = JSON.parse(raw);
+        const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.todos) ? parsed.todos : null;
+        if (items && items.length > 0) {
+          body.innerHTML = `<ul class="dsh-todo-list">${items
+            .map((it: { status?: string; content?: string; title?: string }) => {
+              const st = it.status || "pending";
+              const mark = st === "completed" ? "✓" : st === "in_progress" ? "◐" : "○";
+              return `<li class="dsh-todo-item" data-status="${escapeHtml(st)}"><span>${mark}</span><span>${escapeHtml(it.content || it.title || "")}</span></li>`;
+            })
+            .join("")}</ul>`;
+          rendered = true;
+        }
+      } catch {
+        // fall back to plain text
+      }
+      if (!rendered) body.textContent = raw || "(empty checklist)";
     } else {
       const inputPart = tool.input ? `$ ${tool.input}\n` : "";
       const outPart = tool.output || "(no output)";
@@ -154,7 +255,6 @@ function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLE
     }
     card.appendChild(body);
   }
-
   return card;
 }
 
@@ -617,19 +717,32 @@ function renderTrajectoryView(
   const toolbar = document.createElement("div");
   toolbar.className = "dsh-traj-toolbar";
 
-  // Only toggles that actually filter the visible ledger rows
   const toggles = document.createElement("div");
   toggles.className = "dsh-traj-toggles";
-  const toggleDefs: Array<{ key: "trajectoryShowTurns" | "trajectoryShowCalls"; label: string }> = [
-    { key: "trajectoryShowTurns", label: "Turns" },
-    { key: "trajectoryShowCalls", label: "Calls" },
+
+  // Only offer toggles backed by real fields: Turns, Calls, and Subcalls (only when a tool call has childSessionId).
+  // Upstream's Duration mode requires per-record startedAt + timeSeconds; omitted until the shell supplies per-tool timing.
+  const hasAnySubcall = (shellState.messages || []).some((m) =>
+    (m.toolCalls || []).some((tc) => "childSessionId" in tc && Boolean(tc.childSessionId))
+  );
+  const toggleDefs: Array<{
+    key: "trajectoryShowTurns" | "trajectoryShowCalls" | "trajectoryShowSubcalls";
+    label: string;
+    aria: string;
+  }> = [
+    { key: "trajectoryShowTurns", label: "Turns", aria: "Collapse turns" },
+    { key: "trajectoryShowCalls", label: "Calls", aria: "Collapse calls" },
   ];
+  if (hasAnySubcall) {
+    toggleDefs.push({ key: "trajectoryShowSubcalls", label: "Subcalls", aria: "Collapse subcalls" });
+  }
   for (const def of toggleDefs) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "dsh-traj-toggle-btn";
+    btn.setAttribute("aria-label", def.aria);
     btn.dataset.active = ui[def.key] ? "true" : "false";
-    btn.textContent = def.label;
+    btn.innerHTML = `<span>⊟</span><span>${def.label}</span>`;
     btn.onclick = () => store.set({ [def.key]: !ui[def.key] });
     toggles.appendChild(btn);
   }
@@ -645,17 +758,30 @@ function renderTrajectoryView(
   toolbar.appendChild(search);
   wrap.appendChild(toolbar);
 
-  const tableWrap = document.createElement("div");
-  tableWrap.className = "dsh-traj-table-wrap";
-  tableWrap.setAttribute("role", "table");
-  tableWrap.setAttribute("aria-label", "Trajectory event ledger");
-
-  type TrajRow = { id: string; turn: string; kind: "system" | "user" | "assistant" | "tool"; label: string; preview: string; payload: unknown };
+  type TrajRow = {
+    id: string;
+    turn: string;
+    kind: "system" | "user" | "assistant" | "tool" | "subtool";
+    label: string;
+    preview: string;
+    lane: 0 | 1 | 2;
+    payload: unknown;
+  };
   const rows: TrajRow[] = [];
 
   let turnNum = 0;
   for (const msg of shellState.messages || []) {
-    if (msg.role === "user") {
+    if (msg.role === "system") {
+      rows.push({
+        id: `s-${msg.id}`,
+        turn: "",
+        kind: "system",
+        label: "SYSTEM",
+        preview: msg.content || "System context",
+        lane: 0,
+        payload: msg,
+      });
+    } else if (msg.role === "user") {
       turnNum++;
       if (ui.trajectoryShowTurns) {
         rows.push({
@@ -664,6 +790,7 @@ function renderTrajectoryView(
           kind: "user",
           label: "USER",
           preview: msg.content || "",
+          lane: 0,
           payload: msg,
         });
       }
@@ -675,18 +802,22 @@ function renderTrajectoryView(
           kind: "assistant",
           label: "ASSISTANT",
           preview: msg.content,
+          lane: 1,
           payload: msg,
         });
       }
       if (ui.trajectoryShowCalls) {
         for (let i = 0; i < (msg.toolCalls || []).length; i++) {
           const tc = msg.toolCalls![i];
+          const isSub = "childSessionId" in tc && Boolean(tc.childSessionId);
+          if (isSub && !ui.trajectoryShowSubcalls) continue;
           rows.push({
             id: `t-${msg.id}-${i}`,
             turn: "",
-            kind: "tool",
-            label: "TOOL",
+            kind: isSub ? "subtool" : "tool",
+            label: isSub ? "SUBCALL" : "TOOL",
             preview: `${tc.name} ${tc.input || ""}${tc.output ? ` → ${tc.output.slice(0, 60)}` : ""}`,
+            lane: 2,
             payload: tc,
           });
         }
@@ -694,35 +825,90 @@ function renderTrajectoryView(
     }
   }
 
+  // Three-lane Trajectory timeline in upstream's default equal-width 'sequence' mode
+  // (packages/client/ui-trajectory/src/client/timeline.ts:75-118: each visible cell occupies 1 sequence unit).
+  if (rows.length > 0) {
+    const timeline = document.createElement("section");
+    timeline.className = "dsh-traj-timeline";
+    timeline.setAttribute("aria-label", "Trajectory timeline");
+    const laneNames = ["Input", "Model", "Tools"] as const;
+    for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
+      const lbl = document.createElement("span");
+      lbl.className = "dsh-traj-lane-label";
+      lbl.textContent = laneNames[laneIdx];
+      timeline.appendChild(lbl);
+
+      const track = document.createElement("div");
+      track.className = "dsh-traj-track";
+      for (const r of rows) {
+        const seg = document.createElement("span");
+        seg.className = "dsh-traj-seg";
+        seg.dataset.lane = String(r.lane);
+        seg.dataset.active = r.lane === laneIdx ? "true" : "false";
+        seg.dataset.kind = r.kind;
+        track.appendChild(seg);
+      }
+      timeline.appendChild(track);
+    }
+    wrap.appendChild(timeline);
+  }
+
   const q = ui.trajectorySearch.trim().toLowerCase();
   const filtered = q
     ? rows.filter((r) => r.label.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q))
     : rows;
 
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "dsh-traj-table-wrap";
+  const table = document.createElement("table");
+  table.className = "dsh-traj-table";
+  table.setAttribute("aria-label", "Trajectory event ledger");
+  const tbody = document.createElement("tbody");
+
   for (const r of filtered) {
     const expanded = Boolean(ui.trajectoryExpandedRows[r.id]);
-    const rowEl = document.createElement("div");
-    rowEl.className = "dsh-traj-row";
-    rowEl.setAttribute("role", "row");
-    rowEl.innerHTML =
-      `<span class="dsh-traj-turn">${escapeHtml(r.turn)}</span>` +
-      `<span class="dsh-traj-badge" data-kind="${r.kind}">${escapeHtml(r.label)}</span>` +
-      `<span class="dsh-traj-preview">${escapeHtml(r.preview)}</span>` +
-      `<span class="dsh-traj-chevron">${svgIcon(expanded ? "chevron-up" : "chevron-down", 12)}</span>`;
-    rowEl.onclick = () => {
+    const tr = document.createElement("tr");
+    tr.className = "dsh-traj-tr";
+    tr.setAttribute("aria-label", `${r.label}, ${r.preview.slice(0, 60)}`);
+
+    const tdMeta = document.createElement("td");
+    tdMeta.className = "dsh-traj-td-meta";
+    tdMeta.innerHTML =
+      (r.turn ? `<span class="dsh-traj-turn">${escapeHtml(r.turn)}</span>` : `<span class="dsh-traj-turn"></span>`) +
+      `<span class="dsh-traj-badge" data-kind="${r.kind}">${escapeHtml(r.label)}</span>`;
+
+    const tdBody = document.createElement("td");
+    tdBody.className = "dsh-traj-td-body";
+    tdBody.innerHTML =
+      `<div class="dsh-traj-body-row">` +
+        `<span class="dsh-traj-preview">${escapeHtml(r.preview)}</span>` +
+        `<span class="dsh-traj-chevron">${svgIcon(expanded ? "chevron-up" : "chevron-down", 12)}</span>` +
+      `</div>`;
+
+    tr.onclick = () => {
       store.set({
         trajectoryExpandedRows: { ...ui.trajectoryExpandedRows, [r.id]: !expanded },
       });
     };
+    tr.append(tdMeta, tdBody);
+    tbody.appendChild(tr);
+
     if (expanded) {
+      const detailTr = document.createElement("tr");
+      detailTr.className = "dsh-traj-detail-tr";
+      const detailTd = document.createElement("td");
+      detailTd.colSpan = 2;
       const pre = document.createElement("pre");
       pre.className = "dsh-traj-json";
       pre.textContent = JSON.stringify(r.payload, null, 2);
-      rowEl.appendChild(pre);
+      detailTd.appendChild(pre);
+      detailTr.appendChild(detailTd);
+      tbody.appendChild(detailTr);
     }
-    tableWrap.appendChild(rowEl);
   }
 
+  table.appendChild(tbody);
+  tableWrap.appendChild(table);
   wrap.appendChild(tableWrap);
   container.appendChild(wrap);
 }
@@ -968,9 +1154,22 @@ export function renderConversation(
           const disc = document.createElement("button");
           disc.type = "button";
           disc.className = "dsh-disclosure-row";
+          const formatTurnDuration = (ms: number): string => {
+            if (ms < 1000) return `${Math.round(ms)}ms`;
+            // Upstream message-chrome.ts:54-64 (formatRunDuration)
+            const total = Math.floor(ms / 1000);
+            const hours = Math.floor(total / 3600);
+            const minutes = Math.floor(total / 60) % 60;
+            const seconds = total % 60;
+            const parts: string[] = [];
+            if (hours > 0) parts.push(`${hours}h`);
+            if (total >= 60) parts.push(`${minutes}m`);
+            parts.push(`${seconds}s`);
+            return parts.join(" ");
+          };
           const durLabel =
             typeof msg.durationMs === "number" && msg.durationMs > 0
-              ? `Completed in ${Math.max(1, Math.round(msg.durationMs / 1000))}s`
+              ? `Completed in ${formatTurnDuration(msg.durationMs)}`
               : "Completed";
           disc.innerHTML = `<span>${escapeHtml(durLabel)}</span>${svgIcon(turnExpanded ? "chevron-up" : "chevron-down", 13)}`;
           disc.onclick = () => {

@@ -2,7 +2,7 @@
 
 export type MainPanelId = "conversation" | "plugins";
 export type ConversationViewTab = "chat" | "trajectory";
-export type RightTabKind = "files" | "preview" | "changes" | "guide";
+export type RightTabKind = "files" | "preview" | "changes" | "terminal" | "guide";
 export type SettingsSectionId = "general" | "models" | "plugins";
 export type BusyEnterMode = "queue" | "steer";
 export type WorkDetailsMode = "detailed" | "compact";
@@ -54,12 +54,12 @@ export interface DshUIState {
   trajectorySearch: string;
   trajectoryShowTurns: boolean;
   trajectoryShowCalls: boolean;
+  trajectoryShowSubcalls: boolean;
   trajectoryExpandedRows: Record<string, boolean>;
-
-  // Right sidebar tabs
+  // Right sidebar tabs & terminal support
   rightTabs: RightTab[];
   activeRightTabId: string;
-
+  terminalSupported: boolean;
   // Overlays & settings (every field here drives real skin behavior)
   settingsOpen: boolean;
   settingsSection: SettingsSectionId;
@@ -126,11 +126,11 @@ export class DshStore {
       trajectorySearch: "",
       trajectoryShowTurns: true,
       trajectoryShowCalls: true,
+      trajectoryShowSubcalls: true,
       trajectoryExpandedRows: {},
-
       rightTabs: [{ id: "tab-files", kind: "files", title: "Files" }],
       activeRightTabId: "tab-files",
-
+      terminalSupported: false,
       settingsOpen: false,
       settingsSection: "general",
       shortcutsOpen: false,
@@ -171,12 +171,14 @@ export class DshStore {
   }
 
   openRightTab(kind: RightTabKind, title: string, filePath?: string): void {
-    const existing = this.state.rightTabs.find(
-      (t) => t.kind === kind && (filePath ? t.filePath === filePath : true)
-    );
-    if (existing) {
-      this.set({ rightbarOpen: true, activeRightTabId: existing.id });
-      return;
+    if (kind !== "terminal") {
+      const existing = this.state.rightTabs.find(
+        (t) => t.kind === kind && (filePath ? t.filePath === filePath : true)
+      );
+      if (existing) {
+        this.set({ rightbarOpen: true, activeRightTabId: existing.id });
+        return;
+      }
     }
     const id = `tab-${kind}-${Date.now().toString(36)}`;
     this.set({

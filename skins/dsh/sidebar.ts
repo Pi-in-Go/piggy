@@ -88,7 +88,7 @@ export function renderSidebar(
   newBtn.setAttribute("aria-label", "New Session");
   newBtn.innerHTML = collapsed
     ? svgIcon("new-chat", 18)
-    : `${svgIcon("new-chat", 16)}<span>New Session</span><span class="dsh-kbd-hint">⌥⌘N</span>`;
+    : `${svgIcon("new-chat", 16)}<span>New Session</span><span class="dsh-kbd-hint"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd></span>`;
   newBtn.onclick = () => {
     store.set({
       activeMainPanel: "conversation",
@@ -231,9 +231,14 @@ export function renderSidebar(
       list.appendChild(wsRow);
 
       if (!isCollapsed) {
+        const isPinned = (s: SessionInfo): boolean => {
+          const dur = (shellState.durableConversations || []).find((d) => d.id === s.id);
+          if (dur && "pinned" in dur && typeof dur.pinned === "boolean") return dur.pinned;
+          return Boolean(ui.pinnedSessions[s.id]);
+        };
         const sorted = [...sessions].sort((a, b) => {
-          const ap = ui.pinnedSessions[a.id] ? 1 : 0;
-          const bp = ui.pinnedSessions[b.id] ? 1 : 0;
+          const ap = isPinned(a) ? 1 : 0;
+          const bp = isPinned(b) ? 1 : 0;
           return bp - ap;
         });
 
@@ -244,6 +249,7 @@ export function renderSidebar(
             ui.activeMainPanel === "conversation" &&
             (shellState.activeSessionId === sess.id || shellState.activeDurableId === sess.id);
           const title = ui.sessionTitleOverrides[sess.id] || sess.title || "Untitled session";
+          const pinned = isPinned(sess);
 
           const row = document.createElement("button");
           row.type = "button";
@@ -252,10 +258,9 @@ export function renderSidebar(
           row.dataset.active = isActive ? "true" : "false";
           row.title = title;
 
-          const pinMark = ui.pinnedSessions[sess.id] ? `<span class="dsh-pin-icon">${svgIcon("pin", 12)}</span>` : "";
+          const pinMark = pinned ? `<span class="dsh-pin-icon">${svgIcon("pin", 12)}</span>` : "";
           const timeText = relativeTimeLabel(sess.updatedAt);
           row.innerHTML = `${pinMark}<span class="dsh-session-title">${escapeHtml(title)}</span>${timeText ? `<span class="dsh-session-time">${escapeHtml(timeText)}</span>` : ""}`;
-
           row.onclick = () => {
             store.set({
               activeMainPanel: "conversation",
@@ -277,9 +282,20 @@ export function renderSidebar(
               "pin"
             );
             if (action === "pin") {
-              store.set({
-                pinnedSessions: { ...ui.pinnedSessions, [sess.id]: !ui.pinnedSessions[sess.id] },
-              });
+              const nextPinned = !pinned;
+              const isDurable = (shellState.durableConversations || []).some((d) => d.id === sess.id);
+              if (isDurable && typeof shell.pinSession === "function") {
+                void shell.pinSession(sess.id, nextPinned).then(() => {
+                  store.showToast(nextPinned ? "Pinned session" : "Unpinned session");
+                }).catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to pin session");
+                });
+              } else {
+                store.set({
+                  pinnedSessions: { ...ui.pinnedSessions, [sess.id]: nextPinned },
+                });
+                store.showToast(nextPinned ? "Pinned session" : "Unpinned session");
+              }
             } else if (action === "archive") {
               store.set({
                 archivedSessions: { ...ui.archivedSessions, [sess.id]: true },

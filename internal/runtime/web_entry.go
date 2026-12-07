@@ -989,6 +989,32 @@ html, body {
     display: none !important;
   }
 }
+.pg-state-box {
+  max-width: 744px;
+  width: 100%;
+  margin: 24px auto;
+  padding: 16px 20px;
+  color: var(--text-muted);
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pg-failed-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--err);
+  background: rgba(244, 148, 140, 0.12);
+  color: var(--err);
+  font-size: 13px;
+}
+.pg-failed-notice-detail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
 .pg-mobile-rail-btn {
   display: none;
   align-items: center;
@@ -2159,7 +2185,9 @@ function createPiggyShell(): PiggyShell & {
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = text; }
     if (!res.ok) {
-      throw new Error((data && data.error) || ("HTTP " + res.status));
+      const err: any = new Error((data && data.error) || ("HTTP " + res.status));
+      err.status = res.status;
+      throw err;
     }
     return data as T;
   }
@@ -2916,13 +2944,18 @@ function createPiggyShell(): PiggyShell & {
       activeSessionTitle: title,
       activeRoute: "coding",
     });
+    window.dispatchEvent(new CustomEvent("piggy:session-loading", { detail: { id } }));
     let entries: any[] = [];
+    let loadStatus: "ready" | "denied" | "missing" = "ready";
     try {
       const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id) + "/entries");
       if (Array.isArray(res?.entries)) {
         entries = res.entries;
       }
-    } catch (err) {
+    } catch (err: any) {
+      const status = typeof err?.status === "number" ? err.status : 0;
+      if (status === 401 || status === 403) loadStatus = "denied";
+      else if (status === 404) loadStatus = "missing";
       console.error("[piggy] failed to load durable entries:", err);
     }
     const normalized: ChatMessage[] = entries.map((e: any, idx: number) => ({
@@ -2947,6 +2980,7 @@ function createPiggyShell(): PiggyShell & {
       detail: {
         session: { id, harness: state.activeHarness || "pig", title, durable: true },
         durableConversationId: id,
+        loadState: loadStatus,
         messages: entries.map((e: any) => ({ ...e, entryId: e.id })),
       },
     }));
@@ -2998,14 +3032,19 @@ function createPiggyShell(): PiggyShell & {
       cwd: session.cwd || state.cwd,
       activeRoute: "coding",
     });
+    window.dispatchEvent(new CustomEvent("piggy:session-loading", { detail: { id: session.id } }));
     let loadedMsgs: any[] = [];
+    let loadStatus: "ready" | "denied" | "missing" = "ready";
     if (sessPath) {
       try {
         const res = await apiFetch<any>("/api/sessions/messages?path=" + encodeURIComponent(sessPath));
         if (Array.isArray(res?.messages)) {
           loadedMsgs = res.messages;
         }
-      } catch (err) {
+      } catch (err: any) {
+        const status = typeof err?.status === "number" ? err.status : 0;
+        if (status === 401 || status === 403) loadStatus = "denied";
+        else if (status === 404) loadStatus = "missing";
         console.error("[piggy] failed to load session messages:", err);
       }
     }
@@ -3036,7 +3075,7 @@ function createPiggyShell(): PiggyShell & {
       activeRoute: "coding",
     });
     window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
-      detail: { session: { ...session, path: sessPath }, messages: loadedMsgs },
+      detail: { session: { ...session, path: sessPath }, loadState: loadStatus, messages: loadedMsgs },
     }));
   }
 

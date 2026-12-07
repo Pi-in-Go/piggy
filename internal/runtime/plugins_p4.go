@@ -597,8 +597,7 @@ export default defineFacet(() => {
 			drawerBackdrop.style.cssText =
 				"display:none;position:absolute;inset:0;z-index:25;background:rgba(0,0,0,0.45);";
 			drawerBackdrop.onclick = () => {
-				mobileDrawerOpen = false;
-				applyGrid();
+				onCloseDrawer();
 			};
 			const sidebar = document.createElement("aside");
 			sidebar.dataset.slot = "sidebar";
@@ -692,18 +691,39 @@ export default defineFacet(() => {
 				state.inspectorOpen = true;
 				applyGrid();
 			};
+			let prevFocusBeforeDrawer: HTMLElement | null = null;
 			const onToggleSidebar = () => {
 				if (window.innerWidth < 900) {
 					mobileDrawerOpen = !mobileDrawerOpen;
+					if (mobileDrawerOpen) {
+						prevFocusBeforeDrawer = document.activeElement as HTMLElement | null;
+					} else if (prevFocusBeforeDrawer) {
+						try { prevFocusBeforeDrawer.focus(); } catch {}
+						prevFocusBeforeDrawer = null;
+					}
 				} else {
 					state.sidebarOpen = !state.sidebarOpen;
 				}
 				applyGrid();
+				if (window.innerWidth < 900 && mobileDrawerOpen) {
+					const first = sidebar.querySelector<HTMLElement>("input, button");
+					if (first) first.focus();
+				}
+			};
+			const onCloseDrawer = () => {
+				if (mobileDrawerOpen) {
+					mobileDrawerOpen = false;
+					applyGrid();
+					if (prevFocusBeforeDrawer) {
+						try { prevFocusBeforeDrawer.focus(); } catch {}
+						prevFocusBeforeDrawer = null;
+					}
+				}
 			};
 			const onDrawerKeyDown = (ev: KeyboardEvent) => {
 				if (ev.key === "Escape" && mobileDrawerOpen) {
-					mobileDrawerOpen = false;
-					applyGrid();
+					ev.preventDefault();
+					onCloseDrawer();
 				}
 			};
 			const onResize = () => applyGrid();
@@ -711,6 +731,7 @@ export default defineFacet(() => {
 			window.addEventListener("piggy:toggle-inspector", onToggleInspector);
 			window.addEventListener("piggy:open-inspector", onOpenInspector);
 			window.addEventListener("piggy:toggle-sidebar", onToggleSidebar);
+			window.addEventListener("piggy:close-drawer", onCloseDrawer);
 			window.addEventListener("keydown", onDrawerKeyDown);
 			window.addEventListener("resize", onResize);
 			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => applyGrid()) : undefined;
@@ -720,6 +741,8 @@ export default defineFacet(() => {
 				window.removeEventListener("piggy:toggle-inspector", onToggleInspector);
 				window.removeEventListener("piggy:open-inspector", onOpenInspector);
 				window.removeEventListener("piggy:toggle-sidebar", onToggleSidebar);
+				window.removeEventListener("piggy:close-drawer", onCloseDrawer);
+				window.removeEventListener("keydown", onDrawerKeyDown);
 				window.removeEventListener("resize", onResize);
 				if (typeof unsub === "function") unsub();
 				el.innerHTML = "";
@@ -1311,6 +1334,7 @@ export default defineFacet(() => {
 				activeDurableID = c.id;
 				activeID = c.id;
 				renderList();
+				window.dispatchEvent(new CustomEvent("piggy:close-drawer"));
 				if (sh && typeof sh.selectDurableConversation === "function") {
 					await sh.selectDurableConversation(c);
 					return;
@@ -2420,11 +2444,13 @@ const transcriptState: {
 	turns: TurnItem[];
 	activeRunId: string;
 	streaming: boolean;
+	loadState: "ready" | "loading" | "denied" | "missing";
 	listeners: Set<() => void>;
 } = {
 	turns: [],
 	activeRunId: "",
 	streaming: false,
+	loadState: "ready",
 	listeners: new Set(),
 };
 
@@ -2669,13 +2695,13 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		timestamp: new Date().toISOString(),
 	};
 	transcriptState.turns.push(assistantTurn);
+	transcriptState.loadState = "ready";
 	transcriptState.streaming = true;
 	transcriptState.activeRunId = "";
 	if (sh && typeof sh.setState === "function") {
 		sh.setState({ streaming: true, activeRunId: null, activeRoute: "coding" });
 	}
 	notifyTranscript();
-
 	try {
 		const resp = await fetch("/api/chat/stream", {
 			method: "POST",
@@ -2944,7 +2970,7 @@ function renderUpstreamCallCard(tc: ToolCallItem): HTMLElement {
 		if (isEditOrDiff) {
 			const diffBox = document.createElement("div");
 			diffBox.className = "pg-call-diff";
-			for (const line of lines.slice(0, 120)) {
+			for (const line of lines) {
 				const row = document.createElement("div");
 				let cls = "pg-diff-line";
 				if (line.startsWith("+") && !line.startsWith("+++")) cls += " add";
@@ -3545,12 +3571,15 @@ export default defineFacet(() => {
 
 				if (turn.error) {
 					const errBox = document.createElement("div");
+					errBox.className = "pg-failed-notice";
 					errBox.setAttribute("role", "alert");
 					errBox.dataset.transcriptFailed = "";
-					errBox.style.cssText =
-						"padding:8px 12px;border-radius:8px;border:1px solid var(--err, #f4948c);" +
-						"background:rgba(244,148,140,0.12);color:var(--err, #f4948c);font-size:12.5px;";
-					errBox.textContent = turn.error;
+					const errTitle = document.createElement("strong");
+					errTitle.textContent = "The answer failed";
+					const errDetail = document.createElement("span");
+					errDetail.className = "pg-failed-notice-detail";
+					errDetail.textContent = turn.error;
+					errBox.append(errTitle, errDetail);
 					wrap.append(errBox);
 				}
 				if (turn.stopped) {
@@ -3794,6 +3823,39 @@ export default defineFacet(() => {
 				renderedCount = turns.length;
 				renderedLastId = turns.length > 0 ? turns[turns.length - 1].id : "";
 
+				if (transcriptState.loadState === "loading") {
+					const sk = document.createElement("div");
+					sk.className = "pg-state-box";
+					sk.dataset.transcriptLoading = "";
+					for (let s = 0; s < 3; s++) {
+						const bar = document.createElement("div");
+						bar.className = "pg-skeleton-row";
+						bar.style.width = s === 0 ? "55%" : (s === 1 ? "85%" : "68%");
+						if (s === 0) bar.style.alignSelf = "flex-end";
+						sk.append(bar);
+					}
+					timeline.append(sk);
+					syncJumpLatest();
+					return;
+				}
+				if (transcriptState.loadState === "denied") {
+					const den = document.createElement("div");
+					den.className = "pg-state-box";
+					den.dataset.transcriptDenied = "";
+					den.textContent = "You can't read this conversation.";
+					timeline.append(den);
+					syncJumpLatest();
+					return;
+				}
+				if (transcriptState.loadState === "missing") {
+					const miss = document.createElement("div");
+					miss.className = "pg-state-box";
+					miss.dataset.transcriptMissing = "";
+					miss.textContent = "This conversation isn't here.";
+					timeline.append(miss);
+					syncJumpLatest();
+					return;
+				}
 				if (turns.length === 0) {
 					// Upstream apps/p4 clean Start screen (apps/p4/plugins/coding/start.tsx)
 					const empty = document.createElement("div");
@@ -3991,6 +4053,14 @@ export default defineFacet(() => {
 			const onClear = () => {
 				visibleLimit = 60;
 				renderedCount = 0;
+				transcriptState.loadState = "ready";
+				transcriptState.turns = [];
+				notifyTranscript();
+			};
+			const onSessionLoading = () => {
+				visibleLimit = 60;
+				renderedCount = 0;
+				transcriptState.loadState = "loading";
 				transcriptState.turns = [];
 				notifyTranscript();
 			};
@@ -3998,9 +4068,11 @@ export default defineFacet(() => {
 				const detail = (ev as CustomEvent).detail || {};
 				const msgs = Array.isArray(detail.messages) ? detail.messages : [];
 				const h = (detail.session && detail.session.harness) ? String(detail.session.harness) : "pig";
+				const nextLoad = detail.loadState === "denied" || detail.loadState === "missing" ? detail.loadState : "ready";
 				visibleLimit = 60;
 				renderedCount = 0;
-				transcriptState.turns = mapMessagesToTurns(msgs, h);
+				transcriptState.loadState = nextLoad;
+				transcriptState.turns = nextLoad === "ready" ? mapMessagesToTurns(msgs, h) : [];
 				notifyTranscript();
 			};
 
@@ -4062,6 +4134,7 @@ export default defineFacet(() => {
 			document.addEventListener("click", onDocClick);
 			window.addEventListener("piggy:send-prompt", onSendPrompt);
 			window.addEventListener("piggy:session-clear", onClear);
+			window.addEventListener("piggy:session-loading", onSessionLoading);
 			window.addEventListener("piggy:session-loaded", onSessionLoaded);
 			window.addEventListener("piggy:registry-changed", onTranscriptHeaderRegistry);
 			window.addEventListener("piggy:fork-latest", onForkLatest);
@@ -4082,6 +4155,7 @@ export default defineFacet(() => {
 				document.removeEventListener("click", onDocClick);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
 				window.removeEventListener("piggy:session-clear", onClear);
+				window.removeEventListener("piggy:session-loading", onSessionLoading);
 				window.removeEventListener("piggy:session-loaded", onSessionLoaded);
 				window.removeEventListener("piggy:registry-changed", onTranscriptHeaderRegistry);
 				window.removeEventListener("piggy:fork-latest", onForkLatest);

@@ -937,6 +937,11 @@ export const OPENCODE_SKIN_CSS = `
   white-space: pre;
 }
 
+[data-skin="opencode.app"] .oc-session-split[data-wrap-lines="true"] .oc-diff-row {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 [data-skin="opencode.app"] .oc-diff-row[data-kind="add"] {
   background: var(--diffs-bg-add);
   border-left: 2px solid var(--v2-state-fg-success);

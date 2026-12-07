@@ -353,25 +353,37 @@ export function renderComposer(
       reject.type = "button";
       reject.className = "oc-btn-danger";
       reject.textContent = "Reject";
-      reject.onclick = () => {
-        void shell.respondApproval(liveReq.id, "reject");
-        store.toast("Permission rejected", "warning");
+      reject.onclick = async () => {
+        try {
+          await shell.respondApproval(liveReq.id, "reject");
+          store.toast("Permission rejected", "warning");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
       };
       const once = document.createElement("button");
       once.type = "button";
       once.className = "oc-btn-neutral";
       once.textContent = "Allow once";
-      once.onclick = () => {
-        void shell.respondApproval(liveReq.id, "once");
-        store.toast("Allowed once", "success");
+      once.onclick = async () => {
+        try {
+          await shell.respondApproval(liveReq.id, "once");
+          store.toast("Allowed once", "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
       };
       const always = document.createElement("button");
       always.type = "button";
       always.className = "oc-btn-accent";
       always.textContent = "Always allow";
-      always.onclick = () => {
-        void shell.respondApproval(liveReq.id, "always");
-        store.toast("Always allowed", "success");
+      always.onclick = async () => {
+        try {
+          await shell.respondApproval(liveReq.id, "always");
+          store.toast("Always allowed", "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
       };
       actions.append(reject, once, always);
       card.appendChild(actions);
@@ -395,9 +407,13 @@ export function renderComposer(
           b.type = "button";
           b.className = "oc-btn-neutral";
           b.textContent = o.label;
-          b.onclick = () => {
-            void shell.respondClarify(liveReq.id, o.id);
-            store.toast("Answer submitted", "success");
+          b.onclick = async () => {
+            try {
+              await shell.respondClarify(liveReq.id, o.id);
+              store.toast("Answer submitted", "success");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
           };
           optWrap.appendChild(b);
         }
@@ -410,15 +426,25 @@ export function renderComposer(
       dismiss.type = "button";
       dismiss.className = "oc-btn-neutral";
       dismiss.textContent = "Dismiss";
-      dismiss.onclick = () => void shell.cancelRequest(liveReq.id);
+      dismiss.onclick = async () => {
+        try {
+          await shell.cancelRequest(liveReq.id);
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
       const submit = document.createElement("button");
       submit.type = "button";
       submit.className = "oc-btn-accent";
       submit.textContent = "Submit";
-      submit.onclick = () => {
+      submit.onclick = async () => {
         const ans = customInput.value.trim() || selected;
-        void shell.respondClarify(liveReq.id, ans);
-        store.toast("Answer submitted", "success");
+        try {
+          await shell.respondClarify(liveReq.id, ans);
+          store.toast("Answer submitted", "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
       };
       actions.append(dismiss, submit);
       card.appendChild(actions);
@@ -439,14 +465,24 @@ export function renderComposer(
       dismiss.type = "button";
       dismiss.className = "oc-btn-neutral";
       dismiss.textContent = "Cancel";
-      dismiss.onclick = () => void shell.cancelRequest(liveReq.id);
+      dismiss.onclick = async () => {
+        try {
+          await shell.cancelRequest(liveReq.id);
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
       const submit = document.createElement("button");
       submit.type = "button";
       submit.className = "oc-btn-accent";
       submit.textContent = "Submit";
-      submit.onclick = () => {
-        void shell.respondForm(liveReq.id, { value: valInput.value.trim() });
-        store.toast("Form submitted", "success");
+      submit.onclick = async () => {
+        try {
+          await shell.respondForm(liveReq.id, { value: valInput.value.trim() });
+          store.toast("Form submitted", "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
       };
       actions.append(dismiss, submit);
       card.appendChild(actions);
@@ -470,15 +506,19 @@ export function renderComposer(
       ui.composerPopover.kind === "slash"
         ? [
             { label: "/model", detail: "Select model", run: () => store.set({ paletteOpen: true, composerPopover: null }) },
-            { label: "/agent", detail: "Cycle agent", run: () => cycleAgent(store) },
             {
               label: "/compact",
               detail: "Compact session context",
-              run: () => {
+              run: async () => {
                 const id = st.activeDurableId || st.activeSessionId;
-                if (id && typeof shell.compactSession === "function") void shell.compactSession(id);
-                store.toast("Compaction requested", "info");
                 store.set({ composerPopover: null, composerText: "" });
+                if (!id || typeof shell.compactSession !== "function") return;
+                try {
+                  await shell.compactSession(id);
+                  store.toast("Session compacted", "success");
+                } catch (err) {
+                  store.toast(err instanceof Error ? err.message : String(err), "danger");
+                }
               },
             },
             { label: "/review", detail: "Toggle review side panel", run: () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen, composerPopover: null, composerText: "" })) },
@@ -507,27 +547,6 @@ export function renderComposer(
     if (items.length > 0) box.appendChild(pop);
   }
 
-  // Attachment chips row if any
-  if (ui.composerAttachments.length > 0) {
-    const attRow = document.createElement("div");
-    attRow.className = "oc-composer-chips";
-    for (const att of ui.composerAttachments) {
-      const chip = document.createElement("span");
-      chip.className = "oc-chip-btn";
-      chip.style.background = "var(--v2-background-bg-layer-02)";
-      chip.innerHTML = `${iconSvg("file-document", 13)}<span>${escapeHtml(att.name)}</span>`;
-      const rm = document.createElement("button");
-      rm.type = "button";
-      rm.style.cssText = "border:0;background:transparent;color:inherit;cursor:pointer;padding:0;display:inline-flex;";
-      rm.innerHTML = iconSvg("close", 12);
-      rm.onclick = () =>
-        store.set({ composerAttachments: ui.composerAttachments.filter((a) => a.id !== att.id) });
-      chip.appendChild(rm);
-      attRow.appendChild(chip);
-    }
-    box.appendChild(attRow);
-  }
-
   const textarea = document.createElement("textarea");
   textarea.className = "oc-composer-input";
   textarea.rows = 1;
@@ -542,22 +561,30 @@ export function renderComposer(
     const text = textarea.value.trim();
     if (!text) return;
     if (st.streaming && st.activeRunId && typeof shell.steerRun === "function") {
-      store.set({ composerText: "", composerPopover: null });
-      await shell.steerRun(st.activeRunId, text, ui.followUpBehavior);
-      store.toast(ui.followUpBehavior === "steer" ? "Steering sent" : "Follow-up queued", "info");
+      try {
+        await shell.steerRun(st.activeRunId, text, ui.followUpBehavior);
+        store.set({ composerText: "", composerPopover: null });
+        store.toast(ui.followUpBehavior === "steer" ? "Steering sent" : "Follow-up queued", "info");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
       return;
     }
     const prompt = ui.composerMode === "shell" ? `! ${text}` : text;
-    store.set({ composerText: "", composerPopover: null, composerAttachments: [] });
+    store.set({ composerText: "", composerPopover: null });
     if (onAfterSend) onAfterSend();
-    await shell.sendPrompt(prompt, {
-      harness: st.activeHarness,
-      cwd: st.cwd,
-      model: st.activeModel || undefined,
-      sessionPath: st.activeSessionPath || undefined,
-      durableConversationId: st.activeDurableId || undefined,
-      interactive: true,
-    });
+    try {
+      await shell.sendPrompt(prompt, {
+        harness: st.activeHarness,
+        cwd: st.cwd,
+        model: st.activeModel || undefined,
+        sessionPath: st.activeSessionPath || undefined,
+        durableConversationId: st.activeDurableId || undefined,
+        interactive: true,
+      });
+    } catch (err) {
+      store.toast(err instanceof Error ? err.message : String(err), "danger");
+    }
   };
   textarea.oninput = () => {
     const val = textarea.value;
@@ -600,78 +627,48 @@ export function renderComposer(
 
   box.appendChild(textarea);
 
-  // Composer footer: attach (+), agent chip, model chip, variant chip, send/stop button
+  // Composer footer: model chip, thinking variant chip (only when shell lists levels), send/stop button
   const footer = document.createElement("div");
   footer.className = "oc-composer-footer";
 
   const leftChips = document.createElement("div");
   leftChips.className = "oc-composer-chips";
 
-  const fileInput = document.createElement("input");
-  fileInput.type = "file";
-  fileInput.multiple = true;
-  fileInput.style.display = "none";
-  fileInput.onchange = () => {
-    const files = Array.from(fileInput.files || []);
-    if (files.length === 0) return;
-    store.set({
-      composerAttachments: [
-        ...store.get().composerAttachments,
-        ...files.map((f) => ({ id: `${Date.now()}_${f.name}`, name: f.name })),
-      ],
-    });
-  };
-  box.appendChild(fileInput);
-
-  const attachBtn = document.createElement("button");
-  attachBtn.type = "button";
-  attachBtn.className = "oc-chip-btn";
-  attachBtn.title = "Attach file (⌘U)";
-  attachBtn.innerHTML = iconSvg("plus", 15);
-  attachBtn.onclick = () => fileInput.click();
-  leftChips.appendChild(attachBtn);
-
-  if (ui.showAgent) {
-    const agentBtn = document.createElement("button");
-    agentBtn.type = "button";
-    agentBtn.className = "oc-chip-btn";
-    agentBtn.setAttribute("data-opencode-agent-chip", ui.composerAgent);
-    agentBtn.innerHTML = `<span>${escapeHtml(ui.composerAgent)}</span>${iconSvg("chevron-down", 12)}`;
-    agentBtn.onclick = () => cycleAgent(store);
-    leftChips.appendChild(agentBtn);
-  }
-
-  const activeModelObj = (st.models || []).find((m) => m.id === st.activeModel);
+  const models = st.models || [];
+  const activeModelObj = models.find((m) => m.id === st.activeModel);
   const modelLabel = activeModelObj
     ? activeModelObj.provider
       ? `${activeModelObj.provider} / ${activeModelObj.model || activeModelObj.id}`
       : activeModelObj.model || activeModelObj.id
-    : st.activeModel || "Select model";
+    : st.activeModel || "";
 
-  const modelBtn = document.createElement("button");
-  modelBtn.type = "button";
-  modelBtn.className = "oc-chip-btn";
-  modelBtn.setAttribute("data-opencode-model-chip", "1");
-  modelBtn.innerHTML = `<span>${escapeHtml(modelLabel)}</span>${iconSvg("chevron-down", 12)}`;
-  modelBtn.onclick = () => {
-    const models = st.models || [];
-    if (models.length === 0) {
-      store.toast("No models configured", "info");
-      return;
-    }
-    const idx = models.findIndex((m) => m.id === st.activeModel);
-    const next = models[(idx + 1) % models.length];
-    shell.setModel(next.id);
-  };
-  leftChips.appendChild(modelBtn);
+  if (models.length > 0 || modelLabel) {
+    const modelBtn = document.createElement("button");
+    modelBtn.type = "button";
+    modelBtn.className = "oc-chip-btn";
+    modelBtn.setAttribute("data-opencode-model-chip", "1");
+    modelBtn.innerHTML = `<span>${escapeHtml(modelLabel || models[0].model || models[0].id)}</span>${iconSvg("chevron-down", 12)}`;
+    modelBtn.onclick = () => {
+      if (models.length === 0) return;
+      const idx = models.findIndex((m) => m.id === st.activeModel);
+      const next = models[(idx + 1) % models.length];
+      shell.setModel(next.id);
+    };
+    leftChips.appendChild(modelBtn);
+  }
 
-  if (ui.composerVariant !== "Default") {
+  const thinkingLevels = Array.isArray(st.thinkingLevels) ? st.thinkingLevels : [];
+  if (thinkingLevels.length > 0 && typeof shell.setThinkingLevel === "function") {
+    const curLevel = st.thinkingLevel || thinkingLevels[0];
     const varBtn = document.createElement("button");
     varBtn.type = "button";
     varBtn.className = "oc-chip-btn";
-    varBtn.setAttribute("data-opencode-variant-chip", ui.composerVariant);
-    varBtn.textContent = ui.composerVariant;
-    varBtn.onclick = () => cycleVariant(store);
+    varBtn.setAttribute("data-opencode-variant-chip", curLevel);
+    varBtn.title = "Cycle thinking level (⌘⇧D)";
+    varBtn.innerHTML = `<span>${escapeHtml(curLevel)}</span>${iconSvg("chevron-down", 12)}`;
+    varBtn.onclick = () => {
+      void cycleThinkingLevel(shell, store);
+    };
     leftChips.appendChild(varBtn);
   }
 
@@ -693,20 +690,19 @@ export function renderComposer(
   host.appendChild(box);
 }
 
-export function cycleAgent(store: OpenCodeStore): void {
-  const order: Array<"Build" | "Plan" | "Explore" | "Review"> = ["Build", "Plan", "Explore", "Review"];
-  const cur = store.get().composerAgent;
-  const next = order[(order.indexOf(cur) + 1) % order.length];
-  store.set({ composerAgent: next, composerPopover: null });
+export async function cycleThinkingLevel(shell: PiggyShell, store: OpenCodeStore): Promise<void> {
+  const st = shell.getState();
+  const levels = Array.isArray(st.thinkingLevels) ? st.thinkingLevels : [];
+  if (levels.length === 0 || typeof shell.setThinkingLevel !== "function") return;
+  const cur = st.thinkingLevel || levels[0];
+  const idx = levels.indexOf(cur);
+  const next = levels[(idx + 1) % levels.length];
+  try {
+    await shell.setThinkingLevel(next);
+  } catch (err) {
+    store.toast(err instanceof Error ? err.message : String(err), "danger");
+  }
 }
-
-export function cycleVariant(store: OpenCodeStore): void {
-  const order: Array<"Default" | "High" | "Max"> = ["Default", "High", "Max"];
-  const cur = store.get().composerVariant;
-  const next = order[(order.indexOf(cur) + 1) % order.length];
-  store.set({ composerVariant: next });
-}
-
 export function renderSessionScreen(
   host: HTMLElement,
   shell: PiggyShell,
@@ -720,6 +716,7 @@ export function renderSessionScreen(
   const split = document.createElement("div");
   split.className = "oc-session-split";
   split.setAttribute("data-opencode-session", "1");
+  split.dataset.wrapLines = String(ui.wrapLines);
 
   const mainCol = document.createElement("div");
   mainCol.className = "oc-session-main";
@@ -750,14 +747,6 @@ export function renderSessionScreen(
   reviewBtn.onclick = () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen }));
   hdrRight.appendChild(reviewBtn);
 
-  const termBtn = document.createElement("button");
-  termBtn.type = "button";
-  termBtn.className = "oc-tb-btn";
-  termBtn.dataset.active = String(ui.bottomPanelOpen);
-  termBtn.title = "Toggle terminal (⌘J)";
-  termBtn.innerHTML = iconSvg("layout-bottom", 16);
-  termBtn.onclick = () => store.set((p) => ({ bottomPanelOpen: !p.bottomPanelOpen }));
-  hdrRight.appendChild(termBtn);
 
   hdr.append(hdrLeft, hdrRight);
   mainCol.appendChild(hdr);
@@ -811,11 +800,15 @@ export function renderSessionScreen(
       more.setAttribute("aria-label", "More actions");
       more.title = "Copy or revert to this turn";
       more.innerHTML = iconSvg("dot-grid", 14);
-      more.onclick = () => {
+      more.onclick = async () => {
         const convId = st.activeDurableId || st.activeSessionId;
         if (convId && msg.entryId && typeof shell.revertTurn === "function") {
-          void shell.revertTurn(convId, msg.entryId);
-          store.toast("Reverted to turn", "info");
+          try {
+            await shell.revertTurn(convId, msg.entryId);
+            store.toast("Reverted to turn", "info");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
         } else {
           navigator.clipboard?.writeText(msg.content || "").catch(() => {});
           store.toast("Message copied", "success");
@@ -824,12 +817,15 @@ export function renderSessionScreen(
       bubble.append(span, more);
       wrap.appendChild(bubble);
 
-      const meta = document.createElement("div");
-      meta.className = "oc-msg-user-meta";
       const activeM = (st.models || []).find((m) => m.id === st.activeModel);
-      const mLabel = activeM?.model || activeM?.id || st.activeModel || "Model";
-      meta.innerHTML = `<span>${escapeHtml(mLabel)}</span><span>${escapeHtml(ui.composerVariant === "Default" ? "Balanced" : ui.composerVariant)}</span>`;
-      wrap.appendChild(meta);
+      const mLabel = activeM?.model || activeM?.id || st.activeModel || "";
+      const tLevel = Array.isArray(st.thinkingLevels) && st.thinkingLevels.length > 0 && st.thinkingLevel ? st.thinkingLevel : "";
+      if (mLabel || tLevel) {
+        const meta = document.createElement("div");
+        meta.className = "oc-msg-user-meta";
+        meta.innerHTML = `${mLabel ? `<span>${escapeHtml(mLabel)}</span>` : ""}${tLevel ? `<span>${escapeHtml(tLevel)}</span>` : ""}`;
+        wrap.appendChild(meta);
+      }
       timeline.appendChild(wrap);
       continue;
     }
@@ -896,12 +892,21 @@ export function renderSessionScreen(
         store.toast("Response copied", "success");
       };
       actions.appendChild(copyBtn);
+      const usageParts: string[] = [];
       if (msg.tokens && (msg.tokens.input || msg.tokens.output)) {
+        usageParts.push(`${msg.tokens.input || 0} in / ${msg.tokens.output || 0} out`);
+      }
+      if (typeof msg.cost === "number" && msg.cost > 0) {
+        usageParts.push(`$${msg.cost.toFixed(4)}`);
+      }
+      if (typeof msg.durationMs === "number" && msg.durationMs > 0) {
+        usageParts.push(msg.durationMs >= 1000 ? `${(msg.durationMs / 1000).toFixed(1)}s` : `${Math.round(msg.durationMs)}ms`);
+      }
+      if (usageParts.length > 0) {
         const usage = document.createElement("span");
         usage.setAttribute("data-opencode-msg-usage", "1");
         usage.style.cssText = "font-size:11.5px;color:var(--v2-text-text-faint);font-variant-numeric:tabular-nums;";
-        const costTxt = typeof msg.cost === "number" && msg.cost > 0 ? ` · $${msg.cost.toFixed(4)}` : "";
-        usage.textContent = `${msg.tokens.input || 0} in / ${msg.tokens.output || 0} out${costTxt}`;
+        usage.textContent = usageParts.join(" · ");
         actions.appendChild(usage);
       }
       asst.appendChild(actions);
@@ -940,23 +945,6 @@ export function renderSessionScreen(
   renderComposer(compRegion, shell, store);
   mainCol.appendChild(compRegion);
 
-  // Optional bottom terminal pane (default closed)
-  if (ui.bottomPanelOpen) {
-    const bottom = document.createElement("div");
-    bottom.className = "oc-bottom-pane";
-    bottom.setAttribute("data-opencode-bottom-pane", "1");
-    bottom.innerHTML = `
-      <div class="oc-side-tabs" style="justify-content:space-between;">
-        <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:530;">
-          ${iconSvg("terminal", 14)} Terminal
-        </span>
-      </div>
-      <div style="padding:12px;font-family:var(--font-family-mono);font-size:12px;color:var(--v2-text-text-muted);">
-        Interactive PTY requires Piggy shell PTY endpoint (see SHELL-REQUESTS.md). Use shell mode (⌘⇧X or !) in the composer to run commands.
-      </div>
-    `;
-    mainCol.appendChild(bottom);
-  }
 
   split.appendChild(mainCol);
 
@@ -990,8 +978,13 @@ export function renderSessionScreen(
         b.type = "button";
         b.className = "oc-btn-neutral";
         b.textContent = label;
-        b.onclick = () => {
-          void fn().then(() => store.toast(`Git: ${label}`, "success"));
+        b.onclick = async () => {
+          try {
+            await fn();
+            store.toast(`Git: ${label}`, "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
         };
         return b;
       };
@@ -1023,7 +1016,15 @@ export function renderSessionScreen(
         content.appendChild(row);
       }
     } else if (ui.sidePanelTab === "context") {
-      content.innerHTML = `<div style="font-size:12.5px;color:var(--v2-text-text-muted);">Messages: ${messages.length}<br/>Model: ${escapeHtml(st.activeModel || "default")}<br/>Harness: ${escapeHtml(st.activeHarness)}</div>`;
+      const activeM = (st.models || []).find((m) => m.id === st.activeModel);
+      const lines = [
+        `Messages: ${messages.length}`,
+        st.activeModel ? `Model: ${escapeHtml(st.activeModel)}` : "",
+        typeof activeM?.contextWindow === "number" && activeM.contextWindow > 0 ? `Context window: ${activeM.contextWindow.toLocaleString()} tokens` : "",
+        st.contextUsage ? `Context used: ${st.contextUsage.used.toLocaleString()} / ${st.contextUsage.window.toLocaleString()}` : "",
+        `Harness: ${escapeHtml(st.activeHarness)}`,
+      ].filter(Boolean);
+      content.innerHTML = `<div style="font-size:12.5px;color:var(--v2-text-text-muted);">${lines.join("<br/>")}</div>`;
     } else {
       content.innerHTML = `<div style="font-size:12.5px;color:var(--v2-text-text-muted);">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>`;
     }

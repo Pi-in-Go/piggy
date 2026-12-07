@@ -5,51 +5,11 @@ export type ActiveView = "home" | "draft" | "session" | "settings";
 export type SettingsTab =
   | "general"
   | "appearance"
-  | "notifications"
   | "shortcuts"
   | "providers"
   | "models"
   | "extensions"
-  | "projects"
-  | "workspaces"
-  | "servers"
-  | "experimental"
   | "about";
-
-export type ComposerDock =
-  | null
-  | {
-      kind: "permission";
-      id: string;
-      tool: string;
-      description: string;
-      input: Record<string, string>;
-      resources?: string[];
-    }
-  | {
-      kind: "question";
-      id: string;
-      questions: Array<{
-        header: string;
-        prompt: string;
-        multi?: boolean;
-        options: Array<{ label: string; description?: string }>;
-      }>;
-    }
-  | {
-      kind: "elicitation";
-      id: string;
-      title: string;
-      description?: string;
-      fields: Array<{
-        name: string;
-        label: string;
-        type: "string" | "boolean" | "number" | "enum";
-        options?: string[];
-        required?: boolean;
-      }>;
-    };
-
 export interface ToastItem {
   id: string;
   title: string;
@@ -87,25 +47,15 @@ export interface OpenCodeUIState {
   // Session workspace panes (default closed, matching upstream)
   sidePanelOpen: boolean;
   sidePanelTab: "review" | "files" | "context" | "details";
-  bottomPanelOpen: boolean;
   timelineSearchOpen: boolean;
   timelineSearchQuery: string;
   // Composer state
   composerText: string;
   composerMode: "normal" | "shell";
-  composerAgent: "Build" | "Plan" | "Explore" | "Review";
-  composerVariant: "Default" | "High" | "Max";
   composerPopover: null | { kind: "mention" | "slash"; query: string };
-  composerAttachments: Array<{ id: string; name: string; size?: string }>;
-  composerDock: ComposerDock;
-  // Preferences (persisted locally)
-  keepSidePanelOpen: boolean;
-  autoAcceptPermissions: boolean;
-  showAgent: boolean;
+  // Preferences (persisted locally — only ones that actually take effect)
   followUpBehavior: "steer" | "queue";
-  submitQuestionWith: "enter" | "mod-enter";
   wrapLines: boolean;
-  reduceMotion: "system" | "on" | "off";
   // Toasts
   toasts: ToastItem[];
   // Mod-key held for 1-9 tab hints
@@ -133,13 +83,8 @@ function savePersisted(s: OpenCodeUIState): void {
         tabLayout: s.tabLayout,
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
-        keepSidePanelOpen: s.keepSidePanelOpen,
-        autoAcceptPermissions: s.autoAcceptPermissions,
-        showAgent: s.showAgent,
         followUpBehavior: s.followUpBehavior,
-        submitQuestionWith: s.submitQuestionWith,
         wrapLines: s.wrapLines,
-        reduceMotion: s.reduceMotion,
       })
     );
   } catch {
@@ -176,23 +121,13 @@ export function createOpenCodeStore(): OpenCodeStore {
     activeTabId: null,
     sidePanelOpen: false,
     sidePanelTab: "review",
-    bottomPanelOpen: false,
     timelineSearchOpen: false,
     timelineSearchQuery: "",
     composerText: "",
     composerMode: "normal",
-    composerAgent: "Build",
-    composerVariant: "Default",
     composerPopover: null,
-    composerAttachments: [],
-    composerDock: null,
-    keepSidePanelOpen: saved.keepSidePanelOpen ?? false,
-    autoAcceptPermissions: saved.autoAcceptPermissions ?? false,
-    showAgent: saved.showAgent ?? true,
     followUpBehavior: saved.followUpBehavior || "steer",
-    submitQuestionWith: saved.submitQuestionWith || "enter",
     wrapLines: saved.wrapLines ?? true,
-    reduceMotion: saved.reduceMotion || "system",
     toasts: [],
     modHeld: false,
   };

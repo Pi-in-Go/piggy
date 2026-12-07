@@ -214,6 +214,10 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 		"OpenMono-Regular-latin.woff2",
 		"data-opencode-msg-usage",
 		"data-opencode-review-git-bar",
+		"thinkingLevels",
+		"setThinkingLevel",
+		"durationMs",
+		"contextWindow",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {
@@ -281,6 +285,8 @@ func TestSkinOpencodeInteractivePermissionAndQuestionFlow(t *testing.T) {
 
 	fakeBin := filepath.Join(binDir, "pig-opencode")
 	script := `#!/bin/sh
+args="$*"
+printf '%s\n' "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"ARGS:${args}\"}}"
 printf '%s\n' '{"type":"approval_request","id":"oc-perm-1","title":"Edit session-status.tsx","toolName":"edit","toolArgs":{"path":"src/components/session-status.tsx"}}'
 IFS= read -r line1 || exit 0
 case "$line1" in
@@ -325,10 +331,20 @@ esac
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-
+	// Set thinking level to "high" via PUT /api/providers (the endpoint shell.setThinkingLevel uses)
+	pReq, err := http.NewRequest(http.MethodPut, ts.URL+"/api/providers", bytes.NewBufferString(`{"defaultThinking":"high"}`))
+	if err != nil {
+		t.Fatalf("new PUT /api/providers request: %v", err)
+	}
+	pReq.Header.Set("Content-Type", "application/json")
+	pResp, err := http.DefaultClient.Do(pReq)
+	if err != nil || pResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/providers defaultThinking=high failed: err=%v resp=%v", err, pResp)
+	}
+	_ = pResp.Body.Close()
 	streamDone := make(chan string, 1)
 	go func() {
-		reqBody := `{"harness":"pig-opencode","prompt":"update status","interactive":true}`
+		reqBody := `{"harness":"pig-opencode","prompt":"update status","interactive":true,"thinkingLevel":"high"}`
 		resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(reqBody))
 		if err != nil {
 			streamDone <- "ERR:" + err.Error()
@@ -372,7 +388,7 @@ esac
 
 	select {
 	case streamBody := <-streamDone:
-		for _, want := range []string{"OPENCODE_INTERACTIVE_OK", `"additions":1`, `"input":128`} {
+		for _, want := range []string{"--thinking high", "OPENCODE_INTERACTIVE_OK", `"additions":1`, `"input":128`} {
 			if !strings.Contains(streamBody, want) {
 				t.Fatalf("expected %q in interactive SSE stream, got: %s", want, streamBody)
 			}

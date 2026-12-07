@@ -107,15 +107,6 @@ export function renderHomeScreen(
     btn.dataset.active = String(ui.selectedProject === name);
     btn.innerHTML = `<span class="oc-avatar">${escapeHtml(name.slice(0, 1))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${count}</span>`;
     btn.onclick = () => store.set({ selectedProject: name });
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.className = "oc-project-row-action";
-    moreBtn.setAttribute("aria-label", "More options");
-    moreBtn.innerHTML = iconSvg("dot-grid", 14);
-    moreBtn.onclick = (e) => {
-      e.stopPropagation();
-      store.set({ selectedProject: name });
-    };
     const addBtn = document.createElement("button");
     addBtn.type = "button";
     addBtn.className = "oc-project-row-action";
@@ -125,7 +116,7 @@ export function renderHomeScreen(
       e.stopPropagation();
       onNewSession();
     };
-    rowWrap.append(btn, moreBtn, addBtn);
+    rowWrap.append(btn, addBtn);
     projCol.appendChild(rowWrap);
   }
 
@@ -219,10 +210,16 @@ export function renderHomeScreen(
           renBtn.setAttribute("aria-label", "Rename session");
           renBtn.title = "Rename session";
           renBtn.innerHTML = iconSvg("pencil-line", 13);
-          renBtn.onclick = (e) => {
+          renBtn.onclick = async (e) => {
             e.stopPropagation();
             const next = window.prompt("Rename session:", s.title || "");
-            if (next && next.trim()) void shell.renameSession(s.id, next.trim());
+            if (!next || !next.trim()) return;
+            try {
+              await shell.renameSession(s.id, next.trim());
+              store.toast("Session renamed", "success");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
           };
           rowWrap.appendChild(renBtn);
         }
@@ -233,10 +230,14 @@ export function renderHomeScreen(
           archBtn.setAttribute("aria-label", "Archive session");
           archBtn.title = "Archive session";
           archBtn.innerHTML = iconSvg("archive", 13);
-          archBtn.onclick = (e) => {
+          archBtn.onclick = async (e) => {
             e.stopPropagation();
-            void shell.archiveSession(s.id, true);
-            store.toast("Session archived", "info");
+            try {
+              await shell.archiveSession(s.id, true);
+              store.toast("Session archived", "info");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
           };
           rowWrap.appendChild(archBtn);
         }
@@ -247,10 +248,14 @@ export function renderHomeScreen(
           delBtn.setAttribute("aria-label", "Delete session");
           delBtn.title = "Delete session";
           delBtn.innerHTML = iconSvg("trash", 13);
-          delBtn.onclick = (e) => {
+          delBtn.onclick = async (e) => {
             e.stopPropagation();
-            void shell.deleteSession(s.id);
-            store.toast("Session deleted", "warning");
+            try {
+              await shell.deleteSession(s.id);
+              store.toast("Session deleted", "warning");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
           };
           rowWrap.appendChild(delBtn);
         }
@@ -300,21 +305,16 @@ export function renderDraftScreen(
   renderComposerInto(compHost);
   inner.appendChild(compHost);
 
-  // Location bar below composer: project, git branch, truncated path
+  // Location bar below composer: workspace name & cwd from shell state (no invented branch name)
   const locBar = document.createElement("div");
   locBar.className = "oc-draft-location-bar";
   locBar.setAttribute("data-opencode-draft-location", "1");
   locBar.innerHTML = `
     <div class="oc-draft-loc-left">
-      <button type="button" class="oc-draft-loc-btn">
+      <span class="oc-draft-loc-btn" style="cursor:default;">
         <span class="oc-avatar">${escapeHtml(cwdName.slice(0, 1))}</span>
         <span>${escapeHtml(cwdName)}</span>
-        ${iconSvg("chevron-down", 12)}
-      </button>
-      <button type="button" class="oc-draft-loc-btn">
-        ${iconSvg("branch", 14)}
-        <span>main</span>
-      </button>
+      </span>
     </div>
     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(st.cwd || "")}</span>
   `;

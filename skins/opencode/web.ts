@@ -533,7 +533,6 @@ export default defineFacet((host) => {
   disposers.push(registerShortcutHelp("OpenCode", "⌘B", "Toggle Home"));
   disposers.push(registerShortcutHelp("OpenCode", "⌘⇧B", "Toggle Sidebar"));
   disposers.push(registerShortcutHelp("OpenCode", "⌘⇧R", "Toggle Review Side Panel"));
-  disposers.push(registerShortcutHelp("OpenCode", "⌘J", "Toggle Bottom Terminal"));
   disposers.push(registerShortcutHelp("OpenCode", "⌘,", "Open Settings"));
 
   return () => {

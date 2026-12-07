@@ -2,7 +2,7 @@
 
 import { escapeHtml, type PiggyShell, type SessionInfo } from "@piggy/app/v1/web";
 import { iconSvg } from "./icons";
-import { cycleAgent, cycleVariant } from "./session";
+import { cycleThinkingLevel } from "./session";
 import type { OpenCodeStore, SettingsTab, TabLayout } from "./state";
 
 export interface PaletteEntry {
@@ -32,14 +32,22 @@ export function renderCommandPalette(
     { id: "cmd:new", group: "Commands", label: "New session", keys: ["⌘", "T"], run: () => { store.set({ paletteOpen: false }); onNewSession(); } },
     { id: "cmd:home", group: "Commands", label: "Go to Home", keys: ["⌘", "B"], run: () => store.set({ paletteOpen: false, view: "home" }) },
     { id: "cmd:review", group: "Commands", label: "Toggle review", keys: ["⌘", "⇧", "R"], run: () => store.set((p) => ({ paletteOpen: false, sidePanelOpen: !p.sidePanelOpen })) },
-    { id: "cmd:term", group: "Commands", label: "Toggle terminal", keys: ["⌘", "J"], run: () => store.set((p) => ({ paletteOpen: false, bottomPanelOpen: !p.bottomPanelOpen })) },
     { id: "cmd:sidebar", group: "Commands", label: "Toggle sidebar", keys: ["⌘", "⇧", "B"], run: () => store.set((p) => ({ paletteOpen: false, sidebarOpen: !p.sidebarOpen })) },
     { id: "cmd:settings", group: "Commands", label: "Open Settings", keys: ["⌘", ","], run: () => store.set({ paletteOpen: false, view: "settings" }) },
     { id: "cmd:theme", group: "Commands", label: `Switch to ${st.theme === "dark" ? "Light" : "Dark"} theme`, run: () => { store.set({ paletteOpen: false }); shell.toggleTheme(); } },
-    { id: "cmd:agent", group: "Commands", label: "Cycle agent", keys: ["⌘", "."], run: () => { store.set({ paletteOpen: false }); cycleAgent(store); } },
-    { id: "cmd:variant", group: "Commands", label: "Cycle thinking variant", keys: ["⌘", "⇧", "D"], run: () => { store.set({ paletteOpen: false }); cycleVariant(store); } },
   ];
-
+  if (Array.isArray(st.thinkingLevels) && st.thinkingLevels.length > 0 && typeof shell.setThinkingLevel === "function") {
+    commands.push({
+      id: "cmd:variant",
+      group: "Commands",
+      label: "Cycle thinking level",
+      keys: ["⌘", "⇧", "D"],
+      run: () => {
+        store.set({ paletteOpen: false });
+        void cycleThinkingLevel(shell, store);
+      },
+    });
+  }
   // Include Piggy host-registered palette actions
   for (const act of shell.getPaletteActions()) {
     commands.push({
@@ -94,8 +102,8 @@ export function renderCommandPalette(
     "cmd:new": true,
     "cmd:home": true,
     "cmd:review": true,
-    "cmd:term": true,
     "cmd:settings": true,
+    "cmd:theme": true,
   };
   const all = [...commands, ...sessions, ...files].filter((e) => {
     if (!q) return (e.group === "Commands" && Boolean(preferredIds[e.id])) || e.group === "Recent sessions";
@@ -201,19 +209,14 @@ const SETTINGS_GROUPS: Array<Array<{ id: SettingsTab; icon: string; label: strin
   [
     { id: "general", icon: "sliders", label: "Preferences" },
     { id: "appearance", icon: "appearance", label: "Appearance" },
-    { id: "notifications", icon: "notifications", label: "Notifications" },
     { id: "shortcuts", icon: "keyboard", label: "Shortcuts" },
   ],
   [
     { id: "providers", icon: "providers", label: "Providers" },
     { id: "models", icon: "models", label: "Models" },
     { id: "extensions", icon: "extensions", label: "Extensions" },
-    { id: "projects", icon: "folder", label: "Projects" },
-    { id: "workspaces", icon: "outline-worktree", label: "Worktrees" },
-    { id: "servers", icon: "server", label: "Server" },
   ],
   [
-    { id: "experimental", icon: "flask", label: "Experimental" },
     { id: "about", icon: "info", label: "About" },
   ],
 ];
@@ -300,26 +303,20 @@ export function renderSettingsScreen(
   body.className = "oc-settings-body";
 
   const titleMap: Record<SettingsTab, [string, string]> = {
-    general: ["Preferences", "Customize preferences and theme and default behavior"],
-    appearance: ["Appearance", "Color scheme, tab layout, and motion settings"],
-    notifications: ["Notifications", "Configure desktop and sound notification preferences"],
+    general: ["Preferences", "Customize interface layout and session behavior"],
+    appearance: ["Appearance", "Color scheme and tab layout"],
     shortcuts: ["Shortcuts", "Keyboard shortcuts honored in web sessions"],
-    providers: ["Providers", "Connected harnesses and model providers"],
+    providers: ["Providers", "Connected harnesses discovered by Piggy"],
     models: ["Models", "Available models exposed by Piggy"],
-    extensions: ["Extensions", "Loaded Piggy plugins and capabilities"],
-    projects: ["Projects", "Workspace directories and project preferences"],
-    workspaces: ["Worktrees", "Git worktree and branch management"],
-    servers: ["Server", "Piggy runtime connection details"],
-    experimental: ["Experimental", "Preview UI behaviors"],
+    extensions: ["Extensions", "Loaded Piggy plugins"],
     about: ["About", "PiG with the unofficial OpenCode look-alike skin"],
   };
   const [title, desc] = titleMap[ui.settingsTab];
 
   const hdr = document.createElement("div");
   hdr.className = "oc-settings-hdr";
-  hdr.innerHTML = `<div><h1 class="oc-settings-title">${escapeHtml(title)}</h1><p class="oc-settings-desc">${escapeHtml(desc)}</p></div><a class="oc-settings-help" href="#help" onclick="return false">${iconSvg("help", 14)}<span>Help &amp; feedback</span></a>`;
+  hdr.innerHTML = `<div><h1 class="oc-settings-title">${escapeHtml(title)}</h1><p class="oc-settings-desc">${escapeHtml(desc)}</p></div>`;
   body.appendChild(hdr);
-
   if (ui.settingsTab === "general") {
     const secHdr = document.createElement("h3");
     secHdr.className = "oc-settings-section-title";
@@ -369,30 +366,22 @@ export function renderSettingsScreen(
     layoutRow.appendChild(picker);
     card.appendChild(layoutRow);
 
-    card.appendChild(
-      makeSwitchRow(
-        "Keep side panel open across sessions",
-        "Opening or closing it in one session applies to all",
-        ui.keepSidePanelOpen,
-        (v) => store.set({ keepSidePanelOpen: v })
-      )
-    );
-    card.appendChild(
-      makeSwitchRow(
-        "Auto-accept permissions",
-        "Approve permission requests without asking",
-        ui.autoAcceptPermissions,
-        (v) => store.set({ autoAcceptPermissions: v })
-      )
-    );
-    card.appendChild(
-      makeSwitchRow(
-        "Show agent",
-        "Switch between agents in the composer. When hidden, defaults to Build agent.",
-        ui.showAgent,
-        (v) => store.set({ showAgent: v })
-      )
-    );
+    const followRow = document.createElement("div");
+    followRow.className = "oc-settings-row";
+    followRow.innerHTML = `<div><div class="oc-settings-row-title">Follow-up behavior</div><div class="oc-settings-row-desc">Choose whether messages sent while streaming steer or queue</div></div>`;
+    const followSel = document.createElement("select");
+    followSel.className = "oc-select";
+    for (const [val, lbl] of [["steer", "Steer"], ["queue", "Queue"]]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      opt.selected = ui.followUpBehavior === val;
+      followSel.appendChild(opt);
+    }
+    followSel.onchange = () => store.set({ followUpBehavior: followSel.value as "steer" | "queue" });
+    followRow.appendChild(followSel);
+    card.appendChild(followRow);
+
     card.appendChild(
       makeSwitchRow(
         "Wrap lines",
@@ -435,13 +424,13 @@ export function renderSettingsScreen(
       ["Go to Home", "⌘B"],
       ["Toggle Sidebar", "⌘⇧B"],
       ["Toggle Review Side Panel", "⌘⇧R"],
-      ["Toggle Bottom Terminal", "⌘J"],
       ["Open Settings", "⌘,"],
       ["Find in Session", "⌘F"],
       ["Toggle Shell Mode", "⌘⇧X"],
-      ["Cycle Agent", "⌘."],
-      ["Cycle Thinking Variant", "⌘⇧D"],
     ];
+    if (Array.isArray(st.thinkingLevels) && st.thinkingLevels.length > 0) {
+      shortcuts.push(["Cycle Thinking Level", "⌘⇧D"]);
+    }
     for (const [label, keys] of shortcuts) {
       const row = document.createElement("div");
       row.className = "oc-settings-row";
@@ -459,7 +448,8 @@ export function renderSettingsScreen(
     for (const m of st.models || []) {
       const row = document.createElement("div");
       row.className = "oc-settings-row";
-      row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(m.model || m.id)}</div><div class="oc-settings-row-desc">${escapeHtml(m.provider || "")}</div></div>`;
+      const ctxTxt = typeof m.contextWindow === "number" && m.contextWindow > 0 ? ` · ${m.contextWindow.toLocaleString()} ctx` : "";
+      row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(m.model || m.id)}</div><div class="oc-settings-row-desc">${escapeHtml((m.provider || "") + ctxTxt)}</div></div>`;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = st.activeModel === m.id ? "oc-btn-accent" : "oc-btn-neutral";
@@ -475,18 +465,12 @@ export function renderSettingsScreen(
       row.innerHTML = `<span class="oc-settings-row-title">${escapeHtml(p)}</span><span style="font-size:12px;color:var(--v2-state-fg-success);">Loaded</span>`;
       card.appendChild(row);
     }
-  } else if (ui.settingsTab === "about") {
+  } else {
     const row = document.createElement("div");
     row.className = "oc-settings-row";
     row.innerHTML = `<div><div class="oc-settings-row-title">PiG · Piggy</div><div class="oc-settings-row-desc">Unofficial look-alike skin of the OpenCode GUI layout, bound to harness pig-opencode. Not affiliated with OpenCode or Anomaly.</div></div>`;
     card.appendChild(row);
-  } else {
-    const row = document.createElement("div");
-    row.className = "oc-settings-row";
-    row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(title)}</div><div class="oc-settings-row-desc">Working directory: ${escapeHtml(st.cwd || "")} · Active harness: ${escapeHtml(st.activeHarness || "pig-opencode")}</div></div>`;
-    card.appendChild(row);
   }
-
   body.appendChild(card);
   screen.append(nav, body);
   host.appendChild(screen);
@@ -556,11 +540,6 @@ export function attachKeybinds(
       store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen }));
       return;
     }
-    if (mod && !e.shiftKey && key === "j") {
-      e.preventDefault();
-      store.set((p) => ({ bottomPanelOpen: !p.bottomPanelOpen }));
-      return;
-    }
     if (mod && !e.shiftKey && key === "f" && store.get().view === "session") {
       e.preventDefault();
       store.set((p) => ({ timelineSearchOpen: !p.timelineSearchOpen }));
@@ -571,14 +550,9 @@ export function attachKeybinds(
       store.set((p) => ({ composerMode: p.composerMode === "shell" ? "normal" : "shell" }));
       return;
     }
-    if (mod && !e.shiftKey && key === ".") {
-      e.preventDefault();
-      cycleAgent(store);
-      return;
-    }
     if (mod && e.shiftKey && key === "d") {
       e.preventDefault();
-      cycleVariant(store);
+      void cycleThinkingLevel(shell, store);
       return;
     }
     if (mod && key >= "1" && key <= "9") {

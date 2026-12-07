@@ -12,3 +12,7 @@ The following request remains open:
 ## 2. Session Timer, Worktree Picker, and Image Attachments
 - **Requested API**: `ShellState.sessionStartedAt?: string` (upstream `use-statusbar-items.tsx:760-767`), `shell.openFolderDialog()` / `shell.createWorktree()` (upstream `actions.ts:194-198`), image attachment upload on `shell.sendPrompt()` (`composer:input:paste-image`), and `ShellState.loadingSession?: boolean` (`chat-transcript:state:loading-session`).
 - **Why**: These upstream controls require backend/shell backing and are intentionally left unrendered or omitted rather than faked.
+
+## 3. Transcript Media/Directives, File Mutations, and Live Logs
+- **Requested API**: `shell.createFile` / `shell.renameFile` / `shell.deleteFile` (upstream `workspace-panes:files:actions`, `app/right-sidebar/files-pane.tsx`); `shell.getLogs()` / SSE log stream (upstream `shell:layout:logs-pane`, `overlays:command-center:system`); `shell.getSkills()` / `shell.getMcpServers()` (upstream `pages:capabilities:skills`, `pages:capabilities:connectors-mcp`); `shell.editMessageRewind()` (`chat-transcript:entry:user-edit-inline`); `ShellState.approvalMode` (`settings:tab:safety`, `shell:statusbar:approval-mode`); `ShellState.systemResources` (`shell:statusbar:system-resources`).
+- **Why**: Skin controls are only wired to existing Piggy shell APIs; these surfaces stay unrendered or partial until the shell exposes them.

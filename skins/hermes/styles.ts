@@ -1529,7 +1529,12 @@ export const HERMES_SKIN_CSS = `
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
+}
+[data-skin="hermes.desktop"] .hd-switcher-card .hd-ctx-item {
+  min-height: 24px;
+  height: 24px;
+  padding: 2px 8px;
 }
 /* Utility classes replacing inline style= attributes (CSP style-src 'self' safe) */
 [data-skin="hermes.desktop"] .hd-trunc {

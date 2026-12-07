@@ -323,7 +323,12 @@ function renderCommandPalette(
       store.set({ paletteIndex: Math.max(0, clampedIdx - 1) });
     } else if (e.key === "Enter" && visible[clampedIdx]) {
       e.preventDefault();
-      visible[clampedIdx].run();
+      if ((e.metaKey || e.ctrlKey) && visible[clampedIdx].id === "new-session") {
+        window.open(window.location.href, "_blank", "noopener");
+        store.set({ overlay: null });
+      } else {
+        visible[clampedIdx].run();
+      }
     }
   };
 
@@ -339,7 +344,14 @@ function renderCommandPalette(
     btn.innerHTML = `<span class="hd-trunc">${escapeHtml(
       r.label
     )}</span>${r.meta ? `<span class="hd-kbd">${escapeHtml(r.meta)}</span>` : ""}`;
-    btn.onclick = r.run;
+    btn.onclick = (e) => {
+      if ((e.metaKey || e.ctrlKey) && r.id === "new-session") {
+        window.open(window.location.href, "_blank", "noopener");
+        store.set({ overlay: null });
+      } else {
+        r.run();
+      }
+    };
     list.appendChild(btn);
   }
 
@@ -594,69 +606,116 @@ function renderSettingsOverlay(
       main.append(defHdr, rRow);
     }
   } else if (s.settingsTab === "appearance") {
-    main.innerHTML = `<h3 class="hd-settings-h3">Appearance</h3>`;
+    const formGrid = document.createElement("div");
+    formGrid.className = "hd-settings-form-grid";
     const modeRow = document.createElement("div");
-    modeRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+    modeRow.className = "hd-settings-field-row";
+    const modeLbl = document.createElement("span");
+    modeLbl.className = "hd-settings-field-lbl";
+    modeLbl.textContent = "Color mode";
     const toggleBtn = document.createElement("button");
     toggleBtn.type = "button";
     toggleBtn.className = "hd-btn";
-    toggleBtn.textContent = `Switch to ${shellState.theme === "dark" ? "Light" : "Dark"} mode (⇧X)`;
+    toggleBtn.textContent = `${shellState.theme === "dark" ? "Dark" : "Light"} (⇧X)`;
     toggleBtn.onclick = () => shell.toggleTheme();
-    modeRow.appendChild(toggleBtn);
-    main.appendChild(modeRow);
+    modeRow.append(modeLbl, toggleBtn);
 
     const presetRow = document.createElement("div");
-    presetRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    presetRow.className = "hd-settings-field-row";
+    const presetLbl = document.createElement("label");
+    presetLbl.className = "hd-settings-field-lbl";
+    presetLbl.textContent = "Theme preset";
+    const presetSel = document.createElement("select");
+    presetSel.className = "hd-settings-select";
+    presetSel.setAttribute("aria-label", "Theme preset");
     for (const p of THEME_PRESETS) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = s.presetId === p.id ? "hd-btn hd-btn-primary" : "hd-btn";
-      btn.textContent = p.label;
-      btn.onclick = () => applyPresetTheme(p.id);
-      presetRow.appendChild(btn);
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.label;
+      opt.selected = s.presetId === p.id;
+      presetSel.appendChild(opt);
     }
-    main.appendChild(presetRow);
+    presetSel.onchange = () => applyPresetTheme(presetSel.value);
+    presetRow.append(presetLbl, presetSel);
 
+    const tierRow = document.createElement("div");
+    tierRow.className = "hd-settings-field-row";
+    const tierLbl = document.createElement("span");
+    tierLbl.className = "hd-settings-field-lbl";
+    tierLbl.textContent = "Interface tier";
     const simpleBtn = document.createElement("button");
     simpleBtn.type = "button";
     simpleBtn.className = "hd-btn";
-    simpleBtn.style.alignSelf = "flex-start";
-    simpleBtn.textContent = `Interface tier: ${s.simpleMode ? "Simple" : "Advanced"}`;
+    simpleBtn.textContent = s.simpleMode ? "Simple" : "Advanced";
     simpleBtn.onclick = () => store.set({ simpleMode: !s.simpleMode, rightOpen: s.simpleMode });
-    main.appendChild(simpleBtn);
+    tierRow.append(tierLbl, simpleBtn);
+
+    formGrid.append(modeRow, presetRow, tierRow);
+    main.appendChild(formGrid);
   } else if (s.settingsTab === "chat") {
-    main.innerHTML = `<h3 class="hd-settings-h3">Chat</h3>`;
-    const mkToggle = (label: string, val: boolean, onToggle: () => void) => {
+    const formGrid = document.createElement("div");
+    formGrid.className = "hd-settings-form-grid";
+    const mkToggleRow = (label: string, val: boolean, onToggle: () => void) => {
+      const row = document.createElement("div");
+      row.className = "hd-settings-field-row";
+      const lbl = document.createElement("span");
+      lbl.className = "hd-settings-field-lbl";
+      lbl.textContent = label;
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "hd-btn";
-      b.style.alignSelf = "flex-start";
-      b.textContent = `${val ? "✓ " : ""}${label}`;
+      b.className = val ? "hd-btn hd-btn-primary" : "hd-btn";
+      b.textContent = val ? "On" : "Off";
       b.onclick = onToggle;
-      return b;
+      row.append(lbl, b);
+      return row;
     };
-    main.append(
-      mkToggle("Show reasoning disclosures", s.showReasoning, () => store.set({ showReasoning: !s.showReasoning })),
-      mkToggle("Show tool activity rows", s.showToolActivity, () => store.set({ showToolActivity: !s.showToolActivity })),
-      mkToggle("Hide inline code diffs", s.hideCodeDiffs, () => store.set({ hideCodeDiffs: !s.hideCodeDiffs }))
+    formGrid.append(
+      mkToggleRow("Show reasoning disclosures", s.showReasoning, () => store.set({ showReasoning: !s.showReasoning })),
+      mkToggleRow("Show tool activity rows", s.showToolActivity, () => store.set({ showToolActivity: !s.showToolActivity })),
+      mkToggleRow("Hide inline code diffs", s.hideCodeDiffs, () => store.set({ hideCodeDiffs: !s.hideCodeDiffs }))
     );
+    main.appendChild(formGrid);
   } else if (s.settingsTab === "workspace") {
-    main.innerHTML = `<h3 class="hd-settings-h3">Workspace</h3>
-      <p class="hd-settings-p">Current directory: <code>${escapeHtml(shellState.cwd || ".")}</code> · Indexed files: ${(shellState.workspaceFiles || []).length}</p>`;
+    const formGrid = document.createElement("div");
+    formGrid.className = "hd-settings-form-grid";
+    const dirRow = document.createElement("div");
+    dirRow.className = "hd-settings-field-row";
+    dirRow.innerHTML = `<span class="hd-settings-field-lbl">Working directory</span><span class="hd-settings-field-val">${escapeHtml(shellState.cwd || ".")}</span>`;
+    const idxRow = document.createElement("div");
+    idxRow.className = "hd-settings-field-row";
+    idxRow.innerHTML = `<span class="hd-settings-field-lbl">Indexed files</span><span class="hd-settings-field-val">${(shellState.workspaceFiles || []).length}</span>`;
+    const actRow = document.createElement("div");
+    actRow.className = "hd-settings-field-row";
+    const actLbl = document.createElement("span");
+    actLbl.className = "hd-settings-field-lbl";
+    actLbl.textContent = "Workspace index";
     const refreshWs = document.createElement("button");
     refreshWs.type = "button";
     refreshWs.className = "hd-btn";
-    refreshWs.style.alignSelf = "flex-start";
-    refreshWs.textContent = "Refresh Workspace Files & Git Diff";
+    refreshWs.textContent = "Refresh";
     refreshWs.onclick = () => shell.refreshData();
-    main.appendChild(refreshWs);
+    actRow.append(actLbl, refreshWs);
+    formGrid.append(dirRow, idxRow, actRow);
+    main.appendChild(formGrid);
   } else if (s.settingsTab === "providers") {
     const providers = Array.from(new Set((shellState.models || []).map((m) => m.provider).filter(Boolean)));
-    main.innerHTML = `<h3 class="hd-settings-h3">Providers &amp; Harnesses</h3>
-      <p class="hd-settings-p">Discovered providers (${providers.length}): ${providers.map((p) => `<code>${escapeHtml(String(p))}</code>`).join(", ") || "none"}</p>
-      <ul class="hd-settings-ul">${(shellState.harnesses || [])
-        .map((h) => `<li><code>${escapeHtml(h.id)}</code> — ${h.available ? "available" : "unavailable"}${h.version ? ` (${escapeHtml(h.version)})` : ""}</li>`)
-        .join("")}</ul>`;
+    const list = document.createElement("div");
+    list.className = "hd-settings-list";
+    if (providers.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hd-settings-p";
+      empty.textContent = "No model providers discovered.";
+      main.appendChild(empty);
+    } else {
+      for (const p of providers) {
+        const count = (shellState.models || []).filter((m) => m.provider === p).length;
+        const row = document.createElement("div");
+        row.className = "hd-settings-row";
+        row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(String(p))}</span><span class="hd-settings-row-detail">${count} model${count === 1 ? "" : "s"}</span></div><span class="hd-pill" data-tone="ok">Available</span>`;
+        list.appendChild(row);
+      }
+      main.appendChild(list);
+    }
   } else if (s.settingsTab === "gateways") {
     // Ported from upstream gateway-settings.tsx ListRow/Pill/EmptyState pattern over Piggy's harness roster.
     main.innerHTML = `<h3 class="hd-settings-h3">Gateways &amp; Harnesses</h3>
@@ -1024,21 +1083,52 @@ function renderSettingsOverlay(
     main.append(list, statusEl);
   } else if (s.settingsTab === "sessions") {
     const durable = shellState.durableConversations || [];
-    const hist = shellState.sessions || [];
-    main.innerHTML = `<h3 class="hd-settings-h3">Sessions</h3>
-      <p class="hd-settings-p">Durable conversations: ${durable.length} · Discovered sessions: ${hist.length}</p>`;
+    const list = document.createElement("div");
+    list.className = "hd-settings-list";
+    if (durable.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hd-settings-p";
+      empty.textContent = `No durable conversations (${(shellState.sessions || []).length} discovered sessions).`;
+      main.appendChild(empty);
+    } else {
+      for (const d of durable) {
+        const row = document.createElement("div");
+        row.className = "hd-settings-row";
+        row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(d.title || d.id)}</span><span class="hd-settings-row-detail">${d.archived ? "Archived" : d.pinned ? "Pinned" : "Active"}</span></div>`;
+        const acts = document.createElement("div");
+        acts.className = "hd-inline-row";
+        const archBtn = document.createElement("button");
+        archBtn.type = "button";
+        archBtn.className = "hd-btn";
+        archBtn.textContent = d.archived ? "Unarchive" : "Archive";
+        archBtn.onclick = () => {
+          shell.archiveSession(d.id, !d.archived).catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "hd-btn hd-btn-danger";
+        delBtn.textContent = "Delete";
+        delBtn.onclick = () => {
+          if (!window.confirm(`Permanently delete "${d.title || d.id}"? This cannot be undone.`)) return;
+          shell.deleteSession(d.id).catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
+        acts.append(archBtn, delBtn);
+        row.appendChild(acts);
+        list.appendChild(row);
+      }
+      main.appendChild(list);
+    }
     const newBtn = document.createElement("button");
     newBtn.type = "button";
     newBtn.className = "hd-btn";
     newBtn.style.alignSelf = "flex-start";
-    newBtn.textContent = "Create New Durable Conversation";
+    newBtn.textContent = "New session";
     newBtn.onclick = () => {
       shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
       store.set({ overlay: null });
     };
     main.appendChild(newBtn);
   } else if (s.settingsTab === "keybinds") {
-    main.innerHTML = `<h3 class="hd-settings-h3">Keybinds</h3>`;
     const table = document.createElement("table");
     table.style.cssText = "width:100%;border-collapse:collapse;font-size:0.78rem;";
     table.innerHTML = WEB_KEYBINDS.map(
@@ -1051,10 +1141,16 @@ function renderSettingsOverlay(
     ).join("");
     main.appendChild(table);
   } else if (s.settingsTab === "plugins") {
-    main.innerHTML = `<h3 class="hd-settings-h3">Loaded Piggy Plugins</h3>
-      <ul class="hd-settings-ul">${(shellState.loadedPlugins || [])
-        .map((p) => `<li><code>${escapeHtml(p)}</code></li>`)
-        .join("")}</ul>`;
+    const plugins = shellState.loadedPlugins || [];
+    const list = document.createElement("div");
+    list.className = "hd-settings-list";
+    for (const p of plugins) {
+      const row = document.createElement("div");
+      row.className = "hd-settings-row";
+      row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(p)}</span></div><span class="hd-pill" data-tone="ok">Loaded</span>`;
+      list.appendChild(row);
+    }
+    main.appendChild(list);
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
     applyBtn.className = "hd-btn";
@@ -1068,18 +1164,27 @@ function renderSettingsOverlay(
     };
     main.appendChild(applyBtn);
   } else if (s.settingsTab === "about") {
-    main.innerHTML = `<h3 class="hd-settings-h3">About PiG · Piggy</h3>
-      <p class="hd-settings-p-sec">PiG desktop workspace skin for Piggy, bound to <code>pig-hermes</code>.</p>`;
+    const formGrid = document.createElement("div");
+    formGrid.className = "hd-settings-form-grid";
+    const skinRow = document.createElement("div");
+    skinRow.className = "hd-settings-field-row";
+    skinRow.innerHTML = `<span class="hd-settings-field-lbl">Skin</span><span class="hd-settings-field-val">hermes.desktop (pig-hermes)</span>`;
+    const uiRow = document.createElement("div");
+    uiRow.className = "hd-settings-field-row";
+    const uiLbl = document.createElement("span");
+    uiLbl.className = "hd-settings-field-lbl";
+    uiLbl.textContent = "Default Piggy UI";
     const resetSkin = document.createElement("button");
     resetSkin.type = "button";
     resetSkin.className = "hd-btn";
-    resetSkin.style.alignSelf = "flex-start";
-    resetSkin.textContent = "Restore Default Piggy UI";
+    resetSkin.textContent = "Restore Default UI";
     resetSkin.onclick = () => {
       store.set({ overlay: null });
       shell.setActiveSkin(null);
     };
-    main.appendChild(resetSkin);
+    uiRow.append(uiLbl, resetSkin);
+    formGrid.append(skinRow, uiRow);
+    main.appendChild(formGrid);
   }
 
   split.append(nav, main);

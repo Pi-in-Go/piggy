@@ -1860,19 +1860,165 @@ export const OPENCODE_SKIN_CSS = `
   }
 }
 
+[data-skin="opencode.app"] .oc-composer-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 0;
+}
+[data-skin="opencode.app"] .oc-quote-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-layer-01);
+  border: 1px solid var(--v2-border-border-muted);
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+[data-skin="opencode.app"] .oc-quote-bar {
+  width: 2px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--v2-background-bg-accent);
+  flex-shrink: 0;
+}
+[data-skin="opencode.app"] .oc-quote-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-skin="opencode.app"] .oc-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-layer-01);
+  border: 1px solid var(--v2-border-border-base);
+  font-size: 12px;
+  color: var(--v2-text-text-base);
+}
+[data-skin="opencode.app"] .oc-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--v2-text-text-faint);
+  cursor: pointer;
+}
+[data-skin="opencode.app"] .oc-chip-remove:hover {
+  color: var(--v2-text-text-base);
+  background: var(--v2-background-bg-layer-02);
+}
+[data-skin="opencode.app"] .oc-draft-composer-host {
+  width: 100%;
+}
+[data-skin="opencode.app"] .oc-draft-dropzone {
+  position: absolute;
+  inset: 12px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 2px dashed var(--v2-border-border-focus);
+  background: color-mix(in srgb, var(--v2-background-bg-base) 88%, transparent);
+  pointer-events: none;
+}
+[data-skin="opencode.app"] .oc-draft-dropzone-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 530;
+  color: var(--v2-text-text-base);
+}
+[data-skin="opencode.app"] .oc-upload-toast-host {
+  position: fixed;
+  right: 16px;
+  bottom: 72px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+[data-skin="opencode.app"] .oc-connect-dialog {
+  padding: 16px;
+  gap: 12px;
+}
+[data-skin="opencode.app"] .oc-connect-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+[data-skin="opencode.app"] .oc-connect-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+[data-skin="opencode.app"] .oc-session-loading-pill,
+[data-skin="opencode.app"] .oc-session-fork-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 530;
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+  flex-shrink: 0;
+}
+[data-skin="opencode.app"] .oc-side-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+[data-skin="opencode.app"] .oc-side-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+[data-skin="opencode.app"] .oc-side-file-row .oc-sidebar-action {
+  flex: 1;
+  min-width: 0;
+}
+[data-skin="opencode.app"] .oc-chip-btn {
+  max-width: 260px;
+  white-space: nowrap;
+}
+[data-skin="opencode.app"] .oc-chip-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 767px) {
   [data-skin="opencode.app"] .oc-overlay-scrim {
     padding-top: 122px;
   }
   [data-skin="opencode.app"] .oc-chrome-root {
-    height: 44px;
-    padding: 0 12px;
+    height: 36px;
+    padding: 0 10px;
   }
   [data-skin="opencode.app"] .oc-shell {
     --shell-inline-inset: 2px;
     --shell-top-inset: 2px;
     --shell-bottom-inset: 2px;
-    height: calc(100dvh - 44px);
+    height: calc(100dvh - 36px);
   }
   [data-skin="opencode.app"] .oc-panel {
     border-radius: 10px 10px 0 0;
@@ -1884,8 +2030,8 @@ export const OPENCODE_SKIN_CSS = `
     display: none;
   }
   [data-skin="opencode.app"] .oc-session-header {
-    height: 40px;
-    padding: 0 14px;
+    height: 36px;
+    padding: 0 12px;
   }
   [data-skin="opencode.app"] .oc-msg-user-bubble {
     background: var(--v2-background-bg-layer-02);
@@ -1899,6 +2045,25 @@ export const OPENCODE_SKIN_CSS = `
   }
   [data-skin="opencode.app"] .oc-composer-region {
     padding: 0 10px 10px;
+  }
+  [data-skin="opencode.app"] .oc-composer-chips {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    min-width: 0;
+  }
+  [data-skin="opencode.app"] .oc-chip-btn {
+    max-width: 190px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  [data-skin="opencode.app"] .oc-settings-screen {
+    flex-direction: column;
+    padding: 12px 16px 24px;
+    gap: 14px;
+  }
+  [data-skin="opencode.app"] .oc-settings-nav {
+    width: 100%;
+    gap: 8px;
   }
   [data-skin="opencode.app"] .oc-settings-row[data-stack-mobile="true"] {
     flex-direction: column;

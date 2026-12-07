@@ -20,7 +20,7 @@ import {
 } from "@piggy/app/v1/web";
 import { renderDraftScreen, renderHomeScreen } from "./home";
 import { iconSvg } from "./icons";
-import { attachKeybinds, renderCommandPalette, renderModelDialog, renderSettingsScreen, renderToasts } from "./overlays";
+import { attachKeybinds, renderCommandPalette, renderConnectProviderDialog, renderModelDialog, renderProjectPickerDialog, renderSettingsScreen, renderToasts, renderUploadToasts } from "./overlays";
 import { renderComposer, renderSessionScreen } from "./session";
 import { createOpenCodeStore, type OpenCodeStore, type OpenTab } from "./state";
 import { OPENCODE_SKIN_CSS } from "./styles";
@@ -487,6 +487,8 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore, 
     () => openNewDraft(store)
   );
   renderModelDialog(el, shell, store);
+  renderProjectPickerDialog(el, shell, store);
+  renderConnectProviderDialog(el, shell, store);
   if (ui.pendingChord) {
     const hint = document.createElement("div");
     hint.className = "oc-chord-hint";
@@ -494,6 +496,7 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore, 
     hint.textContent = `${ui.pendingChord} … (h home, s settings, n new, Esc cancel)`;
     el.appendChild(hint);
   }
+  renderUploadToasts(el, store);
   renderToasts(el, store);
 }
 

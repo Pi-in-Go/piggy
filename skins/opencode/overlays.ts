@@ -2,7 +2,7 @@
 
 import { escapeHtml, type PiggyShell, type SessionInfo } from "@piggy/app/v1/web";
 import { iconSvg } from "./icons";
-import { cycleThinkingLevel } from "./session";
+import { addFileSelectionToContext, cycleThinkingLevel } from "./session";
 import type { OpenCodeStore, SettingsTab, TabLayout } from "./state";
 
 export interface PaletteEntry {
@@ -42,16 +42,15 @@ export function renderCommandPalette(
       if (!last) { store.set({ paletteOpen: false }); return; }
       store.set({ paletteOpen: false, tabs: [...uiCur.tabs, last], closedTabs: rest, activeTabId: last.id, view: last.kind === "draft" ? "draft" : "session" });
     } },
-    { id: "cmd:fork", group: "Commands", label: "Fork session from last turn", run: async () => {
+    { id: "cmd:fork", group: "Commands", label: "Fork session", run: async () => {
       store.set({ paletteOpen: false });
       const convId = st.activeDurableId || st.activeSessionId;
-      const lastUser = [...(st.messages || [])].reverse().find((m) => m.role === "user" && m.entryId);
-      if (!convId || !lastUser?.entryId || typeof shell.revertTurn !== "function") {
-        store.toast("No durable turn available to fork", "warning");
+      if (!convId || typeof shell.forkSession !== "function") {
+        store.toast("No durable session available to fork", "warning");
         return;
       }
       try {
-        const forked = await shell.revertTurn(convId, lastUser.entryId);
+        const forked = await shell.forkSession(convId);
         if (forked?.id) {
           const title = forked.title || `${st.activeSessionTitle || "Session"} (fork)`;
           const newTab = { id: forked.id, kind: "session" as const, title, sessionId: forked.id };
@@ -61,23 +60,72 @@ export function renderCommandPalette(
             view: "session",
           }));
         }
-        store.toast("Session forked from turn", "success");
+        store.toast("Session forked", "success");
       } catch (err) {
         store.toast(err instanceof Error ? err.message : String(err), "danger");
       }
     } },
-    { id: "cmd:export", group: "Commands", label: "Export session as Markdown", run: () => {
+    { id: "cmd:export", group: "Commands", label: "Export session as Markdown", run: async () => {
       store.set({ paletteOpen: false });
-      const msgs = st.messages || [];
-      const md = msgs.map((m) => `## ${m.role === "user" ? "User" : "Assistant"}\n\n${m.content || ""}`).join("\n\n---\n\n");
-      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(st.activeSessionTitle || "session").replace(/[^a-zA-Z0-9._-]+/g, "-")}.md`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      store.toast("Session exported as Markdown", "success");
+      const convId = st.activeDurableId || st.activeSessionId;
+      try {
+        const md = convId && typeof shell.exportSession === "function"
+          ? await shell.exportSession(convId, "markdown")
+          : (st.messages || []).map((m) => `## ${m.role === "user" ? "User" : "Assistant"}\n\n${m.content || ""}`).join("\n\n---\n\n");
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${(st.activeSessionTitle || "session").replace(/[^a-zA-Z0-9._-]+/g, "-")}.md`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        store.toast("Session exported as Markdown", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    } },
+    { id: "cmd:export-json", group: "Commands", label: "Export session as JSON", run: async () => {
+      store.set({ paletteOpen: false });
+      const convId = st.activeDurableId || st.activeSessionId;
+      try {
+        const jsonStr = convId && typeof shell.exportSession === "function"
+          ? await shell.exportSession(convId, "json")
+          : JSON.stringify(st.messages || [], null, 2);
+        const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${(st.activeSessionTitle || "session").replace(/[^a-zA-Z0-9._-]+/g, "-")}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        store.toast("Session exported as JSON", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    } },
+    { id: "cmd:project-select", group: "Commands", label: "Switch project", keys: ["⌘", "⇧", "O"], run: async () => {
+      store.set({ paletteOpen: false });
+      if (typeof shell.listProjects === "function") {
+        try {
+          const projects = await shell.listProjects();
+          store.set({ projectsList: projects, projectPickerOpen: true, projectPickerQuery: "" });
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      store.set({ projectPickerOpen: true, projectPickerQuery: "" });
+    } },
+    { id: "cmd:connect", group: "Commands", label: "Connect provider", run: () => store.set({ paletteOpen: false, connectDialogOpen: true }) },
+    { id: "cmd:reload", group: "Commands", label: "Reload server configuration", run: async () => {
+      store.set({ paletteOpen: false });
+      if (typeof shell.reloadServer !== "function") return;
+      try {
+        await shell.reloadServer();
+        store.toast("Server configuration reloaded", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
     } },
   ];
   if (ui.terminalSupported) {
@@ -125,7 +173,20 @@ export function renderCommandPalette(
     if (hrs < 24) return `${hrs}h ago`;
     return `${Math.floor(hrs / 24)}d ago`;
   };
-  const sessions: PaletteEntry[] = (st.sessions || []).slice(0, 12).map((s) => ({
+  const sessionMap = new Map<string, SessionInfo>();
+  for (const d of st.durableConversations || []) {
+    sessionMap.set(d.id, {
+      id: d.id,
+      title: d.title || "Untitled session",
+      updatedAt: d.updatedAt || d.createdAt,
+      cwd: d.cwd,
+      project: (d.cwd || st.cwd || "").split(/[\\/]/).filter(Boolean).pop() || "",
+    });
+  }
+  for (const s of st.sessions || []) {
+    if (!sessionMap.has(s.id)) sessionMap.set(s.id, s);
+  }
+  const sessions: PaletteEntry[] = Array.from(sessionMap.values()).slice(0, 12).map((s) => ({
     id: `sess:${s.id}`,
     group: "Recent sessions",
     label: s.title || "Untitled session",
@@ -378,6 +439,177 @@ export function renderModelDialog(host: HTMLElement, shell: PiggyShell, store: O
   queueMicrotask(() => input.focus());
 }
 
+export function renderProjectPickerDialog(host: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
+  const ui = store.get();
+  if (!ui.projectPickerOpen) return;
+  const st = shell.getState();
+  const q = ui.projectPickerQuery.trim().toLowerCase();
+  const items = (ui.projectsList || []).filter(
+    (p) => !q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q)
+  );
+
+  const scrim = document.createElement("div");
+  scrim.className = "oc-overlay-scrim";
+  scrim.setAttribute("data-opencode-project-picker", "1");
+  scrim.onclick = (e) => {
+    if (e.target === scrim) store.set({ projectPickerOpen: false });
+  };
+
+  const dlg = document.createElement("div");
+  dlg.className = "oc-palette";
+  dlg.setAttribute("role", "dialog");
+  dlg.setAttribute("aria-label", "Switch project");
+
+  const top = document.createElement("div");
+  top.className = "oc-palette-input-wrap";
+  top.innerHTML = iconSvg("magnifying-glass", 16);
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "oc-palette-input";
+  inp.placeholder = "Switch project or paste workspace path...";
+  inp.value = ui.projectPickerQuery;
+  inp.oninput = () => store.set({ projectPickerQuery: inp.value });
+  inp.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      store.set({ projectPickerOpen: false });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = items[0]?.path || inp.value.trim();
+      if (target && typeof shell.selectProject === "function") {
+        store.set({ projectPickerOpen: false });
+        void shell.selectProject(target).then(
+          () => store.toast(`Switched project`, "success"),
+          (err) => store.toast(err instanceof Error ? err.message : String(err), "danger")
+        );
+      }
+    }
+  };
+  top.appendChild(inp);
+  dlg.appendChild(top);
+
+  const list = document.createElement("div");
+  list.className = "oc-palette-list";
+  list.setAttribute("role", "listbox");
+  if (items.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "oc-palette-empty";
+    empty.textContent = q ? "Press Enter to open path" : "No recent projects";
+    list.appendChild(empty);
+  } else {
+    for (const p of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "oc-palette-item";
+      btn.setAttribute("role", "option");
+      btn.dataset.selected = String(p.path === st.cwd);
+      btn.innerHTML = `<span>${escapeHtml(p.name || p.path)}</span><span class="oc-faint-xs oc-truncate">${escapeHtml(p.path)}</span>`;
+      btn.onclick = async () => {
+        store.set({ projectPickerOpen: false });
+        if (typeof shell.selectProject !== "function") return;
+        try {
+          await shell.selectProject(p.path);
+          store.toast(`Switched to ${p.name || p.path}`, "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      list.appendChild(btn);
+    }
+  }
+  dlg.appendChild(list);
+  scrim.appendChild(dlg);
+  host.appendChild(scrim);
+  queueMicrotask(() => inp.focus());
+}
+
+export function renderConnectProviderDialog(host: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
+  const ui = store.get();
+  if (!ui.connectDialogOpen) return;
+
+  const scrim = document.createElement("div");
+  scrim.className = "oc-overlay-scrim";
+  scrim.setAttribute("data-opencode-connect-dialog", "1");
+  scrim.onclick = (e) => {
+    if (e.target === scrim) store.set({ connectDialogOpen: false, connectApiKey: "" });
+  };
+
+  const dlg = document.createElement("div");
+  dlg.className = "oc-palette oc-connect-dialog";
+  dlg.setAttribute("role", "dialog");
+  dlg.setAttribute("aria-label", "Connect provider");
+  dlg.innerHTML = `
+    <div class="oc-connect-hdr">
+      <div class="oc-settings-row-title">Connect provider</div>
+      <div class="oc-settings-row-desc">Store an API key secret in Piggy and refresh available models.</div>
+    </div>
+  `;
+
+  const form = document.createElement("form");
+  form.className = "oc-connect-form";
+
+  const keySel = document.createElement("select");
+  keySel.className = "oc-select";
+  keySel.setAttribute("aria-label", "Provider secret key");
+  for (const k of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]) {
+    const opt = document.createElement("option");
+    opt.value = k;
+    opt.textContent = k;
+    opt.selected = ui.connectProviderKey === k;
+    keySel.appendChild(opt);
+  }
+  keySel.onchange = () => store.set({ connectProviderKey: keySel.value });
+
+  const valInp = document.createElement("input");
+  valInp.type = "password";
+  valInp.className = "oc-select";
+  valInp.placeholder = "Paste API key...";
+  valInp.value = ui.connectApiKey;
+  valInp.setAttribute("aria-label", "API key");
+  valInp.oninput = () => store.set({ connectApiKey: valInp.value });
+
+  const actions = document.createElement("div");
+  actions.className = "oc-dock-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "oc-btn-neutral";
+  cancel.textContent = "Cancel";
+  cancel.onclick = () => store.set({ connectDialogOpen: false, connectApiKey: "" });
+
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "oc-btn-accent";
+  save.textContent = "Connect";
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const secretKey = keySel.value.trim();
+    const apiKey = valInp.value.trim();
+    if (!secretKey || !apiKey) {
+      store.toast("Secret key and API key are required", "warning");
+      return;
+    }
+    if (typeof shell.connectProvider !== "function") {
+      store.toast("connectProvider not available", "danger");
+      return;
+    }
+    try {
+      await shell.connectProvider(secretKey, apiKey);
+      store.set({ connectDialogOpen: false, connectApiKey: "" });
+      store.toast(`Connected ${secretKey}`, "success");
+    } catch (err) {
+      store.toast(err instanceof Error ? err.message : String(err), "danger");
+    }
+  };
+
+  actions.append(cancel, save);
+  form.append(keySel, valInp, actions);
+  dlg.appendChild(form);
+  scrim.appendChild(dlg);
+  host.appendChild(scrim);
+  queueMicrotask(() => valInp.focus());
+}
+
 const SETTINGS_GROUPS: Array<Array<{ id: SettingsTab; icon: string; label: string }>> = [
   [
     { id: "general", icon: "sliders", label: "Preferences" },
@@ -388,6 +620,10 @@ const SETTINGS_GROUPS: Array<Array<{ id: SettingsTab; icon: string; label: strin
     { id: "providers", icon: "providers", label: "Providers" },
     { id: "models", icon: "models", label: "Models" },
     { id: "extensions", icon: "extensions", label: "Extensions" },
+  ],
+  [
+    { id: "projects", icon: "folder", label: "Projects" },
+    { id: "workspaces", icon: "review", label: "Workspaces" },
   ],
   [
     { id: "about", icon: "info", label: "About" },
@@ -469,7 +705,14 @@ export function renderSettingsScreen(
       btn.dataset.active = String(ui.settingsTab === item.id);
       btn.setAttribute("data-opencode-settings-tab", item.id);
       btn.innerHTML = `${iconSvg(item.icon, 15)}<span>${escapeHtml(item.label)}</span>`;
-      btn.onclick = () => store.set({ settingsTab: item.id });
+      btn.onclick = () => {
+        store.set({ settingsTab: item.id });
+        if (item.id === "projects" && typeof shell.listProjects === "function") {
+          void shell.listProjects().then((projectsList) => store.set({ projectsList })).catch(() => {});
+        } else if (item.id === "workspaces" && typeof shell.listWorktrees === "function") {
+          void shell.listWorktrees(st.cwd || undefined).then((worktreesList) => store.set({ worktreesList })).catch(() => {});
+        }
+      };
       tabsWrap.appendChild(btn);
     }
   });
@@ -482,9 +725,11 @@ export function renderSettingsScreen(
     general: ["Preferences", "Customize interface layout and session behavior"],
     appearance: ["Appearance", "Color scheme and tab layout"],
     shortcuts: ["Shortcuts", "Keyboard shortcuts honored in web sessions"],
-    providers: ["Providers", "Connected harnesses discovered by Piggy"],
+    providers: ["Providers", "Connected harnesses and API key secrets"],
     models: ["Models", "Available models exposed by Piggy"],
     extensions: ["Extensions", "Loaded Piggy plugins"],
+    projects: ["Projects", "Recent workspace directories"],
+    workspaces: ["Workspaces", "Git worktrees for the active repository"],
     about: ["About", "PiG with the unofficial OpenCode look-alike skin"],
   };
   const [title, desc] = titleMap[ui.settingsTab];
@@ -617,6 +862,37 @@ export function renderSettingsScreen(
       card.appendChild(row);
     }
   } else if (ui.settingsTab === "providers") {
+    if (typeof shell.connectProvider === "function") {
+      const connRow = document.createElement("div");
+      connRow.className = "oc-settings-row";
+      connRow.innerHTML = `<div><div class="oc-settings-row-title">Connect API provider</div><div class="oc-settings-row-desc">Save a provider API key secret and refresh models</div></div>`;
+      const connBtn = document.createElement("button");
+      connBtn.type = "button";
+      connBtn.className = "oc-btn-accent";
+      connBtn.textContent = "Connect";
+      connBtn.onclick = () => store.set({ connectDialogOpen: true });
+      connRow.appendChild(connBtn);
+      card.appendChild(connRow);
+    }
+    if (typeof shell.reloadServer === "function") {
+      const relRow = document.createElement("div");
+      relRow.className = "oc-settings-row";
+      relRow.innerHTML = `<div><div class="oc-settings-row-title">Reload server</div><div class="oc-settings-row-desc">Re-apply plugins and refresh provider discovery</div></div>`;
+      const relBtn = document.createElement("button");
+      relBtn.type = "button";
+      relBtn.className = "oc-btn-neutral";
+      relBtn.textContent = "Reload";
+      relBtn.onclick = async () => {
+        try {
+          await shell.reloadServer();
+          store.toast("Server reloaded", "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      relRow.appendChild(relBtn);
+      card.appendChild(relRow);
+    }
     for (const h of st.harnesses || []) {
       const row = document.createElement("div");
       row.className = "oc-settings-row";
@@ -644,6 +920,169 @@ export function renderSettingsScreen(
       row.innerHTML = `<span class="oc-settings-row-title">${escapeHtml(p)}</span><span class="oc-status-ok">Loaded</span>`;
       card.appendChild(row);
     }
+  } else if (ui.settingsTab === "projects") {
+    const hdrRow = document.createElement("div");
+    hdrRow.className = "oc-settings-row";
+    hdrRow.innerHTML = `<div><div class="oc-settings-row-title">Active workspace</div><div class="oc-settings-row-desc">${escapeHtml(st.cwd || "")}</div></div>`;
+    if (typeof shell.listProjects === "function") {
+      const refBtn = document.createElement("button");
+      refBtn.type = "button";
+      refBtn.className = "oc-btn-neutral";
+      refBtn.textContent = "Refresh";
+      refBtn.onclick = async () => {
+        try {
+          const projectsList = await shell.listProjects();
+          store.set({ projectsList });
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      hdrRow.appendChild(refBtn);
+    }
+    card.appendChild(hdrRow);
+    const projects = ui.projectsList || [];
+    if (projects.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "oc-settings-row";
+      empty.innerHTML = `<span class="oc-faint-sm">No recent projects listed yet.</span>`;
+      card.appendChild(empty);
+    } else {
+      for (const proj of projects) {
+        const row = document.createElement("div");
+        row.className = "oc-settings-row";
+        row.setAttribute("data-opencode-project-row", proj.path);
+        row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(proj.name || proj.path)}</div><div class="oc-settings-row-desc">${escapeHtml(proj.path)}</div></div>`;
+        const acts = document.createElement("div");
+        acts.className = "oc-dock-actions";
+        if (typeof shell.selectProject === "function") {
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = proj.path === st.cwd ? "oc-btn-accent" : "oc-btn-neutral";
+          openBtn.textContent = proj.path === st.cwd ? "Active" : "Open";
+          openBtn.onclick = async () => {
+            try {
+              await shell.selectProject(proj.path);
+              store.toast(`Opened ${proj.name || proj.path}`, "success");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          acts.appendChild(openBtn);
+        }
+        if (typeof shell.removeProject === "function" && proj.path !== st.cwd) {
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "oc-btn-neutral";
+          rmBtn.textContent = "Remove";
+          rmBtn.onclick = async () => {
+            try {
+              await shell.removeProject(proj.path);
+              const projectsList = typeof shell.listProjects === "function" ? await shell.listProjects() : projects.filter((p) => p.path !== proj.path);
+              store.set({ projectsList });
+              store.toast("Project removed from recent list", "info");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          acts.appendChild(rmBtn);
+        }
+        row.appendChild(acts);
+        card.appendChild(row);
+      }
+    }
+  } else if (ui.settingsTab === "workspaces") {
+    const createRow = document.createElement("div");
+    createRow.className = "oc-settings-row";
+    createRow.innerHTML = `<div><div class="oc-settings-row-title">Git worktrees</div><div class="oc-settings-row-desc">Create or remove sibling worktrees for ${escapeHtml(st.cwd || "repository")}</div></div>`;
+    const wtActs = document.createElement("div");
+    wtActs.className = "oc-dock-actions";
+    if (typeof shell.createWorktree === "function") {
+      const newWtBtn = document.createElement("button");
+      newWtBtn.type = "button";
+      newWtBtn.className = "oc-btn-accent";
+      newWtBtn.textContent = "New worktree";
+      newWtBtn.onclick = async () => {
+        const dirName = window.prompt("Sibling worktree directory name:");
+        if (!dirName || !dirName.trim()) return;
+        const branch = window.prompt("Branch name (optional, leave blank for default):", "") || undefined;
+        try {
+          const res = await shell.createWorktree({ path: dirName.trim(), branch: branch?.trim() || undefined, cwd: st.cwd || undefined });
+          if (Array.isArray(res?.worktrees)) store.set({ worktreesList: res.worktrees });
+          store.toast(`Created worktree ${dirName.trim()}`, "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      wtActs.appendChild(newWtBtn);
+    }
+    if (typeof shell.listWorktrees === "function") {
+      const refWtBtn = document.createElement("button");
+      refWtBtn.type = "button";
+      refWtBtn.className = "oc-btn-neutral";
+      refWtBtn.textContent = "Refresh";
+      refWtBtn.onclick = async () => {
+        try {
+          const worktreesList = await shell.listWorktrees(st.cwd || undefined);
+          store.set({ worktreesList });
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      wtActs.appendChild(refWtBtn);
+    }
+    createRow.appendChild(wtActs);
+    card.appendChild(createRow);
+
+    const wts = ui.worktreesList || [];
+    if (wts.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "oc-settings-row";
+      empty.innerHTML = `<span class="oc-faint-sm">No worktrees discovered (not a git repository or none loaded).</span>`;
+      card.appendChild(empty);
+    } else {
+      for (const wt of wts) {
+        const row = document.createElement("div");
+        row.className = "oc-settings-row";
+        row.setAttribute("data-opencode-worktree-row", wt.path);
+        row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(wt.branch || wt.path.split(/[\\/]/).pop() || wt.path)}</div><div class="oc-settings-row-desc">${escapeHtml(wt.path)}</div></div>`;
+        const acts = document.createElement("div");
+        acts.className = "oc-dock-actions";
+        if (typeof shell.selectProject === "function") {
+          const swBtn = document.createElement("button");
+          swBtn.type = "button";
+          swBtn.className = wt.path === st.cwd ? "oc-btn-accent" : "oc-btn-neutral";
+          swBtn.textContent = wt.path === st.cwd ? "Active" : "Switch";
+          swBtn.onclick = async () => {
+            try {
+              await shell.selectProject(wt.path);
+              store.toast(`Switched to worktree`, "success");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          acts.appendChild(swBtn);
+        }
+        if (typeof shell.removeWorktree === "function" && wt.path !== st.cwd && !wt.bare) {
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "oc-btn-danger";
+          rmBtn.textContent = "Delete";
+          rmBtn.onclick = async () => {
+            try {
+              await shell.removeWorktree(wt.path, { cwd: st.cwd || undefined });
+              const worktreesList = typeof shell.listWorktrees === "function" ? await shell.listWorktrees(st.cwd || undefined) : wts.filter((x) => x.path !== wt.path);
+              store.set({ worktreesList });
+              store.toast("Worktree removed", "info");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          acts.appendChild(rmBtn);
+        }
+        row.appendChild(acts);
+        card.appendChild(row);
+      }
+    }
   } else {
     const row = document.createElement("div");
     row.className = "oc-settings-row";
@@ -653,6 +1092,23 @@ export function renderSettingsScreen(
   body.appendChild(card);
   screen.append(nav, body);
   host.appendChild(screen);
+}
+
+export function renderUploadToasts(host: HTMLElement, store: OpenCodeStore): void {
+  const uploads = store.get().uploads;
+  if (uploads.length === 0) return;
+  const reg = document.createElement("div");
+  reg.className = "oc-upload-toast-host";
+  reg.setAttribute("data-opencode-upload-toasts", "1");
+  for (const u of uploads) {
+    const card = document.createElement("div");
+    card.className = "oc-toast";
+    card.dataset.tone = u.status === "error" ? "danger" : u.status === "done" ? "success" : "info";
+    const label = u.status === "error" ? `Failed: ${u.name}` : u.status === "done" ? `Attached ${u.name}` : `Uploading ${u.name} (${u.pct}%)`;
+    card.innerHTML = `<div class="oc-toast-title">${escapeHtml(label)}</div>${u.error ? `<div class="oc-toast-detail">${escapeHtml(u.error)}</div>` : ""}`;
+    reg.appendChild(card);
+  }
+  host.appendChild(reg);
 }
 
 export function renderToasts(host: HTMLElement, store: OpenCodeStore): void {
@@ -732,6 +1188,32 @@ export function attachKeybinds(
     if (mod && e.shiftKey && key === "x") {
       e.preventDefault();
       store.set((p) => ({ composerMode: p.composerMode === "shell" ? "normal" : "shell" }));
+      return;
+    }
+    if (mod && !e.shiftKey && key === "u") {
+      const fileInput = document.querySelector<HTMLInputElement>('[data-opencode-file-input="1"]');
+      if (fileInput) {
+        e.preventDefault();
+        fileInput.click();
+        return;
+      }
+    }
+    if (mod && e.shiftKey && key === "l") {
+      if (addFileSelectionToContext(shell, store)) {
+        e.preventDefault();
+        return;
+      }
+    }
+    if (mod && e.shiftKey && key === "o") {
+      e.preventDefault();
+      if (typeof shell.listProjects === "function") {
+        void shell.listProjects().then(
+          (projectsList) => store.set({ projectsList, projectPickerOpen: true, projectPickerQuery: "" }),
+          () => store.set({ projectPickerOpen: true, projectPickerQuery: "" })
+        );
+      } else {
+        store.set({ projectPickerOpen: true, projectPickerQuery: "" });
+      }
       return;
     }
     if (mod && !e.shiftKey && key === "m") {

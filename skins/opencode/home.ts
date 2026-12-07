@@ -3,6 +3,7 @@
 import { escapeHtml, type PiggyShell, type SessionInfo } from "@piggy/app/v1/web";
 import { iconSvg } from "./icons";
 import type { OpenCodeStore } from "./state";
+import { uploadFilesToComposer } from "./session";
 
 function projectNameOf(s: SessionInfo, fallbackCwd: string): string {
   if (s.project && s.project.trim()) return s.project.trim();
@@ -307,12 +308,41 @@ export function renderDraftScreen(
   renderComposerInto: (el: HTMLElement) => void
 ): void {
   const st = shell.getState();
+  const ui = store.get();
   const cwdName = (st.cwd || "workspace").split(/[\\/]/).filter(Boolean).pop() || "workspace";
 
   host.innerHTML = "";
   const wrap = document.createElement("div");
   wrap.className = "oc-draft-wrap";
   wrap.setAttribute("data-opencode-draft", "1");
+
+  // Full-panel dropzone when dragging files over /new-session (upstream packages/app/src/new-session/view.tsx:99-102)
+  wrap.ondragover = (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+      if (!store.get().composerDragActive) store.set({ composerDragActive: true });
+    }
+  };
+  wrap.ondragleave = (e) => {
+    if (!wrap.contains(e.relatedTarget as Node | null) && store.get().composerDragActive) {
+      store.set({ composerDragActive: false });
+    }
+  };
+  wrap.ondrop = (e) => {
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      store.set({ composerDragActive: false });
+      void uploadFilesToComposer(shell, store, e.dataTransfer.files);
+    }
+  };
+
+  if (ui.composerDragActive) {
+    const dz = document.createElement("div");
+    dz.className = "oc-draft-dropzone";
+    dz.setAttribute("data-opencode-draft-dropzone", "1");
+    dz.innerHTML = `<div class="oc-draft-dropzone-inner">${iconSvg("folder-add-left", 24)}<span>Drop files to attach</span></div>`;
+    wrap.appendChild(dz);
+  }
 
   const inner = document.createElement("div");
   inner.className = "oc-draft-inner";
@@ -331,23 +361,63 @@ export function renderDraftScreen(
   inner.appendChild(brand);
 
   const compHost = document.createElement("div");
-  compHost.style.width = "100%";
+  compHost.className = "oc-draft-composer-host";
   renderComposerInto(compHost);
   inner.appendChild(compHost);
 
-  // Location bar below composer: workspace name & cwd from shell state (no invented branch name)
+  // Location bar below composer: project picker + worktree selector (upstream packages/app/src/new-session/view.tsx:119-126)
   const locBar = document.createElement("div");
   locBar.className = "oc-draft-location-bar";
   locBar.setAttribute("data-opencode-draft-location", "1");
-  locBar.innerHTML = `
-    <div class="oc-draft-loc-left">
-      <span class="oc-draft-loc-btn oc-cursor-default">
-        <span class="oc-avatar">${escapeHtml(cwdName.slice(0, 1))}</span>
-        <span>${escapeHtml(cwdName)}</span>
-      </span>
-    </div>
-    <span class="oc-truncate">${escapeHtml(st.cwd || "")}</span>
-  `;
+
+  const locLeft = document.createElement("div");
+  locLeft.className = "oc-draft-loc-left";
+
+  const projBtn = document.createElement("button");
+  projBtn.type = "button";
+  projBtn.className = "oc-draft-loc-btn";
+  projBtn.setAttribute("data-opencode-draft-project-btn", "1");
+  projBtn.title = "Switch project (⌘⇧O)";
+  projBtn.innerHTML = `<span class="oc-avatar">${escapeHtml(cwdName.slice(0, 1))}</span><span>${escapeHtml(cwdName)}</span>${iconSvg("chevron-down", 12)}`;
+  projBtn.onclick = async () => {
+    if (typeof shell.listProjects === "function") {
+      try {
+        const projects = await shell.listProjects();
+        store.set({ projectsList: projects, projectPickerOpen: true, projectPickerQuery: "" });
+        return;
+      } catch {
+        // fall through to open picker with cached list
+      }
+    }
+    store.set({ projectPickerOpen: true, projectPickerQuery: "" });
+  };
+  locLeft.appendChild(projBtn);
+
+  if (typeof shell.listWorktrees === "function") {
+    const curWt = ui.worktreesList.find((w) => w.path === st.cwd);
+    const wtLabel = curWt?.branch ? curWt.branch : "Worktrees";
+    const wtBtn = document.createElement("button");
+    wtBtn.type = "button";
+    wtBtn.className = "oc-draft-loc-btn";
+    wtBtn.setAttribute("data-opencode-draft-worktree-btn", "1");
+    wtBtn.title = "Manage Git worktrees";
+    wtBtn.innerHTML = `<span>${escapeHtml(wtLabel)}</span>${iconSvg("chevron-down", 12)}`;
+    wtBtn.onclick = async () => {
+      try {
+        const wts = await shell.listWorktrees(st.cwd || undefined);
+        store.set({ worktreesList: wts, view: "settings", settingsTab: "workspaces" });
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    };
+    locLeft.appendChild(wtBtn);
+  }
+
+  const cwdSpan = document.createElement("span");
+  cwdSpan.className = "oc-truncate";
+  cwdSpan.textContent = st.cwd || "";
+
+  locBar.append(locLeft, cwdSpan);
   inner.appendChild(locBar);
 
   wrap.appendChild(inner);

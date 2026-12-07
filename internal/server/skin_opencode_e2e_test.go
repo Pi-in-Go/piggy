@@ -545,3 +545,135 @@ func TestSkinOpencodeTerminalRoundTrip(t *testing.T) {
 		t.Fatalf("DELETE /api/terminals/%s = %d", opened.ID, delResp.StatusCode)
 	}
 }
+
+// TestSkinOpencodeRemotePeerLoadsSkinAndPerformsAction verifies that a non-loopback peer
+// behind --allow-remote can load the OpenCode skin static assets and web bundle,
+// is blocked (401) before sign-in on data/action routes, and after signing in via the
+// owner link can perform a session action (create + rename + export durable conversation)
+// while direct shell execution is refused (403) when AllowRemoteTerminal is false.
+func TestSkinOpencodeRemotePeerLoadsSkinAndPerformsAction(t *testing.T) {
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		IsolatedRoot: isoRoot,
+		DataDir:      filepath.Join(isoRoot, "data", "default"),
+		CWD:          workDir,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	skinSrc := filepath.Join(repoRootForTest(t), "skins", "opencode")
+	copyDirForTest(t, skinSrc, filepath.Join(rt.PluginsDir(), "opencode"))
+
+	srv, err := New(Config{
+		Runtime:             rt,
+		CWD:                 workDir,
+		IsolatedRoot:        isoRoot,
+		AllowRemote:         true,
+		AllowRemoteTerminal: false,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	handler := srv.Handler()
+	const remoteHost = "piggy.remote.example:8799"
+	const remoteOrigin = "http://" + remoteHost
+	const remotePeer = "203.0.113.42:54321"
+
+	doRemote := func(method, path string, body io.Reader, bearer string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, body)
+		req.Host = remoteHost
+		req.RemoteAddr = remotePeer
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", remoteOrigin)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Public shell HTML and jailed static skin assets load without auth from non-loopback peer.
+	if rec := doRemote(http.MethodGet, "/", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("remote GET / = %d, want 200", rec.Code)
+	}
+	if rec := doRemote(http.MethodGet, "/plugins/@piggy/skin-opencode/assets/Inter.ttf", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("remote GET skin static asset = %d, want 200", rec.Code)
+	}
+
+	// 2. Unauthenticated remote peer is refused (401) on API routes.
+	if rec := doRemote(http.MethodGet, "/api/durable/conversations", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated remote GET /api/durable/conversations = %d, want 401", rec.Code)
+	}
+
+	// 3. Sign in via owner link as remote peer.
+	ol := rt.SignInOwnerLink()
+	if ol == nil {
+		t.Skip("SignInOwnerLink not attached")
+	}
+	ownerLink, err := ol.Renew(remoteOrigin)
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	hashIdx := strings.IndexByte(ownerLink, '#')
+	if hashIdx < 0 || hashIdx+1 >= len(ownerLink) {
+		t.Fatalf("invalid ownerLink %q", ownerLink)
+	}
+	redeemPath := strings.TrimPrefix(ownerLink[:hashIdx], remoteOrigin)
+	redeemBody, _ := json.Marshal(map[string]string{"token": ownerLink[hashIdx+1:]})
+	redeemRec := doRemote(http.MethodPost, redeemPath, bytes.NewReader(redeemBody), "")
+	var redeemResp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(redeemRec.Body.Bytes(), &redeemResp)
+	if redeemRec.Code != http.StatusOK || redeemResp.Token == "" {
+		t.Fatalf("remote sign-in redeem = %d body=%s", redeemRec.Code, redeemRec.Body.String())
+	}
+	bearer := redeemResp.Token
+
+	// 4. Signed-in remote peer loads runtime metadata with opencode skin script and performs a durable session action.
+	rtRec := doRemote(http.MethodGet, "/api/runtime", nil, bearer)
+	if rtRec.Code != http.StatusOK || !strings.Contains(rtRec.Body.String(), "opencode") {
+		t.Fatalf("remote GET /api/runtime = %d body=%s", rtRec.Code, rtRec.Body.String())
+	}
+
+	createRec := doRemote(http.MethodPost, "/api/durable/conversations", bytes.NewBufferString(`{"title":"Remote skin test"}`), bearer)
+	if createRec.Code != http.StatusOK && createRec.Code != http.StatusCreated {
+		t.Fatalf("remote POST /api/durable/conversations = %d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	convID := created.Conversation.ID
+	if convID == "" {
+		convID = created.ID
+	}
+	if convID == "" {
+		t.Fatalf("remote create conversation returned no id: %s", createRec.Body.String())
+	}
+
+	exportRec := doRemote(http.MethodGet, "/api/durable/conversations/"+convID+"/export?format=md", nil, bearer)
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("remote GET export = %d body=%s", exportRec.Code, exportRec.Body.String())
+	}
+
+	// 5. Direct shell command from remote peer is refused (403) with a readable reason when AllowRemoteTerminal=false.
+	shellRec := doRemote(http.MethodPost, "/api/chat/shell", bytes.NewBufferString(`{"command":"echo hi"}`), bearer)
+	if shellRec.Code != http.StatusForbidden {
+		t.Fatalf("remote POST /api/chat/shell without AllowRemoteTerminal = %d, want 403 body=%s", shellRec.Code, shellRec.Body.String())
+	}
+	if !strings.Contains(strings.ToLower(shellRec.Body.String()), "remote") && !strings.Contains(strings.ToLower(shellRec.Body.String()), "allow-remote-terminal") {
+		t.Fatalf("expected readable reason on 403 /api/chat/shell, got: %s", shellRec.Body.String())
+	}
+}

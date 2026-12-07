@@ -245,12 +245,19 @@ export function createTerminalController(): TerminalController {
       }
       lastCols = cols;
       lastRows = rows;
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const fullUrl =
-        res.wsUrl.startsWith("ws://") || res.wsUrl.startsWith("wss://")
-          ? res.wsUrl
-          : `${proto}//${window.location.host}${res.wsUrl}`;
-      const sock = new WebSocket(fullUrl);
+      const parsed = new URL(res.wsUrl, window.location.href);
+      if (parsed.origin !== window.location.origin) {
+        throw new Error("Refusing cross-origin terminal WebSocket URL");
+      }
+      parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+      let protocols: string[] | undefined;
+      try {
+        const tok = localStorage.getItem("p4.sign-in");
+        if (tok && tok.trim()) protocols = [`p4.token.${tok.trim()}`];
+      } catch {
+        // ignore storage errors
+      }
+      const sock = protocols ? new WebSocket(parsed.toString(), protocols) : new WebSocket(parsed.toString());
       sock.binaryType = "arraybuffer";
       ws = sock;
 

@@ -382,6 +382,74 @@ function renderGroupedToolCalls(calls: ToolCallItem[], store: OpenCodeStore): HT
   }
   return nodes;
 }
+export async function uploadFilesToComposer(
+  shell: PiggyShell,
+  store: OpenCodeStore,
+  files: FileList | File[]
+): Promise<void> {
+  if (typeof shell.uploadAttachment !== "function") {
+    store.toast("Attachments are not supported by this host", "warning");
+    return;
+  }
+  const list = Array.from(files);
+  for (const file of list) {
+    const upId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    store.set((p) => ({
+      uploads: [...p.uploads, { id: upId, name: file.name, pct: 0, status: "uploading" }],
+    }));
+    try {
+      const res = await shell.uploadAttachment(file, {
+        onProgress: (pct) => {
+          store.set((p) => ({
+            uploads: p.uploads.map((u) => (u.id === upId ? { ...u, pct } : u)),
+          }));
+        },
+      });
+      store.set((p) => ({
+        composerAttachments: [
+          ...p.composerAttachments,
+          {
+            id: res.id,
+            name: res.name || file.name,
+            path: res.path,
+            mime: res.mime || file.type || "application/octet-stream",
+            size: res.size || file.size || 0,
+          },
+        ],
+        uploads: p.uploads.map((u) => (u.id === upId ? { ...u, pct: 100, status: "done" } : u)),
+      }));
+      setTimeout(() => {
+        store.set((p) => ({ uploads: p.uploads.filter((u) => u.id !== upId) }));
+      }, 1800);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.set((p) => ({
+        uploads: p.uploads.map((u) => (u.id === upId ? { ...u, status: "error", error: msg } : u)),
+      }));
+      store.toast(`Upload failed: ${msg}`, "danger");
+      setTimeout(() => {
+        store.set((p) => ({ uploads: p.uploads.filter((u) => u.id !== upId) }));
+      }, 4000);
+    }
+  }
+}
+
+export function addFileSelectionToContext(shell: PiggyShell, store: OpenCodeStore): boolean {
+  const st = shell.getState();
+  const selText = (window.getSelection()?.toString() || "").trim();
+  const activeFile = st.activeFilePath || "";
+  const fileText = selText || (st.activeFileContent ? st.activeFileContent.split("\n").slice(0, 20).join("\n") : "");
+  if (!activeFile || !fileText) return false;
+  const id = `ctx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  store.set((p) => ({
+    composerContextSnippets: [
+      ...p.composerContextSnippets,
+      { id, path: activeFile, startLine: 1, endLine: Math.max(1, fileText.split("\n").length), text: fileText.slice(0, 4000) },
+    ],
+  }));
+  store.toast(`Added ${activeFile} selection to context`, "info");
+  return true;
+}
 
 export function renderComposer(
   host: HTMLElement,
@@ -557,34 +625,184 @@ export function renderComposer(
   box.setAttribute("data-opencode-composer", "1");
   box.dataset.mode = ui.composerMode;
 
+  // Drag-and-drop attachment upload onto composer (upstream packages/app/src/composer/editor/editor.tsx:271-273)
+  box.ondragover = (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+      if (!store.get().composerDragActive) store.set({ composerDragActive: true });
+    }
+  };
+  box.ondragleave = (e) => {
+    if (!box.contains(e.relatedTarget as Node | null) && store.get().composerDragActive) {
+      store.set({ composerDragActive: false });
+    }
+  };
+  box.ondrop = (e) => {
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      store.set({ composerDragActive: false });
+      void uploadFilesToComposer(shell, store, e.dataTransfer.files);
+    }
+  };
+
+  // Attachments, quote card, and file line-selection context chips above editor
+  // (upstream packages/app/src/composer/editor/editor.tsx:285-305)
+  if (
+    ui.composerMode === "normal" &&
+    (ui.composerAttachments.length > 0 || ui.composerContextSnippets.length > 0 || ui.composerQuote)
+  ) {
+    const tray = document.createElement("div");
+    tray.className = "oc-composer-tray";
+    tray.setAttribute("data-opencode-composer-tray", "1");
+
+    if (ui.composerQuote) {
+      const qCard = document.createElement("div");
+      qCard.className = "oc-quote-card";
+      qCard.setAttribute("data-opencode-quote-card", "1");
+      const preview = ui.composerQuote.text.length > 140 ? `${ui.composerQuote.text.slice(0, 140)}…` : ui.composerQuote.text;
+      qCard.innerHTML = `<span class="oc-quote-bar"></span><span class="oc-quote-text">${escapeHtml(preview)}</span>`;
+      const rmQ = document.createElement("button");
+      rmQ.type = "button";
+      rmQ.className = "oc-chip-remove";
+      rmQ.setAttribute("aria-label", "Remove quote");
+      rmQ.innerHTML = iconSvg("close", 12);
+      rmQ.onclick = () => store.set({ composerQuote: null });
+      qCard.appendChild(rmQ);
+      tray.appendChild(qCard);
+    }
+
+    for (const snip of ui.composerContextSnippets) {
+      const chip = document.createElement("span");
+      chip.className = "oc-attach-chip";
+      chip.setAttribute("data-opencode-context-chip", snip.path);
+      const loc = snip.startLine ? `:${snip.startLine}${snip.endLine && snip.endLine !== snip.startLine ? `-${snip.endLine}` : ""}` : "";
+      chip.innerHTML = `${iconSvg("file-document", 12)}<span class="oc-truncate">${escapeHtml(snip.path + loc)}</span>`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "oc-chip-remove";
+      rm.setAttribute("aria-label", "Remove context snippet");
+      rm.innerHTML = iconSvg("close", 11);
+      rm.onclick = () =>
+        store.set((p) => ({ composerContextSnippets: p.composerContextSnippets.filter((c) => c.id !== snip.id) }));
+      chip.appendChild(rm);
+      tray.appendChild(chip);
+    }
+
+    for (const att of ui.composerAttachments) {
+      const chip = document.createElement("span");
+      chip.className = "oc-attach-chip";
+      chip.setAttribute("data-opencode-attachment-chip", att.id);
+      chip.innerHTML = `${iconSvg("file-document", 12)}<span class="oc-truncate">${escapeHtml(att.name)}</span>`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "oc-chip-remove";
+      rm.setAttribute("aria-label", "Remove attachment");
+      rm.innerHTML = iconSvg("close", 11);
+      rm.onclick = () =>
+        store.set((p) => ({ composerAttachments: p.composerAttachments.filter((a) => a.id !== att.id) }));
+      chip.appendChild(rm);
+      tray.appendChild(chip);
+    }
+    box.appendChild(tray);
+  }
+
   // Floating mentions (@) or slash (/) popover
   if (ui.composerPopover) {
     const pop = document.createElement("div");
     pop.className = "oc-composer-popover";
     pop.setAttribute("data-opencode-composer-popover", ui.composerPopover.kind);
     const q = ui.composerPopover.query.toLowerCase();
+    const slashItems: Array<{ label: string; detail: string; run: () => void }> = [
+      { label: "/model", detail: "Select model", run: () => store.set({ modelDialogOpen: true, modelDialogQuery: "", composerPopover: null, composerText: "" }) },
+      {
+        label: "/compact",
+        detail: "Compact session context",
+        run: async () => {
+          const id = st.activeDurableId || st.activeSessionId;
+          store.set({ composerPopover: null, composerText: "" });
+          if (!id || typeof shell.compactSession !== "function") return;
+          try {
+            await shell.compactSession(id);
+            store.toast("Session compacted", "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
+        },
+      },
+      {
+        label: "/fork",
+        detail: "Fork session from current turn",
+        run: async () => {
+          const id = st.activeDurableId || st.activeSessionId;
+          store.set({ composerPopover: null, composerText: "" });
+          if (!id || typeof shell.forkSession !== "function") {
+            store.toast("No durable session to fork", "warning");
+            return;
+          }
+          try {
+            const forked = await shell.forkSession(id);
+            if (forked?.id) {
+              const title = forked.title || `${st.activeSessionTitle || "Session"} (fork)`;
+              store.set((prev) => ({
+                tabs: prev.tabs.some((t) => t.id === forked.id) ? prev.tabs : [...prev.tabs, { id: forked.id, kind: "session" as const, title, sessionId: forked.id }],
+                activeTabId: forked.id,
+                view: "session",
+              }));
+            }
+            store.toast("Session forked", "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
+        },
+      },
+      {
+        label: "/export",
+        detail: "Export session as Markdown",
+        run: async () => {
+          const id = st.activeDurableId || st.activeSessionId;
+          store.set({ composerPopover: null, composerText: "" });
+          try {
+            const md = id && typeof shell.exportSession === "function"
+              ? await shell.exportSession(id, "markdown")
+              : (st.messages || []).map((m) => `## ${m.role === "user" ? "User" : "Assistant"}\n\n${m.content || ""}`).join("\n\n---\n\n");
+            const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${(st.activeSessionTitle || "session").replace(/[^a-zA-Z0-9._-]+/g, "-")}.md`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            store.toast("Session exported as Markdown", "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
+        },
+      },
+      {
+        label: "/connect",
+        detail: "Connect provider API key",
+        run: () => store.set({ connectDialogOpen: true, composerPopover: null, composerText: "" }),
+      },
+      {
+        label: "/reload",
+        detail: "Reload server configuration & plugins",
+        run: async () => {
+          store.set({ composerPopover: null, composerText: "" });
+          if (typeof shell.reloadServer !== "function") return;
+          try {
+            await shell.reloadServer();
+            store.toast("Server configuration reloaded", "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
+        },
+      },
+      { label: "/review", detail: "Toggle review side panel", run: () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen, composerPopover: null, composerText: "" })) },
+      { label: "/settings", detail: "Open settings", run: () => store.set({ view: "settings", composerPopover: null, composerText: "" }) },
+    ];
     const items =
       ui.composerPopover.kind === "slash"
-        ? [
-            { label: "/model", detail: "Select model", run: () => store.set({ paletteOpen: true, composerPopover: null }) },
-            {
-              label: "/compact",
-              detail: "Compact session context",
-              run: async () => {
-                const id = st.activeDurableId || st.activeSessionId;
-                store.set({ composerPopover: null, composerText: "" });
-                if (!id || typeof shell.compactSession !== "function") return;
-                try {
-                  await shell.compactSession(id);
-                  store.toast("Session compacted", "success");
-                } catch (err) {
-                  store.toast(err instanceof Error ? err.message : String(err), "danger");
-                }
-              },
-            },
-            { label: "/review", detail: "Toggle review side panel", run: () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen, composerPopover: null, composerText: "" })) },
-            { label: "/settings", detail: "Open settings", run: () => store.set({ view: "settings", composerPopover: null, composerText: "" }) },
-          ].filter((it) => it.label.includes(q) || it.detail.toLowerCase().includes(q))
+        ? slashItems.filter((it) => it.label.includes(q) || it.detail.toLowerCase().includes(q))
         : (st.workspaceFiles || []).slice(0, 20)
             .filter((f) => f.toLowerCase().includes(q))
             .slice(0, 8)
@@ -618,30 +836,68 @@ export function renderComposer(
   textarea.value = ui.composerText;
   textarea.setAttribute("aria-label", "Message composer");
 
+  // Clipboard file paste upload
+  textarea.onpaste = (e) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
+      e.preventDefault();
+      void uploadFilesToComposer(shell, store, files);
+    }
+  };
+
   const doSubmit = async () => {
     const text = textarea.value.trim();
     if (!text) return;
-    if (st.streaming && st.activeRunId && typeof shell.steerRun === "function") {
+    const curUi = store.get();
+    if (curUi.composerMode === "shell" && typeof shell.runShellCommand === "function") {
+      store.set({ composerText: "", composerPopover: null });
+      if (onAfterSend) onAfterSend();
       try {
-        await shell.steerRun(st.activeRunId, text, ui.followUpBehavior);
-        store.set({ composerText: "", composerPopover: null });
-        store.toast(ui.followUpBehavior === "steer" ? "Steering sent" : "Follow-up queued", "info");
+        const res = await shell.runShellCommand(text, { cwd: st.cwd || undefined });
+        if (res && typeof res.exitCode === "number" && res.exitCode !== 0) {
+          store.toast(`Shell exited with status ${res.exitCode}`, "warning");
+        }
       } catch (err) {
         store.toast(err instanceof Error ? err.message : String(err), "danger");
       }
       return;
     }
-    const prompt = ui.composerMode === "shell" ? `! ${text}` : text;
-    store.set({ composerText: "", composerPopover: null });
+    if (st.streaming && st.activeRunId && typeof shell.steerRun === "function") {
+      try {
+        await shell.steerRun(st.activeRunId, text, curUi.followUpBehavior);
+        store.set({ composerText: "", composerPopover: null });
+        store.toast(curUi.followUpBehavior === "steer" ? "Steering sent" : "Follow-up queued", "info");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+      return;
+    }
+    const attachments = curUi.composerAttachments.length > 0
+      ? curUi.composerAttachments.map((a) => ({ id: a.id, name: a.name, path: a.path, mime: a.mime }))
+      : undefined;
+    const contextSnippets = curUi.composerContextSnippets.length > 0
+      ? curUi.composerContextSnippets.map((s) => ({ path: s.path, startLine: s.startLine, endLine: s.endLine, text: s.text }))
+      : undefined;
+    const quote = curUi.composerQuote ? { messageId: curUi.composerQuote.messageId, text: curUi.composerQuote.text } : undefined;
+    store.set({
+      composerText: "",
+      composerPopover: null,
+      composerAttachments: [],
+      composerContextSnippets: [],
+      composerQuote: null,
+    });
     if (onAfterSend) onAfterSend();
     try {
-      await shell.sendPrompt(prompt, {
+      await shell.sendPrompt(text, {
         harness: st.activeHarness,
         cwd: st.cwd,
         model: st.activeModel || undefined,
         sessionPath: st.activeSessionPath || undefined,
         durableConversationId: st.activeDurableId || undefined,
         interactive: true,
+        attachments,
+        contextSnippets,
+        quote,
       });
     } catch (err) {
       store.toast(err instanceof Error ? err.message : String(err), "danger");
@@ -731,6 +987,29 @@ export function renderComposer(
     leftChips.appendChild(varBtn);
   }
 
+  if (typeof shell.uploadAttachment === "function" && ui.composerMode === "normal") {
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.multiple = true;
+    fileInput.className = "oc-sr-only";
+    fileInput.setAttribute("data-opencode-file-input", "1");
+    fileInput.onchange = () => {
+      if (fileInput.files && fileInput.files.length > 0) {
+        void uploadFilesToComposer(shell, store, fileInput.files);
+        fileInput.value = "";
+      }
+    };
+    const attachBtn = document.createElement("button");
+    attachBtn.type = "button";
+    attachBtn.className = "oc-tb-btn";
+    attachBtn.setAttribute("data-opencode-attach-btn", "1");
+    attachBtn.setAttribute("aria-label", "Attach file");
+    attachBtn.title = "Attach file (⌘U)";
+    attachBtn.innerHTML = iconSvg("plus", 14);
+    attachBtn.onclick = () => fileInput.click();
+    leftChips.append(fileInput, attachBtn);
+  }
+
   footer.appendChild(leftChips);
 
   const sendBtn = document.createElement("button");
@@ -791,11 +1070,18 @@ export function renderSessionScreen(
   hdrLeft.className = "oc-session-header-left";
   const activeTab = ui.tabs.find((t) => t.id === ui.activeTabId);
   const sessionTitle = st.activeSessionTitle || activeTab?.title || "New Session";
+  const loadingBadge = st.loadingSession
+    ? `<span class="oc-session-loading-pill" data-opencode-session-loading="1">Loading…</span>`
+    : "";
+  const parentBadge = st.parentSessionId
+    ? `<span class="oc-session-fork-pill" data-opencode-fork-badge="1">Forked</span>`
+    : "";
   hdrLeft.innerHTML = `
     <span class="oc-avatar oc-avatar-sm">${escapeHtml(cwdName.slice(0, 1).toUpperCase())}</span>
     <span class="oc-session-crumb-proj">${escapeHtml(cwdName)}</span>
     <span class="oc-session-crumb-sep">/</span>
     <h1 class="oc-session-title">${escapeHtml(sessionTitle)}</h1>
+    ${parentBadge}${loadingBadge}
   `;
   const hdrRight = document.createElement("div");
   hdrRight.className = "oc-session-header-right";
@@ -857,6 +1143,28 @@ export function renderSessionScreen(
   for (const msg of messages) {
     if (searchFilter && !(msg.content || "").toLowerCase().includes(searchFilter)) continue;
 
+    if (msg.kind === "shell") {
+      const shCard = document.createElement("div");
+      shCard.className = "oc-shell-card";
+      shCard.setAttribute("data-opencode-msg", "shell");
+      const lines = (msg.content || "").split("\n");
+      const cmdLine = (lines[0] || "").replace(/^\$\s*/, "");
+      const outBody = lines.slice(1).join("\n");
+      shCard.innerHTML = `<div class="oc-shell-hdr"><span class="oc-shell-prompt">$</span><span class="oc-shell-cmd">${escapeHtml(cmdLine)}</span></div>${outBody ? `<pre class="oc-shell-out">${escapeHtml(outBody)}</pre>` : ""}`;
+      const copySh = document.createElement("button");
+      copySh.type = "button";
+      copySh.className = "oc-tb-btn";
+      copySh.setAttribute("aria-label", "Copy shell output");
+      copySh.title = "Copy shell output";
+      copySh.innerHTML = iconSvg("copy", 13);
+      copySh.onclick = () => {
+        navigator.clipboard?.writeText(msg.content || "").catch(() => {});
+        store.toast("Shell output copied", "success");
+      };
+      shCard.querySelector(".oc-shell-hdr")?.appendChild(copySh);
+      timeline.appendChild(shCard);
+      continue;
+    }
     if (msg.role === "user") {
       const wrap = document.createElement("div");
       wrap.className = "oc-msg-user-wrap";
@@ -1016,8 +1324,7 @@ export function renderSessionScreen(
         const sel = (window.getSelection()?.toString() || "").trim();
         const snippet = sel || (msg.content || "").split("\n").slice(0, 4).join("\n").trim();
         if (!snippet) return;
-        const quoted = snippet.split("\n").map((l) => `> ${l}`).join("\n") + "\n\n";
-        store.set((p) => ({ composerText: p.composerText ? `${p.composerText}\n${quoted}` : quoted }));
+        store.set({ composerQuote: { messageId: msg.id || msg.entryId, text: snippet } });
         store.toast("Quoted into composer", "info");
       };
       actions.appendChild(quoteBtn);
@@ -1144,13 +1451,88 @@ export function renderSessionScreen(
         : `<div class="oc-faint-sm">No uncommitted changes.</div>`;
       content.appendChild(diffWrap);
     } else if (ui.sidePanelTab === "files") {
+      const fileActions = document.createElement("div");
+      fileActions.className = "oc-side-file-actions";
+      if (typeof shell.createFile === "function") {
+        const newBtn = document.createElement("button");
+        newBtn.type = "button";
+        newBtn.className = "oc-btn-neutral";
+        newBtn.textContent = "New file";
+        newBtn.onclick = async () => {
+          const p = window.prompt("New file relative path:");
+          if (!p) return;
+          try {
+            await shell.createFile(p.trim(), "");
+            store.toast(`Created ${p.trim()}`, "success");
+          } catch (err) {
+            store.toast(err instanceof Error ? err.message : String(err), "danger");
+          }
+        };
+        fileActions.appendChild(newBtn);
+      }
+      if (st.activeFilePath) {
+        const addCtxBtn = document.createElement("button");
+        addCtxBtn.type = "button";
+        addCtxBtn.className = "oc-btn-neutral";
+        addCtxBtn.setAttribute("data-opencode-add-context", "1");
+        addCtxBtn.textContent = "Add to context (⌘⇧L)";
+        addCtxBtn.onclick = () => {
+          addFileSelectionToContext(shell, store);
+        };
+        fileActions.appendChild(addCtxBtn);
+      }
+      if (fileActions.childNodes.length > 0) content.appendChild(fileActions);
       for (const f of (st.workspaceFiles || []).slice(0, 80)) {
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "oc-side-file-row";
         const row = document.createElement("button");
         row.type = "button";
         row.className = "oc-sidebar-action";
         row.innerHTML = `${iconSvg("file-document", 14)}<span class="oc-truncate">${escapeHtml(f)}</span>`;
         row.onclick = () => void shell.selectFile(f);
-        content.appendChild(row);
+        rowWrap.appendChild(row);
+        if (typeof shell.renameFile === "function") {
+          const ren = document.createElement("button");
+          ren.type = "button";
+          ren.className = "oc-tb-btn";
+          ren.title = "Rename file";
+          ren.textContent = "Ren";
+          ren.onclick = async () => {
+            const next = window.prompt("Rename file to:", f);
+            if (!next || next.trim() === f) return;
+            try {
+              await shell.renameFile(f, next.trim());
+              store.toast(`Renamed to ${next.trim()}`, "success");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          rowWrap.appendChild(ren);
+        }
+        if (typeof shell.deleteFile === "function") {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "oc-tb-btn";
+          del.title = "Delete file";
+          del.innerHTML = iconSvg("close", 12);
+          del.onclick = async () => {
+            try {
+              await shell.deleteFile(f);
+              store.toast(`Deleted ${f}`, "info");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          rowWrap.appendChild(del);
+        }
+        content.appendChild(rowWrap);
+      }
+      if (st.activeFilePath && st.activeFileContent !== undefined) {
+        const prev = document.createElement("pre");
+        prev.className = "oc-side-diff-pre";
+        prev.setAttribute("data-opencode-file-preview", st.activeFilePath);
+        prev.textContent = st.activeFileContent.slice(0, 8000);
+        content.appendChild(prev);
       }
     } else if (ui.sidePanelTab === "context") {
       const activeM = (st.models || []).find((m) => m.id === st.activeModel);

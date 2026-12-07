@@ -9,7 +9,52 @@ export type SettingsTab =
   | "providers"
   | "models"
   | "extensions"
+  | "projects"
+  | "workspaces"
   | "about";
+
+export interface AttachmentItem {
+  id: string;
+  name: string;
+  path: string;
+  mime: string;
+  size: number;
+}
+
+export interface UploadProgressItem {
+  id: string;
+  name: string;
+  pct: number;
+  status: "uploading" | "done" | "error";
+  error?: string;
+}
+
+export interface ContextSnippetItem {
+  id: string;
+  path: string;
+  startLine?: number;
+  endLine?: number;
+  text: string;
+}
+
+export interface ComposerQuoteItem {
+  messageId?: string;
+  text: string;
+}
+
+export interface ProjectEntry {
+  path: string;
+  name: string;
+  lastUsed?: string;
+}
+
+export interface WorktreeEntry {
+  path: string;
+  head?: string;
+  branch?: string;
+  bare?: boolean;
+}
+
 export interface ToastItem {
   id: string;
   title: string;
@@ -42,10 +87,17 @@ export interface OpenCodeUIState {
   homeSearch: string;
   homeViewMode: "populated" | "empty"; // auto-derived from sessions unless forced empty
   tabs: OpenTab[];
-  paletteOpen: boolean;
-  paletteQuery: string;
+  activeTabId: string | null;
+  closedTabs: OpenTab[];
   modelDialogOpen: boolean;
   modelDialogQuery: string;
+  projectPickerOpen: boolean;
+  projectPickerQuery: string;
+  connectDialogOpen: boolean;
+  connectProviderKey: string;
+  connectApiKey: string;
+  projectsList: ProjectEntry[];
+  worktreesList: WorktreeEntry[];
   sidePanelOpen: boolean;
   sidePanelTab: "review" | "files" | "context" | "details";
   bottomPanelOpen: boolean;
@@ -53,8 +105,14 @@ export interface OpenCodeUIState {
   timelineSearchOpen: boolean;
   timelineSearchQuery: string;
   composerMode: "normal" | "shell";
+  composerText: string;
+  composerAttachments: AttachmentItem[];
+  composerContextSnippets: ContextSnippetItem[];
+  composerQuote: ComposerQuoteItem | null;
+  composerDragActive: boolean;
+  uploads: UploadProgressItem[];
   pendingChord: string | null;
-  navHistory: Array<{ view: OpenCodeView; tabId: string | null }>;
+  navHistory: Array<{ view: ActiveView; tabId: string | null }>;
   navIndex: number;
   composerPopover: null | { kind: "mention" | "slash"; query: string };
   // Preferences (persisted locally — only ones that actually take effect)
@@ -125,6 +183,13 @@ export function createOpenCodeStore(): OpenCodeStore {
     paletteQuery: "",
     modelDialogOpen: false,
     modelDialogQuery: "",
+    projectPickerOpen: false,
+    projectPickerQuery: "",
+    connectDialogOpen: false,
+    connectProviderKey: "OPENAI_API_KEY",
+    connectApiKey: "",
+    projectsList: [],
+    worktreesList: [],
     sidePanelOpen: false,
     sidePanelTab: "review",
     bottomPanelOpen: false,
@@ -134,6 +199,11 @@ export function createOpenCodeStore(): OpenCodeStore {
     composerMode: "normal",
     composerPopover: null,
     composerText: "",
+    composerAttachments: [],
+    composerContextSnippets: [],
+    composerQuote: null,
+    composerDragActive: false,
+    uploads: [],
     followUpBehavior: saved.followUpBehavior || "steer",
     wrapLines: saved.wrapLines ?? true,
     pendingChord: null,

@@ -446,3 +446,170 @@ func TestSkinPluginAndHarnessManifestEndToEnd(t *testing.T) {
 		}
 	}
 }
+func TestExtensiblePluginHotReloadAndRollback(t *testing.T) {
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "e2e-ext-gui",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18812",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		_ = rt.Close(closeCtx)
+	}()
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	apply := func() runtime.ApplyResult {
+		t.Helper()
+		resp, err := http.Post(ts.URL+"/api/plugins/apply", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /api/plugins/apply: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var res runtime.ApplyResult
+		b, _ := io.ReadAll(resp.Body)
+		if err := json.Unmarshal(b, &res); err != nil {
+			t.Fatalf("decode apply: %v body=%s", err, string(b))
+		}
+		return res
+	}
+	get := func(path string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	// 1. Verify base bundle has the harnessesLoaded guard against the missingHarness boot race.
+	res0 := apply()
+	if !res0.OK || res0.WebScripts == nil {
+		t.Fatalf("initial apply failed: %+v", res0)
+	}
+	baseURL := res0.WebScripts.Base
+	if !strings.HasPrefix(baseURL, "/") {
+		baseURL = "/_chord/web/base." + baseURL + ".js"
+	}
+	_, baseJS := get(baseURL)
+	for _, want := range []string{"data-piggy-missing-harness", "registerEntryRenderer", "registerSessionSidebarExt", "registerTranscriptHeaderExt"} {
+		if !strings.Contains(baseJS, want) {
+			t.Fatalf("expected %q in base bundle", want)
+		}
+	}
+
+	// 2. Drop a third-party plugin registering a view, sidebar ext, entry renderer, command, and setting.
+	plugDir := filepath.Join(rt.PluginsDir(), "third-party-ext")
+	if err := os.MkdirAll(plugDir, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(plugDir, "package.json"), []byte(`{"name":"@acme/ext-gui","version":"0.1.0","type":"module","private":true}`+"\n"), 0o644); err != nil {
+		t.Fatalf("write package.json: %v", err)
+	}
+	webV1 := `import { defineFacet, registerView, registerPaletteAction, getShell } from "@piggy/app/v1/web";
+export default defineFacet(() => {
+  const sh = getShell();
+  const d1 = registerView({ id: "acme.top.view", slot: "inspector", title: "Acme V1", render(el) { el.textContent = "ACME_VIEW_V1"; } });
+  const d2 = sh.registerSessionSidebarExt({ id: "acme.sidebar", order: 50, renderFooter(el) { el.textContent = "ACME_SIDEBAR_V1"; } });
+  const d3 = sh.registerEntryRenderer({ kind: "acme.note", render(el, e) { el.textContent = "ACME_ENTRY:" + String(e?.text || ""); } });
+  const d4 = registerPaletteAction({ id: "acme.cmd", label: "Acme Command V1", category: "Acme", run() {} });
+  const d5 = sh.registerTranscriptHeaderExt({ id: "acme.setting", renderSettings(el) { el.textContent = "ACME_SETTING_V1"; } });
+  return () => { d1(); d2(); d3(); d4(); d5(); };
+});
+`
+	if err := os.WriteFile(filepath.Join(plugDir, "web.ts"), []byte(webV1), 0o644); err != nil {
+		t.Fatalf("write web.ts v1: %v", err)
+	}
+	res1 := apply()
+	if !res1.OK || res1.RolledBack {
+		t.Fatalf("apply v1 failed: %+v", res1)
+	}
+	findURL := func(res runtime.ApplyResult) string {
+		if res.WebScripts == nil {
+			return ""
+		}
+		for _, p := range res.WebScripts.Plugins {
+			if p.Name == "@acme/ext-gui" {
+				return p.URL
+			}
+		}
+		return ""
+	}
+	u1 := findURL(res1)
+	if u1 == "" {
+		t.Fatalf("expected @acme/ext-gui in WebScripts after v1 apply")
+	}
+	_, js1 := get(u1)
+	for _, want := range []string{"ACME_VIEW_V1", "ACME_SIDEBAR_V1", "ACME_ENTRY:", "Acme Command V1", "ACME_SETTING_V1"} {
+		if !strings.Contains(js1, want) {
+			t.Fatalf("v1 bundle missing %q", want)
+		}
+	}
+
+	// 3. Edit plugin source and Apply again -> hot-reloads new digest with V2 content.
+	webV2 := strings.ReplaceAll(webV1, "V1", "V2")
+	if err := os.WriteFile(filepath.Join(plugDir, "web.ts"), []byte(webV2), 0o644); err != nil {
+		t.Fatalf("write web.ts v2: %v", err)
+	}
+	res2 := apply()
+	if !res2.OK || res2.RolledBack {
+		t.Fatalf("apply v2 failed: %+v", res2)
+	}
+	u2 := findURL(res2)
+	if u2 == "" || u2 == u1 {
+		t.Fatalf("expected new hot-reloaded bundle URL after edit, got u1=%q u2=%q", u1, u2)
+	}
+	_, js2 := get(u2)
+	if !strings.Contains(js2, "ACME_VIEW_V2") {
+		t.Fatalf("expected ACME_VIEW_V2 in hot-reloaded bundle")
+	}
+
+	// 4. Break plugin with a syntax error -> Apply reports failure / rolls back without breaking server.
+	if err := os.WriteFile(filepath.Join(plugDir, "web.ts"), []byte("export default defineFacet(() => { const broken = ;\n"), 0o644); err != nil {
+		t.Fatalf("write broken web.ts: %v", err)
+	}
+	resBad := apply()
+	if resBad.OK && resBad.Error == "" {
+		t.Fatalf("expected broken plugin apply to report error, got %+v", resBad)
+	}
+	codeHealth, _ := get("/api/runtime")
+	if codeHealth != http.StatusOK {
+		t.Fatalf("expected server healthy after broken plugin apply, got %d", codeHealth)
+	}
+
+	// 5. Remove plugin and Apply -> restores clean stock UI.
+	_ = os.RemoveAll(plugDir)
+	resClean := apply()
+	if !resClean.OK {
+		t.Fatalf("apply after remove failed: %+v", resClean)
+	}
+	if findURL(resClean) != "" {
+		t.Fatalf("expected @acme/ext-gui removed from WebScripts after delete")
+	}
+}

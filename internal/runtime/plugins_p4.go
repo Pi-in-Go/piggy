@@ -278,9 +278,15 @@ export default defineFacet(() => {
 			const crumbSep1 = document.createElement("span");
 			crumbSep1.textContent = "/";
 			crumbSep1.style.color = "var(--text-dim)";
-			const crumbApp = document.createElement("span");
+			const crumbApp = document.createElement("button");
+			crumbApp.type = "button";
 			crumbApp.textContent = "Coding";
-			crumbApp.style.cssText = "color:var(--text-muted);font-weight:500;flex-shrink:0;";
+			crumbApp.style.cssText = "border:0;background:transparent;padding:0;color:var(--text-muted);font-weight:500;flex-shrink:0;cursor:pointer;font-size:inherit;";
+			crumbApp.onclick = () => {
+				if (sh && typeof sh.setRoute === "function") {
+					sh.setRoute(crumbApp.textContent === "Admin" ? "admin" : "coding");
+				}
+			};
 			const crumbSep2 = document.createElement("span");
 			crumbSep2.textContent = "/";
 			crumbSep2.style.color = "var(--text-dim)";
@@ -583,9 +589,18 @@ export default defineFacet(() => {
 			const frame = document.createElement("div");
 			frame.className = "piggy-app-frame";
 			frame.style.cssText =
-				"display:grid;height:calc(100dvh - 42px);width:100%;overflow:hidden;position:relative;background:var(--bg);";
+				"display:grid;height:calc(100dvh - 64px);width:100%;overflow:hidden;position:relative;background:var(--bg);";
+			const drawerBackdrop = document.createElement("div");
+			drawerBackdrop.dataset.codingDrawerBackdrop = "";
+			drawerBackdrop.style.cssText =
+				"display:none;position:absolute;inset:0;z-index:25;background:rgba(0,0,0,0.45);";
+			drawerBackdrop.onclick = () => {
+				mobileDrawerOpen = false;
+				applyGrid();
+			};
 			const sidebar = document.createElement("aside");
 			sidebar.dataset.slot = "sidebar";
+			sidebar.dataset.codingSidebar = "";
 			sidebar.className = "piggy-pane-sidebar";
 			sidebar.style.cssText =
 				"background:var(--bg-elev);border-right:1px solid var(--border);overflow-y:auto;min-width:0;display:flex;flex-direction:column;";
@@ -594,8 +609,7 @@ export default defineFacet(() => {
 			main.dataset.slot = "main";
 			main.className = "piggy-pane-main";
 			main.style.cssText =
-				"display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg);";
-
+				"display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg);isolation:isolate;";
 			const homeSlot = document.createElement("section");
 			homeSlot.dataset.slot = "home";
 			homeSlot.style.cssText = "display:none;flex:1;overflow-y:auto;";
@@ -616,9 +630,8 @@ export default defineFacet(() => {
 			inspector.style.cssText =
 				"background:var(--bg-elev);border-left:1px solid var(--border);overflow:hidden;min-width:0;display:flex;flex-direction:column;";
 
-			frame.append(sidebar, main, inspector);
+			frame.append(drawerBackdrop, sidebar, main, inspector);
 			el.append(frame);
-
 			const getRoute = (): string => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
 				return st && st.activeRoute ? String(st.activeRoute) : "coding";
@@ -646,8 +659,10 @@ export default defineFacet(() => {
 					sidebar.style.width = "min(85vw, 300px)";
 					sidebar.style.zIndex = "30";
 					sidebar.style.display = !isAdmin && mobileDrawerOpen ? "flex" : "none";
+					drawerBackdrop.style.display = !isAdmin && mobileDrawerOpen ? "block" : "none";
 					inspector.style.display = "none";
 				} else {
+					drawerBackdrop.style.display = "none";
 					sidebar.style.position = "";
 					sidebar.style.top = "";
 					sidebar.style.bottom = "";
@@ -683,11 +698,18 @@ export default defineFacet(() => {
 				}
 				applyGrid();
 			};
+			const onDrawerKeyDown = (ev: KeyboardEvent) => {
+				if (ev.key === "Escape" && mobileDrawerOpen) {
+					mobileDrawerOpen = false;
+					applyGrid();
+				}
+			};
 			const onResize = () => applyGrid();
 
 			window.addEventListener("piggy:toggle-inspector", onToggleInspector);
 			window.addEventListener("piggy:open-inspector", onOpenInspector);
 			window.addEventListener("piggy:toggle-sidebar", onToggleSidebar);
+			window.addEventListener("keydown", onDrawerKeyDown);
 			window.addEventListener("resize", onResize);
 			const unsub = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => applyGrid()) : undefined;
 			applyGrid();
@@ -3703,11 +3725,12 @@ export default defineFacet(() => {
 				renderedLastId = turns.length > 0 ? turns[turns.length - 1].id : "";
 
 				if (turns.length === 0) {
-					// Upstream apps/p4 clean Start screen
+					// Upstream apps/p4 clean Start screen (apps/p4/plugins/coding/start.tsx)
 					const empty = document.createElement("div");
+					empty.dataset.codingStart = "";
+					empty.dataset.codingEmpty = "pick";
 					empty.style.cssText =
 						"margin:auto;max-width:440px;width:100%;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 12px;";
-
 					const logo = document.createElement("img");
 					logo.src = "/logo.png";
 					logo.alt = "Piggy";
@@ -3748,9 +3771,27 @@ export default defineFacet(() => {
 							void sh.createDurableConversation();
 						}
 					};
-
 					actions.append(newSessionBtn, newDurableBtn);
-					empty.append(logo, heading, sub, actions);
+					const modelsNow = shNow && typeof shNow.getState === "function" && Array.isArray(shNow.getState().models) ? shNow.getState().models : [];
+					if (modelsNow.length === 0) {
+						const fl = document.createElement("div");
+						fl.dataset.codingEmpty = "first-login";
+						fl.style.cssText =
+							"margin-top:8px;padding:12px 16px;border-radius:10px;border:1px solid var(--border);" +
+							"background:var(--bg-elev);font-size:12.5px;color:var(--text-muted);display:flex;flex-direction:column;gap:8px;align-items:center;";
+						const flText = document.createElement("span");
+						flText.textContent = "Sign in to a model provider to start.";
+						const flBtn = document.createElement("button");
+						flBtn.type = "button";
+						flBtn.textContent = "Sign in";
+						flBtn.style.cssText =
+							"background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;";
+						flBtn.onclick = () => window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab: "providers" } }));
+						fl.append(flText, flBtn);
+						empty.append(logo, heading, sub, actions, fl);
+					} else {
+						empty.append(logo, heading, sub, actions);
+					}
 					timeline.append(empty);
 					syncJumpLatest();
 					return;

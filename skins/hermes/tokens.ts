@@ -90,9 +90,8 @@ export const NOUS_LIGHT_TOKENS: Record<string, string> = {
   "--dt-destructive-foreground": "#ffffff",
   "--dt-sidebar-bg": "#f6f8fa",
   "--dt-sidebar-border": "#d0d7de",
-  "--dt-user-bubble": "#dae7fd",
-  "--dt-user-bubble-border": "#d0d7de",
-
+  "--dt-user-bubble": "#fcfcfc",
+  "--dt-user-bubble-border": "color-mix(in srgb, #0053fd 10%, color-mix(in srgb, #1f2328 5%, transparent))",
   // Upstream `--ui-*` semantic tokens (`styles.css:239-475`)
   "--ui-base": "#1f2328",
   "--ui-accent": "#0053fd",

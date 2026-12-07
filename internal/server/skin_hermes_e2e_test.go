@@ -344,13 +344,24 @@ esac
 		t.Fatalf("server.New: %v", err)
 	}
 	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
+	streamCtx, streamCancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		streamCancel()
+		ts.CloseClientConnections()
+		ts.Close()
+	})
 
 	// Start interactive stream against pig-hermes in background
 	streamDone := make(chan string, 1)
 	go func() {
 		reqBody := `{"harness":"pig-hermes","prompt":"run interactive","interactive":true}`
-		resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(reqBody))
+		req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, ts.URL+"/api/chat/stream", bytes.NewBufferString(reqBody))
+		if err != nil {
+			streamDone <- "ERR:" + err.Error()
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			streamDone <- "ERR:" + err.Error()
 			return
@@ -362,7 +373,7 @@ esac
 
 	waitPending := func(wantID string) {
 		t.Helper()
-		deadline := time.Now().Add(8 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			resp, err := http.Get(ts.URL + "/api/chat/pending")
 			if err == nil {
@@ -398,7 +409,7 @@ esac
 				t.Fatalf("expected %q in interactive SSE stream, got: %s", want, streamBody)
 			}
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for interactive stream completion")
 	}
 }

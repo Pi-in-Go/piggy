@@ -170,7 +170,12 @@ esac
 		t.Fatalf("server.New: %v", err)
 	}
 	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
+	streamCtx, streamCancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		streamCancel()
+		ts.CloseClientConnections()
+		ts.Close()
+	})
 
 	runCase := func(choice, wantText string) {
 		t.Helper()
@@ -182,7 +187,12 @@ esac
 		// Use a fresh client per request to avoid HTTP/1.1 connection contention with the open SSE stream.
 		streamClient := &http.Client{}
 		apiClient := &http.Client{}
-		resp, err := streamClient.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, ts.URL+"/api/chat/stream", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("new POST /api/chat/stream: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := streamClient.Do(req)
 		if err != nil {
 			t.Fatalf("POST /api/chat/stream: %v", err)
 		}

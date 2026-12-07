@@ -305,6 +305,45 @@ func (r *Runtime) AppendDurableMessage(ctx context.Context, convID, role, text s
 	return entryRecordToView(rec, ""), nil
 }
 
+// AppendDurableShellEntry records a local shell command and its capped output as a dedicated
+// non-user `piggy.shell` entry (no ai.UserMessage, so shell output is never given user-message authority).
+func (r *Runtime) AppendDurableShellEntry(ctx context.Context, convID, command, output string, exitCode int) (DurableEntryView, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, _, err := r.durableHandles()
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableEntryView{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	data := map[string]any{
+		"command":   command,
+		"output":    output,
+		"exitCode":  exitCode,
+		"timestamp": time.Now().UnixMilli(),
+	}
+	rec, err := durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: "piggy.shell",
+			Data: data,
+		})
+	})
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("append durable shell entry to conversation %d: %w", id, err)
+	}
+	return entryRecordToView(rec, ""), nil
+}
+
 // AppendDurableAssistantTurn commits an assistant turn with optional thinking, tool calls, and error into a Durable conversation.
 func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string, turn DurableAssistantTurn) (DurableEntryView, error) {
 	if ctx == nil {

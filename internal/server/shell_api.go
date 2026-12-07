@@ -17,11 +17,14 @@ import (
 	"github.com/Pi-in-Go/piggy/internal/harness"
 )
 
-// requireHostGuard prevents DNS rebinding attacks when the server is not started
-// with --allow-remote: the Host header hostname must be loopback (localhost, 127.0.0.1, ::1)
-// or match the server's configured bind host.
+// requireHostGuard prevents DNS rebinding attacks:
+//   - When --allow-remote is false, Host must be loopback or match the configured bind host.
+//   - Even when --allow-remote is true, a loopback peer (127.0.0.1 / ::1) must present a
+//     loopback Host or the configured bind host so a hostile page cannot DNS-rebind to
+//     loopback and bypass remote authentication.
 func (s *Server) requireHostGuard(w http.ResponseWriter, r *http.Request) bool {
-	if s.cfg.AllowRemote {
+	isLoopbackPeer := r.RemoteAddr == "" || isLoopbackRemoteAddr(r.RemoteAddr)
+	if s.cfg.AllowRemote && !isLoopbackPeer {
 		return true
 	}
 	host := strings.TrimSpace(r.Host)
@@ -33,52 +36,102 @@ func (s *Server) requireHostGuard(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	cfgHost := extractHostname(strings.TrimSpace(s.cfg.Host))
-	if cfgHost != "" && strings.EqualFold(hostname, cfgHost) {
+	if cfgHost != "" && cfgHost != "0.0.0.0" && cfgHost != "::" && strings.EqualFold(hostname, cfgHost) {
 		return true
 	}
 	writeJSONError(w, http.StatusForbidden, "invalid Host header (DNS rebinding refused)")
 	return false
 }
 
-// requireMutationGuard enforces Piggy's Host (DNS rebinding), same-origin (CSRF),
-// and remote-authentication rules on mutating endpoints.
-//
-// Rules:
-//  1. Host check: unless --allow-remote, Host hostname must be loopback or the configured bind host.
-//  2. Origin check: if Origin header is present, it must not be "null", must have http or https
-//     scheme, and its host:port must match the request Host.
-//  3. Remote auth: if RemoteAddr is non-loopback (e.g. --allow-remote), require a valid
-//     SignInController.AuthenticateHTTP session; otherwise reject 401.
+// isUnauthenticatedPublicPath returns true for endpoints that must remain reachable
+// before sign-in completes (sign-in flows, liveness health check).
+func isUnauthenticatedPublicPath(p string) bool {
+	if p == "/api/health" || p == "/api/signin" || p == "/_p4/signed-in" || p == "/_p4/sign-out" {
+		return true
+	}
+	return strings.HasPrefix(p, "/_p4/sign-in/")
+}
+
+// requireRemoteAuth requires a valid SignInController session for any non-loopback peer
+// on /api/* and /plugins/* (except explicit sign-in / health endpoints).
+func (s *Server) requireRemoteAuth(w http.ResponseWriter, r *http.Request) bool {
+	if r.RemoteAddr == "" || isLoopbackRemoteAddr(r.RemoteAddr) {
+		return true
+	}
+	if isUnauthenticatedPublicPath(r.URL.Path) {
+		return true
+	}
+	if s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+			if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {
+				return true
+			}
+		}
+	}
+	writeJSONError(w, http.StatusUnauthorized, "authentication required for remote access")
+	return false
+}
+
+// requireMutationGuard enforces Piggy's Host (DNS rebinding), Content-Type, same-origin
+// (Origin / Sec-Fetch-Site CSRF), and remote-authentication rules on mutating endpoints.
 func (s *Server) requireMutationGuard(w http.ResponseWriter, r *http.Request) bool {
 	if !s.requireHostGuard(w, r) {
 		return false
 	}
-	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	secFetch := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	if origin != "" {
 		if !sameOriginHost(origin, r.Host) {
 			writeJSONError(w, http.StatusForbidden, "cross-origin mutation refused")
 			return false
 		}
-	}
-	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) {
-		if s.cfg.Runtime != nil {
-			if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
-				if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {
-					return true
-				}
-			}
+	} else if secFetch != "" {
+		if secFetch != "same-origin" {
+			writeJSONError(w, http.StatusForbidden, "cross-site mutation refused")
+			return false
 		}
-		writeJSONError(w, http.StatusUnauthorized, "authentication required for remote mutation")
+	} else if isBrowserUserAgent(r.Header.Get("User-Agent")) {
+		writeJSONError(w, http.StatusForbidden, "Origin or Sec-Fetch-Site: same-origin header required")
 		return false
+	}
+	if !s.requireRemoteAuth(w, r) {
+		return false
+	}
+	// Content-Type check: mutating endpoints require application/json (or multipart/form-data
+	// on /api/attachments). Empty-body DELETE/POST calls without Content-Type are allowed only
+	// when ContentLength == 0 so non-JSON text/plain CSRF forms are always refused.
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if semi := strings.IndexByte(ct, ';'); semi >= 0 {
+		ct = strings.TrimSpace(ct[:semi])
+	}
+	allowMultipart := r.URL.Path == "/api/attachments"
+	if ct != "" {
+		validCT := ct == "application/json" || (allowMultipart && ct == "multipart/form-data")
+		if !validCT {
+			writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return false
+		}
+	} else if r.ContentLength > 0 || (r.ContentLength == -1 && r.Body != nil && r.Body != http.NoBody) {
+		if r.Method != http.MethodDelete {
+			writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return false
+		}
 	}
 	return true
 }
 
-// guardMutation wraps a handler so non-GET/HEAD/OPTIONS methods pass requireMutationGuard.
+func isBrowserUserAgent(ua string) bool {
+	u := strings.ToLower(ua)
+	return strings.Contains(u, "mozilla/") || strings.Contains(u, "chrome/") || strings.Contains(u, "safari/") || strings.Contains(u, "firefox/") || strings.Contains(u, "edg/")
+}
+
+// guardMutation wraps a handler so GET/HEAD/OPTIONS pass Host + remote-auth checks
+// and mutating methods pass requireMutationGuard.
 func (s *Server) guardMutation(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			if !s.requireHostGuard(w, r) {
+			if !s.requireHostGuard(w, r) || !s.requireRemoteAuth(w, r) {
 				return
 			}
 		default:
@@ -91,11 +144,18 @@ func (s *Server) guardMutation(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // wrapAPIHostGuard wraps the server mux so every /api/ and /plugins/ request is
-// automatically Host-checked against DNS rebinding by default.
+// automatically Host-checked and (for non-loopback peers) sign-in authenticated.
 func (s *Server) wrapAPIHostGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/plugins/") {
 			if !s.requireHostGuard(w, r) {
+				return
+			}
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameOriginHost(origin, r.Host) {
+				writeJSONError(w, http.StatusForbidden, "cross-origin request refused")
+				return
+			}
+			if !s.requireRemoteAuth(w, r) {
 				return
 			}
 		}

@@ -237,9 +237,9 @@ func TestResolveSkinHarnessBootRace(t *testing.T) {
 	if syncIdx < 0 {
 		t.Fatal("await syncWebScripts(rt.webScripts) not found in piggyWebEntryTS")
 	}
-	afterSync := piggyWebEntryTS[syncIdx : syncIdx+450]
-	if !strings.Contains(afterSync, "resolveSkinHarness(postSkin, state.harnesses, true)") {
-		t.Fatalf("expected post-syncWebScripts resolveSkinHarness re-resolution, got:\n%s", afterSync)
+	afterSync := piggyWebEntryTS[syncIdx : syncIdx+650]
+	if !strings.Contains(afterSync, "desiredSkinId") || !strings.Contains(afterSync, "resolveSkinHarness(postSkin, state.harnesses, true)") || !strings.Contains(afterSync, "computeThinkingState") {
+		t.Fatalf("expected post-syncWebScripts desiredSkinId + resolveSkinHarness + computeThinkingState, got:\n%s", afterSync)
 	}
 	// Also run the extracted function in node if node is on PATH (fails on the old unguarded order).
 	nodePath, err := lookPathNode()

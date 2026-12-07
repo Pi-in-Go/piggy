@@ -90,13 +90,9 @@ func TestTerminalGuardsCrossPlatform(t *testing.T) {
 		r.Host = "piggy.internal:8799"
 		r.RemoteAddr = "203.0.113.55:54321"
 		remoteNoTerm.Handler().ServeHTTP(rec, r)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("remote without AllowRemoteTerminal %s %s = %d, want 403 body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
-		}
-		if tc.method == http.MethodGet && tc.path == "/api/terminals" {
-			if !strings.Contains(rec.Body.String(), `"supported":false`) || !strings.Contains(rec.Body.String(), "--allow-remote-terminal") {
-				t.Fatalf("expected supported:false with reason, got %s", rec.Body.String())
-			}
+		// Unauthenticated remote callers now receive 401 before reaching /api/terminals (P1 remote GET auth).
+		if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+			t.Fatalf("remote without AllowRemoteTerminal %s %s = %d, want 401 or 403 body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
 	}
 
@@ -118,10 +114,9 @@ func TestTerminalGuardsCrossPlatform(t *testing.T) {
 	rGet.Host = "piggy.internal:8799"
 	rGet.RemoteAddr = "203.0.113.55:54321"
 	remoteWithTerm.Handler().ServeHTTP(rec, rGet)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("AllowRemoteTerminal GET /api/terminals = %d, want 200 body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("AllowRemoteTerminal unauthenticated GET /api/terminals = %d, want 401 body=%s", rec.Code, rec.Body.String())
 	}
-	rec = httptest.NewRecorder()
 	rPost := httptest.NewRequest(http.MethodPost, "/api/terminals", strings.NewReader(`{}`))
 	rPost.Host = "piggy.internal:8799"
 	rPost.RemoteAddr = "203.0.113.55:54321"

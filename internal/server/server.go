@@ -56,6 +56,8 @@ type Server struct {
 	proxyMu    sync.Mutex
 	proxyURL   string
 	chordProxy *httputil.ReverseProxy
+	extrasOnce sync.Once
+	extras     *skinExtrasState
 }
 
 // ValidateBind checks that non-loopback binds are rejected unless AllowRemote is true.
@@ -123,6 +125,7 @@ func New(cfg Config) (*Server, error) {
 		terminals: newTerminalManager(defaultMaxTerminals),
 		mux:       http.NewServeMux(),
 	}
+	s.cleanAttachmentsAtStart()
 	s.registerRoutes()
 	s.http = &http.Server{
 		Handler:           s.Handler(),
@@ -229,6 +232,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/models", s.handleModels)
 	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("/api/workspace/file", s.handleWorkspaceFile)
+	s.mux.HandleFunc("/api/workspace/file/create", s.guardMutation(s.handleWorkspaceFileCreate))
+	s.mux.HandleFunc("/api/workspace/file/rename", s.guardMutation(s.handleWorkspaceFileRename))
+	s.mux.HandleFunc("/api/workspace/file/delete", s.guardMutation(s.handleWorkspaceFileDelete))
+	s.mux.HandleFunc("/api/workspace/worktrees", s.guardMutation(s.handleWorkspaceWorktrees))
+	s.mux.HandleFunc("/api/attachments", s.guardMutation(s.handleAttachments))
+	s.mux.HandleFunc("/api/chat/shell", s.guardMutation(s.handleChatShell))
 	if s.cfg.Runtime == nil || !s.cfg.Runtime.Minimal() {
 		s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
 		s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
@@ -596,6 +605,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// resolveRequestCWD confines requested working directories on read/git endpoints to the
+// current workspace root or one of the user's opened recent workspaces (or a subdirectory
+// inside them). Any path outside those roots falls back to the active workspace root.
 func (s *Server) resolveRequestCWD(raw string) string {
 	fallback := s.currentCWD()
 	raw = strings.TrimSpace(raw)
@@ -606,11 +618,36 @@ func (s *Server) resolveRequestCWD(raw string) string {
 	if err != nil {
 		return fallback
 	}
-	info, err := os.Stat(abs)
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return fallback
+	}
+	info, err := os.Stat(resolved)
 	if err != nil || !info.IsDir() {
 		return fallback
 	}
-	return filepath.Clean(abs)
+	allowedRoots := []string{fallback}
+	for _, rec := range s.listRecentWorkspaces(fallback) {
+		if rec.Path != "" {
+			allowedRoots = append(allowedRoots, rec.Path)
+		}
+	}
+	for _, root := range allowedRoots {
+		if root == "" {
+			continue
+		}
+		rAbs, err := filepath.Abs(root)
+		if err != nil {
+			continue
+		}
+		if rEval, err := filepath.EvalSymlinks(rAbs); err == nil {
+			rAbs = rEval
+		}
+		if pathWithinDir(resolved, rAbs) {
+			return filepath.Clean(resolved)
+		}
+	}
+	return fallback
 }
 
 func (s *Server) listRecentWorkspaces(current string) []runtime.RecentWorkspace {
@@ -676,6 +713,46 @@ func (s *Server) handleWorkspaceSelect(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload: "+err.Error())
 		return
+	}
+	// Non-loopback callers may only switch to an already-known recent workspace or
+	// subdirectory of the current workspace unless --allow-remote-terminal is enabled.
+	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) && !s.cfg.AllowRemoteTerminal {
+		abs, err := filepath.Abs(strings.TrimSpace(req.Path))
+		if err != nil {
+			writeJSONError(w, http.StatusForbidden, "remote workspace selection refused")
+			return
+		}
+		if eval, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = eval
+		}
+		allowed := false
+		cur := s.currentCWD()
+		candidates := []string{cur}
+		for _, rec := range s.listRecentWorkspaces(cur) {
+			if rec.Path != "" {
+				candidates = append(candidates, rec.Path)
+			}
+		}
+		for _, c := range candidates {
+			if c == "" {
+				continue
+			}
+			cAbs, err := filepath.Abs(c)
+			if err != nil {
+				continue
+			}
+			if cEval, err := filepath.EvalSymlinks(cAbs); err == nil {
+				cAbs = cEval
+			}
+			if pathWithinDir(abs, cAbs) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			writeJSONError(w, http.StatusForbidden, "remote workspace selection outside opened workspaces requires --allow-remote-terminal")
+			return
+		}
 	}
 	cwd, err := s.SetCWD(req.Path)
 	if err != nil {
@@ -797,6 +874,22 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		ThinkingLevel         string `json:"thinkingLevel"`
 		DurableConversationID string `json:"durableConversationId"`
 		Interactive           bool   `json:"interactive"`
+		Attachments           []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			Path string `json:"path"`
+			Mime string `json:"mime"`
+		} `json:"attachments"`
+		ContextSnippets []struct {
+			Path      string `json:"path"`
+			StartLine int    `json:"startLine"`
+			EndLine   int    `json:"endLine"`
+			Text      string `json:"text"`
+		} `json:"contextSnippets"`
+		Quote *struct {
+			MessageID string `json:"messageId"`
+			Text      string `json:"text"`
+		} `json:"quote"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid json request body")
@@ -806,6 +899,49 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "prompt is required")
 		return
 	}
+	// Enrich prompt with real uploaded attachment paths, quote, and context snippets.
+	var promptBuilder strings.Builder
+	if req.Quote != nil && strings.TrimSpace(req.Quote.Text) != "" {
+		for _, ql := range strings.Split(strings.TrimSpace(req.Quote.Text), "\n") {
+			promptBuilder.WriteString("> ")
+			promptBuilder.WriteString(ql)
+			promptBuilder.WriteString("\n")
+		}
+		promptBuilder.WriteString("\n")
+	}
+	for _, sn := range req.ContextSnippets {
+		if strings.TrimSpace(sn.Text) == "" {
+			continue
+		}
+		loc := strings.TrimSpace(sn.Path)
+		if sn.StartLine > 0 {
+			if sn.EndLine >= sn.StartLine {
+				loc = fmt.Sprintf("%s:%d-%d", loc, sn.StartLine, sn.EndLine)
+			} else {
+				loc = fmt.Sprintf("%s:%d", loc, sn.StartLine)
+			}
+		}
+		promptBuilder.WriteString("Context (" + loc + "):\n```\n")
+		promptBuilder.WriteString(sn.Text)
+		promptBuilder.WriteString("\n```\n\n")
+	}
+	if len(req.Attachments) > 0 {
+		ex := s.ensureSkinExtras()
+		ex.mu.Lock()
+		added := false
+		for _, att := range req.Attachments {
+			if rec, ok := ex.attachments[strings.TrimSpace(att.ID)]; ok && rec.Path != "" {
+				promptBuilder.WriteString(fmt.Sprintf("[Attachment: %s (%s)]\n", rec.Name, rec.Path))
+				added = true
+			}
+		}
+		ex.mu.Unlock()
+		if added {
+			promptBuilder.WriteString("\n")
+		}
+	}
+	promptBuilder.WriteString(req.Prompt)
+	req.Prompt = promptBuilder.String()
 
 	harnessID := strings.TrimSpace(req.Harness)
 	var h fleet.Harness

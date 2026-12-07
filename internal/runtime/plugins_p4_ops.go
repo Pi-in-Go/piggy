@@ -980,7 +980,7 @@ export default defineFacet(() => {
 					if (sh && typeof sh.applyPlugins === "function") {
 						res = await sh.applyPlugins();
 					} else {
-						const r = await fetch("/api/plugins/apply", { method: "POST" });
+						const r = await fetch("/api/plugins/apply", { method: "POST", headers: { "Content-Type": "application/json" } });
 						res = await r.json();
 					}
 					if (disposed) return;

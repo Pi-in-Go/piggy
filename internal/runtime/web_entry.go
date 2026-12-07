@@ -1431,6 +1431,9 @@ export interface ShellState {
   activeSessionTitle: string | null;
   messages: ChatMessage[];
   streaming: boolean;
+  loadingSession?: boolean;
+  sessionStartedAt?: string;
+  parentSessionId?: string;
   activeRunId: string | null;
   pendingRequests: PendingRequest[];
   runtime: any | null;
@@ -1648,7 +1651,22 @@ export interface PiggyShell {
   deleteSession(id: string): Promise<void>;
   compactSession(id: string, summary?: string): Promise<any>;
   revertTurn(id: string, entryId: string): Promise<DurableConversation | null>;
-  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean }): Promise<void>;
+  forkSession(sessionId: string, entryId?: string): Promise<DurableConversation | null>;
+  exportSession(sessionId: string, format?: "markdown" | "json"): Promise<string>;
+  uploadAttachment(file: File, opts?: { onProgress?: (pct: number) => void }): Promise<{ id: string; name: string; path: string; mime: string; size: number; createdAt: string }>;
+  runShellCommand(cmd: string, opts?: { cwd?: string }): Promise<{ command: string; cwd: string; output: string; exitCode: number }>;
+  createFile(relPath: string, content?: string, opts?: { overwrite?: boolean }): Promise<{ ok: boolean; path: string }>;
+  renameFile(fromPath: string, toPath: string, opts?: { overwrite?: boolean }): Promise<{ ok: boolean; path: string }>;
+  deleteFile(relPath: string): Promise<void>;
+  listWorktrees(cwd?: string): Promise<Array<{ path: string; head?: string; branch?: string; bare?: boolean }>>;
+  createWorktree(opts: { path: string; branch?: string; base?: string; cwd?: string }): Promise<{ path: string; worktrees: Array<{ path: string; head?: string; branch?: string; bare?: boolean }> }>;
+  removeWorktree(path: string, opts?: { force?: boolean; cwd?: string }): Promise<void>;
+  listProjects(): Promise<Array<{ path: string; name: string; lastUsed?: string }>>;
+  selectProject(path: string): Promise<string>;
+  removeProject(path: string): Promise<void>;
+  connectProvider(secretKey: string, apiKey: string): Promise<void>;
+  reloadServer(): Promise<any>;
+  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean; attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>; contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>; quote?: { messageId?: string; text: string } }): Promise<void>;
   steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
   stopRun(runId?: string): Promise<void>;
   getPendingRequests(): PendingRequest[];
@@ -2353,7 +2371,12 @@ function createPiggyShell(): PiggyShell & {
         activeSkin: id,
         missingHarness: hRes.missingHarness,
       };
-      if (hRes.activeHarness) patch.activeHarness = hRes.activeHarness;
+      if (hRes.activeHarness) {
+        patch.activeHarness = hRes.activeHarness;
+        const ts = computeThinkingState(state.harnesses, state.models, hRes.activeHarness, state.activeModel, state.thinkingLevel);
+        patch.thinkingLevels = ts.thinkingLevels;
+        patch.thinkingLevel = ts.thinkingLevel;
+      }
       state = { ...state, ...patch };
       applyActiveSkinVisuals();
       bumpAllSlotVersions();
@@ -2911,11 +2934,16 @@ function createPiggyShell(): PiggyShell & {
       });
       if (rt?.webScripts) {
         await syncWebScripts(rt.webScripts);
-        const postSkin = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+        const postSkin = (state.activeSkin ? skins.get(state.activeSkin) : undefined) || (desiredSkinId ? skins.get(desiredSkinId) : undefined);
         if (postSkin && postSkin.harnessId && harnessesLoaded) {
           const hRes = resolveSkinHarness(postSkin, state.harnesses, true);
           const patch: Partial<ShellState> = { missingHarness: hRes.missingHarness };
-          if (hRes.activeHarness) patch.activeHarness = hRes.activeHarness;
+          if (hRes.activeHarness) {
+            patch.activeHarness = hRes.activeHarness;
+            const ts = computeThinkingState(state.harnesses, state.models, hRes.activeHarness, state.activeModel, state.thinkingLevel);
+            patch.thinkingLevels = ts.thinkingLevels;
+            patch.thinkingLevel = ts.thinkingLevel;
+          }
           setState(patch);
         }
       }
@@ -2959,7 +2987,7 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
-  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string }) {
+  async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean; attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>; contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>; quote?: { messageId?: string; text: string } }) {
     const text = (prompt || "").trim();
     if (!text || state.streaming) return;
     const harness = opts?.harness || state.activeHarness || "pig";
@@ -3004,6 +3032,9 @@ function createPiggyShell(): PiggyShell & {
           thinkingLevel: opts?.thinkingLevel !== undefined ? opts.thinkingLevel : (state.thinkingLevel || ""),
           durableConversationId: durableConversationId || "",
           interactive: Boolean(opts?.interactive),
+          attachments: Array.isArray(opts?.attachments) ? opts!.attachments : undefined,
+          contextSnippets: Array.isArray(opts?.contextSnippets) ? opts!.contextSnippets : undefined,
+          quote: opts?.quote || undefined,
         }),
       });
       const runId = res.headers.get("X-Piggy-Run-ID");
@@ -3434,6 +3465,9 @@ function createPiggyShell(): PiggyShell & {
       activeSessionId: id,
       activeSessionPath: null,
       activeSessionTitle: title,
+      loadingSession: true,
+      sessionStartedAt: existing?.createdAt ? new Date(existing.createdAt).toISOString() : undefined,
+      parentSessionId: existing?.parentId ? String(existing.parentId) : undefined,
       activeRoute: "coding",
     });
     window.dispatchEvent(new CustomEvent("piggy:session-loading", { detail: { id } }));
@@ -3463,6 +3497,7 @@ function createPiggyShell(): PiggyShell & {
     }));
     setState({
       activeDurableId: id,
+      loadingSession: false,
       messages: normalized,
       sessionTokens: undefined,
       contextUsage: undefined,
@@ -3512,6 +3547,156 @@ function createPiggyShell(): PiggyShell & {
     return conv;
   }
 
+  async function forkSession(sessionId: string, entryId?: string): Promise<DurableConversation | null> {
+    const cleanId = String(sessionId || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    let targetEntry = String(entryId || "").trim();
+    if (!targetEntry) {
+      const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/entries");
+      const entries = Array.isArray(res?.entries) ? res.entries : [];
+      if (entries.length === 0) throw new Error("Conversation has no entries to fork from");
+      targetEntry = String(entries[entries.length - 1].id || "");
+    }
+    if (!targetEntry) throw new Error("Entry id is required to fork");
+    return forkDurableConversation(cleanId, targetEntry);
+  }
+
+  async function exportSession(sessionId: string, format: "markdown" | "json" = "markdown"): Promise<string> {
+    const cleanId = String(sessionId || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    const fmt = format === "json" ? "json" : "md";
+    const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/export?format=" + fmt);
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data?.error || ("HTTP " + resp.status));
+    }
+    return resp.text();
+  }
+
+  async function uploadAttachment(file: File, opts?: { onProgress?: (pct: number) => void }) {
+    if (!file) throw new Error("File is required");
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    if (typeof opts?.onProgress === "function") opts.onProgress(0);
+    const resp = await fetch("/api/attachments", { method: "POST", body: fd });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data?.error || ("HTTP " + resp.status));
+    if (typeof opts?.onProgress === "function") opts.onProgress(100);
+    return data;
+  }
+
+  async function runShellCommand(cmd: string, opts?: { cwd?: string }) {
+    const clean = String(cmd || "").trim();
+    if (!clean) throw new Error("Command is required");
+    const res = await apiFetch<any>("/api/chat/shell", {
+      method: "POST",
+      body: JSON.stringify({
+        command: clean,
+        cwd: opts?.cwd || state.cwd || "",
+        durableConversationId: state.activeDurableId || "",
+      }),
+    });
+    const shellMsg: ChatMessage = {
+      id: "sh-" + Date.now(),
+      kind: "shell",
+      role: "user",
+      content: "$ " + clean + (res?.output ? ("\n" + String(res.output)) : ""),
+      harness: state.activeHarness || "pig",
+      timestamp: new Date().toISOString(),
+    };
+    setState((prev) => ({ messages: [...prev.messages, shellMsg] }));
+    return res;
+  }
+
+  async function refreshWorkspaceFiles(targetCwd?: string) {
+    const c = targetCwd || state.cwd || "";
+    const filesRes = await apiFetch<any>("/api/workspace/files" + (c ? "?cwd=" + encodeURIComponent(c) : "")).catch(() => null);
+    if (filesRes && Array.isArray(filesRes.files)) {
+      setState({ workspaceFiles: filesRes.files });
+    }
+  }
+
+  async function createFile(relPath: string, content = "", opts?: { overwrite?: boolean }) {
+    const res = await apiFetch<any>("/api/workspace/file/create", {
+      method: "POST",
+      body: JSON.stringify({ path: relPath, content, overwrite: Boolean(opts?.overwrite) }),
+    });
+    await refreshWorkspaceFiles();
+    return res;
+  }
+
+  async function renameFile(fromPath: string, toPath: string, opts?: { overwrite?: boolean }) {
+    const res = await apiFetch<any>("/api/workspace/file/rename", {
+      method: "POST",
+      body: JSON.stringify({ from: fromPath, to: toPath, overwrite: Boolean(opts?.overwrite) }),
+    });
+    await refreshWorkspaceFiles();
+    return res;
+  }
+
+  async function deleteFile(relPath: string): Promise<void> {
+    await apiFetch<any>("/api/workspace/file/delete", {
+      method: "POST",
+      body: JSON.stringify({ path: relPath }),
+    });
+    await refreshWorkspaceFiles();
+  }
+
+  async function listWorktrees(cwd?: string) {
+    const c = cwd || state.cwd || "";
+    const res = await apiFetch<any>("/api/workspace/worktrees" + (c ? "?cwd=" + encodeURIComponent(c) : ""));
+    return Array.isArray(res?.worktrees) ? res.worktrees : [];
+  }
+
+  async function createWorktree(opts: { path: string; branch?: string; base?: string; cwd?: string }) {
+    return apiFetch<any>("/api/workspace/worktrees", {
+      method: "POST",
+      body: JSON.stringify({ ...opts, cwd: opts?.cwd || state.cwd || "" }),
+    });
+  }
+
+  async function removeWorktree(path: string, opts?: { force?: boolean; cwd?: string }): Promise<void> {
+    await apiFetch<any>("/api/workspace/worktrees", {
+      method: "DELETE",
+      body: JSON.stringify({ path, force: Boolean(opts?.force), cwd: opts?.cwd || state.cwd || "" }),
+    });
+  }
+
+  async function listProjects() {
+    const res = await apiFetch<any>("/api/workspace/recent");
+    return Array.isArray(res?.recent) ? res.recent : [];
+  }
+
+  async function selectProject(path: string): Promise<string> {
+    const res = await apiFetch<any>("/api/workspace/select", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+    const nextCwd = String(res?.cwd || path);
+    setState({ cwd: nextCwd });
+    window.dispatchEvent(new CustomEvent("piggy:workspace-changed", { detail: { cwd: nextCwd } }));
+    return nextCwd;
+  }
+
+  async function removeProject(path: string): Promise<void> {
+    await apiFetch<any>("/api/workspace/recent?path=" + encodeURIComponent(path), { method: "DELETE" });
+  }
+
+
+  async function connectProvider(secretKey: string, apiKey: string): Promise<void> {
+    await apiFetch<any>("/api/secrets", {
+      method: "POST",
+      body: JSON.stringify({ key: secretKey, value: apiKey }),
+    });
+    await refreshData();
+  }
+
+  async function reloadServer() {
+    const res = await applyPlugins();
+    await refreshData();
+    return res;
+  }
+
   async function selectSession(session: SessionInfo) {
     const sessPath = session.path || session.filePath || "";
     const sessTitle = session.title || session.id;
@@ -3520,6 +3705,9 @@ function createPiggyShell(): PiggyShell & {
       activeSessionId: session.id,
       activeSessionPath: sessPath || null,
       activeSessionTitle: sessTitle,
+      loadingSession: true,
+      sessionStartedAt: session.updatedAt || undefined,
+      parentSessionId: undefined,
       activeHarness: session.harness || state.activeHarness,
       cwd: session.cwd || state.cwd,
       activeRoute: "coding",
@@ -3563,6 +3751,7 @@ function createPiggyShell(): PiggyShell & {
         : [],
     }));
     setState({
+      loadingSession: false,
       messages: normalized,
       activeRoute: "coding",
     });
@@ -4870,6 +5059,21 @@ function createPiggyShell(): PiggyShell & {
     deleteSession,
     compactSession,
     revertTurn,
+    forkSession,
+    exportSession,
+    uploadAttachment,
+    runShellCommand,
+    createFile,
+    renameFile,
+    deleteFile,
+    listWorktrees,
+    createWorktree,
+    removeWorktree,
+    listProjects,
+    selectProject,
+    removeProject,
+    connectProvider,
+    reloadServer,
     sendPrompt,
     steerRun,
     stopRun,

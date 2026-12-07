@@ -24,6 +24,9 @@ func newLoopbackRequest(method, target string, body io.Reader) *http.Request {
 	req := httptest.NewRequest(method, target, body)
 	req.RemoteAddr = "127.0.0.1:54321"
 	req.Host = "127.0.0.1:8799"
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	return req
 }
 
@@ -488,6 +491,7 @@ func TestSecurityGuardDNSRebindingOriginAndRemoteRules(t *testing.T) {
 		req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
 		req.Host = host
 		req.RemoteAddr = remoteAddr
+		req.Header.Set("Content-Type", "application/json")
 		if origin != "" {
 			req.Header.Set("Origin", origin)
 		}

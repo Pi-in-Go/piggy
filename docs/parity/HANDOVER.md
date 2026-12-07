@@ -23,4 +23,27 @@
 - **Next lanes**:
   - `things-web.jsonl` (82 missing, 9 partial): `NotAvailable` call sites, `FoldedRows`, `ManageDialog` (requires Things server contracts).
   - `native-shells.jsonl` (38 missing, 8 partial): `piHost` webview bridge protocol, `--safe-area-inset-*`, macOS/Windows native chrome.
+- **R4 Skin Shell API Matrix (merged from `skins/{hermes,dsh,opencode}/SHELL-REQUESTS.md`)**:
+
+| Requested API | Skins & rows unblocked | Group | Backing / PiG Core Request |
+| :--- | :--- | :--- | :--- |
+| `missingHarness` boot race fix | OpenCode (host bug) | Group 1 (fixed) | `web_entry.go` `harnessesLoaded` + post-`syncWebScripts` `desiredSkinId` & `computeThinkingState` |
+| `uploadAttachment` (file references) + `sendPrompt({attachments, contextSnippets, quote})` | DSH (2), OpenCode (6) = 8 (image-vision rows remain Group 3) | Group 2 (implemented) | `POST /api/attachments`, `POST /api/chat/stream` prompt enrichment (registered IDs only) |
+| `listWorktrees` / `createWorktree` / `removeWorktree` | Hermes (1), OpenCode (1) = 2 | Group 2 (implemented) | `GET/POST/DELETE /api/workspace/worktrees` |
+| `createFile` / `renameFile` / `deleteFile` | Hermes (1) | Group 2 (implemented) | `POST /api/workspace/file/{create,rename,delete}` (path-jailed) |
+| `forkSession` / `exportSession` | OpenCode (2), DSH (1) = 3 | Group 1 (implemented) | `POST /api/durable/conversations/:id/fork`, `GET .../export` |
+| `listProjects` / `selectProject` / `removeProject` | OpenCode (1) | Group 1 (implemented) | `GET/DELETE /api/workspace/recent`, `POST /api/workspace/select` |
+| `loadingSession`, `sessionStartedAt`, `parentSessionId` | Hermes (2), OpenCode (1) = 3 | Group 1 (implemented) | `selectDurableConversation` / `selectSession` in `web_entry.go` |
+| `runShellCommand` | OpenCode (1) | Group 2 (implemented) | `POST /api/chat/shell` (loopback-only unless `--allow-remote-terminal`) |
+| `connectProvider` / `reloadServer` | OpenCode (1) | Group 1 (implemented) | `POST /api/secrets`, `POST /api/plugins/apply` |
+| Image attachments (multimodal vision), `getNotificationPrefs`, `submitFeedback` | Hermes (1), DSH (1), OpenCode (1) = 3 | Group 3 (PiG core / inert removed) | PiG CLI multimodal image input flag/stdin; feedback & notification prefs removed until consumer exists |
+| `contextUsage` / `contextBreakdown` | Hermes (1), DSH (1), OpenCode (1) = 3 | Group 3 (PiG core) | Emit `context_usage` `{used, window, breakdown?: {system, tools, messages}}` on turn/message end |
+| `decodeMs` / TPS / `cacheHitRate` | Hermes (1), DSH (2) = 3 | Group 3 (PiG core) | Emit `message_end.decodeMs` (int ms from first output token to message end) |
+| `subagents` / `childSessionId` / `subagentCalls` | Hermes (3), OpenCode (3) = 6 | Group 3 (PiG core) | Emit `tool_execution_start/end.childSessionId` and `subagent_status` `{id, agent, childSessionId, state}` |
+| `todos` projection | DSH (1), OpenCode (1) = 2 | Group 3 (PiG core) | Emit `todos_update` `{todos: [{id, content, status}]}` on todo tool mutation |
+| `agents` / `setAgent` / `permissionPreset` / `planMode` / `approvalMode` | DSH (3), Hermes (2), OpenCode (1) = 6 | Group 3 (PiG core) | Accept `--permission-preset`, `--plan-mode`, `--agent` flags & list agents in CLI `--list-agents` |
+| `mcpServers` / `skills` / `tool-skill` | Hermes (2), DSH (1), OpenCode (2) = 5 | Group 3 (PiG core) | Expose MCP/skills catalog from harness CLI and `tool_execution_start.skillName` |
+| `compactionState` (`queued`/`running`/`idle`) | OpenCode (1) | Group 3 (PiG core) | Emit distinct `compaction_start` and `compaction_end` NDJSON events |
+| `backgroundJobs` / `backgroundRun` / `assistant-events-group` / `websearch` dock | DSH (1), OpenCode (4) = 5 | Group 3 (PiG core) | Emit `background_job`, `assistant_event`, and `websearch_request` NDJSON events |
+| Schedules, Remote QR, Plugin Market, Quota, System Resources, Live Logs, Folder Dialog, Inline Edit Rewind | Hermes (4), DSH (7) = 11 | Group 3 (deferred / PiG core or desktop) | Requires scheduler daemon, remote pairing service, marketplace backend, or native OS dialog |
 - **Traps & checks**: Never overwrite `#101c1a`/`#25c99b`; delete upstream `node_modules/` and `dist/` after captures; check load `<40`; `gofmt -l internal cmd`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test -count=1 ./...` (root & `cmd/piggy-desktop`), `grep -c 'style="'` = `0`.

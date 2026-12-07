@@ -649,6 +649,23 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 	r.pluginDigests = snapshotPluginDiskDigests(r.builtinPluginsDir, r.userPluginsDir)
 	if r.thingsWorld != nil && app.Host != nil {
 		sessions.BindWorldHooks(r.thingsWorld, app.Host)
+		if r.signInProviders != nil && r.signInOwnerLink != nil {
+			if flowRef, err := app.Host.Get(startCtx, signin.SignInFlow, delta.NewJsonObject(0), chordhost.GetOptions{}); err == nil {
+				flowClient := signin.NewFlowClient(flowRef)
+				ownerFn := func(_ context.Context) (string, string, error) {
+					id := r.thingsWorld.MachineOwner()
+					if id == "" {
+						return "", "", errors.New("machine owner unavailable")
+					}
+					info, err := r.thingsWorld.Me(things.PersonCaller(id))
+					if err != nil || info == nil {
+						return id, "Owner", nil
+					}
+					return info.Person, info.Name, nil
+				}
+				r.signInProviders.Register(signin.PluginName, signin.NewOwnerProvider(r.signInOwnerLink, ownerFn, flowClient))
+			}
+		}
 	}
 
 	if r.chordURL != "" {

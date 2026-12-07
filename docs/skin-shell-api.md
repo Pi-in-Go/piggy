@@ -217,14 +217,12 @@ if (supported) {
 ```
 ## 7. Security
 
-All mutating `/api/*` endpoints (`/api/runtime/stop`, `/api/plugins/apply`, `/api/chat/stream`, `/api/chat/stop`, `/api/chat/respond`, `/api/chat/steer`, `/api/durable/conversations*`, `/api/workspace/select`, `/api/workspace/recent`, `/api/workspace/git/*`, `/api/secrets`, `/api/providers`, `/api/things*`, `/api/tools`, `/api/backup/import`) are wrapped in `guardMutation` (`requireMutationGuard`):
+All `/api/*` and `/plugins/*` routes are wrapped in `wrapAPIHostGuard`, and mutating endpoints are additionally wrapped in `guardMutation` (`requireMutationGuard`):
 
-1. **Host check (DNS rebinding):** Applied at the server mux level (`wrapAPIHostGuard`) to **every** `/api/*` and `/plugins/*` route by default. Unless started with `--allow-remote`, the `Host` header hostname must be loopback (`localhost`, `127.0.0.1`, `[::1]`) or match the configured bind host; otherwise `403`.
-2. **Origin check (CSRF):** When an `Origin` header is present, it must not be `null`, must use `http` or `https`, and its `host:port` must match the request `Host`; otherwise `403`. Requests without `Origin` (e.g. CLI tools) remain allowed on loopback.
-3. **Remote authentication:** Requests from non-loopback `RemoteAddr` (when `--allow-remote` is enabled) must present a valid `SignInController.AuthenticateHTTP` session; otherwise `401`.
-
-Embedded cross-origin portals (such as MainstAI hosting Piggy from a different origin) should reverse-proxy Piggy under the same origin or use a future explicit `--allow-origin` allow-list rather than weakening the default same-origin rule.
-
+1. **Host check (DNS rebinding):** Applied to **every** `/api/*` and `/plugins/*` route. Loopback peers (`127.0.0.1`, `::1`) must always send a loopback `Host` (`localhost`, `127.0.0.1`, `[::1]`) or the configured `--host` value — even when `--allow-remote` is set — so a hostile page cannot DNS-rebind to loopback and bypass remote authentication. Note: a local reverse proxy on the same machine forwarding a public `Host` header to loopback is therefore refused by design.
+2. **Content-Type & Origin/Sec-Fetch-Site check (CSRF):** Mutating endpoints require `Content-Type: application/json` (or `multipart/form-data` on `/api/attachments`) and same-origin `Origin` or `Sec-Fetch-Site: same-origin` (browser requests without either are refused; `null` and non-`http(s)` origins are refused with `403`).
+3. **Remote authentication:** **Every** `/api/*` and `/plugins/*` request (including `GET`) from a non-loopback `RemoteAddr` must present a valid `SignInController.AuthenticateHTTP` session; otherwise `401`. Public exceptions: `/api/health`, `/api/signin`, `/_p4/signed-in`, `/_p4/sign-in/*`, `/_p4/sign-out`.
+4. **Remote execution opt-in (`--allow-remote-terminal`):** Non-loopback callers require `--allow-remote-terminal` for PTY terminals, `/api/chat/shell`, workspace file mutations, git worktree mutations, and selecting a workspace outside already-opened workspaces.
 ## 8. Reasoning Level, Turn Timing, Context Window & Action Errors
 
 ### Reasoning Level
@@ -260,3 +258,52 @@ durationMs?: number; // wall-clock milliseconds from run start (or previous mess
 - **Harness banner race:** `ShellState.missingHarness` stays `null` until `/api/fleet` finishes loading once (`harnessesLoaded`), and re-resolves after `syncWebScripts` registers skins.
 ### Action Error Contract
 `archiveSession`, `deleteSession`, `renameSession`, `respondApproval`, `respondClarify`, `respondForm`, `gitStage`, `gitUnstage`, `gitDiscard`, `gitCommit`, and `setThinkingLevel` reject their returned `Promise` with an `Error` containing the server's readable message (or validation message) on failure. Skins should show success/error toasts **after** awaiting the promise.
+
+## 9. Session Lifecycle, Attachments, Files, Worktrees, Shell, Projects & Preferences
+
+### Session State & Lifecycle
+```ts
+// On ShellState (all optional; absent when unknown):
+loadingSession?: boolean;   // true while selectDurableConversation / selectSession is fetching entries
+sessionStartedAt?: string;  // ISO timestamp from DurableConversation.createdAt or SessionInfo.updatedAt
+parentSessionId?: string;   // parent durable conversation ID when viewing a forked conversation
+
+// On PiggyShell:
+shell.forkSession(sessionId: string, entryId?: string): Promise<DurableConversation | null>; // defaults entryId to latest entry
+shell.exportSession(sessionId: string, format?: "markdown" | "json"): Promise<string>;       // GET /api/durable/conversations/:id/export
+```
+
+### File Attachments (File References), Context Snippets & Quote on `sendPrompt`
+```ts
+shell.uploadAttachment(file: File, opts?: { onProgress?: (pct: number) => void }): Promise<{
+  id: string; name: string; path: string; mime: string; size: number; createdAt: string;
+}>;
+// Extended opts on shell.sendPrompt(prompt, opts):
+attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>;
+contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>;
+quote?: { messageId?: string; text: string };
+```
+- `POST /api/attachments` (`multipart/form-data`, max 10 MiB, requires `Origin` or `Sec-Fetch-Site: same-origin` plus `guardMutation`) stores the file under `<dataDir>/attachments/` (cleaned on server start; refuses if no persistent data dir is configured). Unknown attachment IDs in `POST /api/chat/stream` are dropped.
+- **Note on image attachments:** Piggy invokes `pig` via CLI (`pig -p --mode json --no-stdin -- <prompt>`), which passes a plain text prompt argument only (no multimodal image payload channel). Uploaded attachments are passed as `[Attachment: <name> (<server-path>)]` file references, not inline images; image-vision rows remain blocked pending a PiG CLI multimodal stdin/file-image protocol.
+
+### Workspace File Mutations, Git Worktrees & Projects
+```ts
+shell.createFile(relPath: string, content?: string, opts?: { overwrite?: boolean }): Promise<{ ok: boolean; path: string }>;
+shell.renameFile(fromPath: string, toPath: string, opts?: { overwrite?: boolean }): Promise<{ ok: boolean; path: string }>;
+shell.deleteFile(relPath: string): Promise<void>;
+shell.listWorktrees(cwd?: string): Promise<Array<{ path: string; head?: string; branch?: string; bare?: boolean }>>;
+shell.createWorktree(opts: { path: string; branch?: string; base?: string; cwd?: string }): Promise<{ path: string; worktrees: Array<{ path: string; head?: string; branch?: string; bare?: boolean }> }>;
+shell.removeWorktree(path: string, opts?: { force?: boolean; cwd?: string }): Promise<void>;
+shell.listProjects(): Promise<Array<{ path: string; name: string; lastUsed?: string }>>;
+shell.selectProject(path: string): Promise<string>;
+shell.removeProject(path: string): Promise<void>;
+```
+- File mutations take no `cwd` parameter and execute through `*os.Root` (`os.OpenRoot`) on the active workspace, rejecting symlinks, `..`, existing targets (unless `overwrite: true`, returning `409`), and all git `.git` variants (`is_hfs_dotgit`/`is_ntfs_dotgit` after symlink resolution). Worktrees accept only a single sibling directory name directly beside the repository root. Every git invocation passes `-c safe.bareRepository=explicit -c core.fsmonitor=false`.
+
+### Local Shell Command, Provider Connect & Reload
+```ts
+shell.runShellCommand(cmd: string, opts?: { cwd?: string }): Promise<{ command: string; cwd: string; output: string; exitCode: number }>;
+shell.connectProvider(secretKey: string, apiKey: string): Promise<void>; // POST /api/secrets (guardMutation; secret key/value only, no base URL) + refreshData
+shell.reloadServer(): Promise<any>;                                      // POST /api/plugins/apply (guardMutation) + refreshData
+```
+- `POST /api/chat/shell` enforces `Content-Type: application/json`, `Origin`/`Sec-Fetch-Site: same-origin`, loopback-only execution unless `--allow-remote-terminal` is set, `resolveTerminalCWD` jail, `buildTerminalEnv()`, process-group kill on timeout (30 s default), 64 KiB output cap with `[output truncated]`, concurrency cap (4, excess returns `429`), and persists to the active durable conversation as a non-user `piggy.shell` entry.

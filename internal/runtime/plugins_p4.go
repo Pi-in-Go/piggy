@@ -350,7 +350,7 @@ export default defineFacet(() => {
 					if (sh && typeof sh.applyPlugins === "function") {
 						await sh.applyPlugins();
 					} else {
-						await fetch("/api/plugins/apply", { method: "POST" });
+						await fetch("/api/plugins/apply", { method: "POST", headers: { "Content-Type": "application/json" } });
 					}
 					reloadLabel.textContent = "Applied";
 					setTimeout(() => {

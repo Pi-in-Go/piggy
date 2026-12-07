@@ -43,8 +43,8 @@ func workspaceStatus(ctx context.Context, root string) fleet.GitStatusResult {
 }
 
 func runGitCmd(ctx context.Context, root string, args ...string) (string, error) {
-	fullArgs := make([]string, 0, len(args)+2)
-	fullArgs = append(fullArgs, "-C", root)
+	fullArgs := make([]string, 0, len(args)+6)
+	fullArgs = append(fullArgs, "-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false", "-C", root)
 	fullArgs = append(fullArgs, args...)
 	cmd := exec.CommandContext(ctx, "git", fullArgs...)
 	var stdout, stderr bytes.Buffer

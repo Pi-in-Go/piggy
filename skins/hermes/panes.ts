@@ -1,10 +1,24 @@
-// Left sidebar (nav items, search, filter, pinned sessions, recent sessions, projects)
-// and Right workspace panes (Files, Review, Preview) + Bottom Terminal deck.
+// Left sidebar (SESSIONS/BOTS tabs, nav rows with keycap chips, Scheduled jobs,
+// search shown only when sessions exist, blank state with No sessions yet + New project,
+// sidebar footer with PiG brand mark and profile/cloud/more/connect icon row)
+// and Right workspace panes (Files fixing FileEntry object rendering, Review, Preview) + Terminal.
 
-import { escapeHtml, type PiggyShell, type SessionInfo, type ShellState } from "@piggy/app/v1/web";
+import { escapeHtml, renderBrandMark, type PiggyShell, type SessionInfo, type ShellState } from "@piggy/app/v1/web";
 import { ICONS } from "./icons";
 import type { HermesStore, RightPaneTab } from "./state";
 
+function filePathOf(entry: unknown): string {
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object") {
+    if ("path" in entry && typeof entry.path === "string" && entry.path) return entry.path;
+    if ("name" in entry && typeof entry.name === "string" && entry.name) return entry.name;
+  }
+  return String(entry ?? "");
+}
+
+function isDirEntry(entry: unknown): boolean {
+  return Boolean(entry && typeof entry === "object" && "isDir" in entry && entry.isDir);
+}
 export function renderLeftSidebar(
   el: HTMLElement,
   shell: PiggyShell,
@@ -18,7 +32,25 @@ export function renderLeftSidebar(
   el.setAttribute("data-open", String(s.leftOpen));
   el.style.setProperty("--hd-left-width", `${s.leftWidth}px`);
 
-  // Top nav items: New session, Capabilities, Messaging, Artifacts
+  // Top SESSIONS / BOTS tab strip matching upstream
+  const tabRow = document.createElement("div");
+  tabRow.className = "hd-sidebar-tabs";
+  tabRow.setAttribute("data-hermes-sidebar-tabs", "1");
+  for (const [id, label] of [
+    ["sessions", "SESSIONS"],
+    ["bots", "BOTS"],
+  ] as const) {
+    const tBtn = document.createElement("button");
+    tBtn.type = "button";
+    tBtn.className = "hd-pane-tab";
+    tBtn.setAttribute("data-active", String(s.sidebarTab === id));
+    tBtn.textContent = label;
+    tBtn.onclick = () => store.set({ sidebarTab: id });
+    tabRow.appendChild(tBtn);
+  }
+  el.appendChild(tabRow);
+
+  // Top nav items: New session (with keycap chips ⌘ N), Capabilities, Messaging, Artifacts, Scheduled jobs
   const nav = document.createElement("nav");
   nav.className = "hd-nav-list";
   nav.setAttribute("aria-label", "Workspace navigation");
@@ -27,8 +59,8 @@ export function renderLeftSidebar(
     {
       id: "new-session",
       label: "New session",
-      icon: ICONS.plus(14),
-      kbd: "⌘N",
+      icon: ICONS.newSession(15),
+      kbdChips: ["⌘", "N"],
       active: false,
       onClick: () => {
         shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
@@ -38,26 +70,34 @@ export function renderLeftSidebar(
     {
       id: "capabilities",
       label: "Capabilities",
-      icon: ICONS.layers(14),
-      kbd: "",
+      icon: ICONS.capabilities(15),
+      kbdChips: [] as string[],
       active: shellState.activeRoute === "hermes-capabilities",
       onClick: () => shell.setRoute("hermes-capabilities"),
     },
     {
       id: "messaging",
       label: "Messaging",
-      icon: ICONS.message(14),
-      kbd: "",
+      icon: ICONS.message(15),
+      kbdChips: [] as string[],
       active: shellState.activeRoute === "hermes-messaging",
       onClick: () => shell.setRoute("hermes-messaging"),
     },
     {
       id: "artifacts",
       label: "Artifacts",
-      icon: ICONS.sparkles(14),
-      kbd: "",
+      icon: ICONS.artifacts(15),
+      kbdChips: [] as string[],
       active: shellState.activeRoute === "hermes-artifacts",
       onClick: () => shell.setRoute("hermes-artifacts"),
+    },
+    {
+      id: "cron",
+      label: "Scheduled jobs",
+      icon: ICONS.cron(15),
+      kbdChips: [] as string[],
+      active: shellState.activeRoute === "hermes-cron",
+      onClick: () => shell.setRoute("hermes-cron"),
     },
   ];
 
@@ -67,72 +107,19 @@ export function renderLeftSidebar(
     btn.className = "hd-nav-btn";
     btn.setAttribute("data-active", String(item.active));
     btn.setAttribute("data-nav-id", item.id);
+    const chipsHtml =
+      item.kbdChips.length > 0
+        ? `<span style="margin-left:auto;display:inline-flex;align-items:center;gap:3px;">${item.kbdChips
+            .map((k) => `<kbd class="hd-kbd-chip">${k}</kbd>`)
+            .join("")}</span>`
+        : "";
     btn.innerHTML = `${item.icon}<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
       item.label
-    )}</span>${item.kbd ? `<span class="hd-kbd">${item.kbd}</span>` : ""}`;
+    )}</span>${chipsHtml}`;
     btn.onclick = item.onClick;
     nav.appendChild(btn);
   }
   el.appendChild(nav);
-
-  // Search field (Cmd+Shift+F) + Filter menu button
-  const searchRow = document.createElement("div");
-  searchRow.className = "hd-search-row";
-  const searchBox = document.createElement("div");
-  searchBox.className = "hd-search-box";
-  searchBox.innerHTML = ICONS.search(12);
-  const searchInput = document.createElement("input");
-  searchInput.type = "search";
-  searchInput.className = "hd-search-input";
-  searchInput.setAttribute("data-hermes-sidebar-search", "1");
-  searchInput.placeholder = "Search sessions…";
-  searchInput.value = s.sidebarSearch;
-  searchInput.oninput = () => store.set({ sidebarSearch: searchInput.value });
-  searchBox.appendChild(searchInput);
-
-  const filterBtn = document.createElement("button");
-  filterBtn.type = "button";
-  filterBtn.className = "hd-tb-btn";
-  filterBtn.title = "Group & sort sessions";
-  filterBtn.innerHTML = ICONS.filter(13);
-  filterBtn.onclick = (e) => {
-    const rect = filterBtn.getBoundingClientRect();
-    store.set({
-      contextMenu: {
-        x: rect.left,
-        y: rect.bottom + 4,
-        items: [
-          {
-            id: "grp-flat",
-            label: "Group: Flat",
-            checked: s.sidebarGrouping === "flat",
-            onSelect: () => store.set({ sidebarGrouping: "flat" }),
-          },
-          {
-            id: "grp-project",
-            label: "Group: By project",
-            checked: s.sidebarGrouping === "project",
-            onSelect: () => store.set({ sidebarGrouping: "project" }),
-          },
-          {
-            id: "sort-recent",
-            label: "Sort: Recent",
-            checked: s.sidebarSort === "recent",
-            onSelect: () => store.set({ sidebarSort: "recent" }),
-          },
-          {
-            id: "sort-title",
-            label: "Sort: Title",
-            checked: s.sidebarSort === "title",
-            onSelect: () => store.set({ sidebarSort: "title" }),
-          },
-        ],
-      },
-    });
-    e.stopPropagation();
-  };
-  searchRow.append(searchBox, filterBtn);
-  el.appendChild(searchRow);
 
   // Build unified session list from Piggy's durableConversations + sessions
   const allRows: Array<{
@@ -164,114 +151,222 @@ export function renderLeftSidebar(
     });
   }
 
-  const q = s.sidebarSearch.trim().toLowerCase();
-  const filtered = allRows
-    .filter((r) => {
-      if (s.activeProjectFilter && r.project !== s.activeProjectFilter) return false;
-      if (!q) return true;
-      return r.title.toLowerCase().includes(q) || r.project.toLowerCase().includes(q);
-    })
-    .sort((a, b) => {
-      if (s.sidebarSort === "title") return a.title.localeCompare(b.title);
-      return (b.updatedAt || "").localeCompare(a.updatedAt || "");
-    });
+  const showSessionSections = allRows.length > 0 || Boolean(s.sidebarSearch.trim());
 
-  const pinnedSet = new Set(s.pinnedIds);
-  const pinnedRows = filtered.filter((r) => pinnedSet.has(r.id));
-  const recentRows = filtered.filter((r) => !pinnedSet.has(r.id));
+  if (!showSessionSections) {
+    // Upstream SidebarBlankState: centered root-folder icon, "No sessions yet", "+ New project"
+    const blank = document.createElement("div");
+    blank.className = "hd-sidebar-blank";
+    blank.setAttribute("data-hermes-sidebar-blank", "1");
+    blank.innerHTML = `${ICONS.rootFolder(20)}<span>No sessions yet</span>`;
+    const newProjBtn = document.createElement("button");
+    newProjBtn.type = "button";
+    newProjBtn.className = "hd-icon-btn";
+    newProjBtn.style.cssText = "height:26px;padding:0 10px;font-size:12px;color:var(--ui-text-secondary);";
+    newProjBtn.innerHTML = `${ICONS.plus(12)}<span>New project</span>`;
+    newProjBtn.onclick = () => store.set({ overlay: "settings", settingsTab: "workspace" });
+    blank.appendChild(newProjBtn);
+    el.appendChild(blank);
+  } else {
+    // Search field (shown only when sessions exist, matching upstream `showSessionSections`)
+    const searchRow = document.createElement("div");
+    searchRow.className = "hd-search-row";
+    const searchBox = document.createElement("div");
+    searchBox.className = "hd-search-box";
+    searchBox.innerHTML = ICONS.search(12);
+    const searchInput = document.createElement("input");
+    searchInput.type = "search";
+    searchInput.className = "hd-search-input";
+    searchInput.setAttribute("data-hermes-sidebar-search", "1");
+    searchInput.placeholder = "Search sessions…";
+    searchInput.value = s.sidebarSearch;
+    searchInput.oninput = () => store.set({ sidebarSearch: searchInput.value });
+    searchBox.appendChild(searchInput);
 
-  const scroll = document.createElement("div");
-  scroll.className = "hd-sidebar-scroll";
-
-  // Helper to render a session row
-  const renderRow = (r: (typeof allRows)[number]) => {
-    const isActive =
-      (r.kind === "durable" && `durable:${shellState.activeDurableId}` === r.id) ||
-      (r.kind === "session" && shellState.activeSessionId === r.id);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "hd-session-row";
-    btn.setAttribute("data-active", String(isActive));
-    btn.setAttribute("data-session-id", r.id);
-    const dotStatus = isActive && shellState.streaming ? "running" : isActive ? "active" : "idle";
-    btn.innerHTML = `
-      <span class="hd-session-dot" data-status="${dotStatus}"></span>
-      <span class="hd-session-title">${escapeHtml(r.title)}</span>
-      ${pinnedSet.has(r.id) ? `<span style="color:var(--ui-text-quaternary);">${ICONS.pin(11)}</span>` : ""}
-    `;
-    btn.onclick = () => {
-      shell.setRoute("coding");
-      if (r.kind === "durable") {
-        shell.selectDurableConversation(r.id.replace(/^durable:/, ""));
-      } else if (r.rawSession) {
-        shell.selectSession(r.rawSession);
-      }
-    };
-    btn.oncontextmenu = (e) => {
-      e.preventDefault();
-      const isPinned = pinnedSet.has(r.id);
+    const filterBtn = document.createElement("button");
+    filterBtn.type = "button";
+    filterBtn.className = "hd-tb-btn";
+    filterBtn.title = "Group & sort sessions";
+    filterBtn.innerHTML = ICONS.filter(13);
+    filterBtn.onclick = (e) => {
+      const rect = filterBtn.getBoundingClientRect();
       store.set({
         contextMenu: {
-          x: e.clientX,
-          y: e.clientY,
+          x: rect.left,
+          y: rect.bottom + 4,
           items: [
             {
-              id: "pin",
-              label: isPinned ? "Unpin session" : "Pin session",
-              onSelect: () => {
-                const next = isPinned
-                  ? store.get().pinnedIds.filter((id) => id !== r.id)
-                  : [...store.get().pinnedIds, r.id];
-                store.set({ pinnedIds: next });
-              },
+              id: "grp-flat",
+              label: "Group: Flat",
+              checked: s.sidebarGrouping === "flat",
+              onSelect: () => store.set({ sidebarGrouping: "flat" }),
             },
             {
-              id: "copy-id",
-              label: "Copy session ID",
-              onSelect: () => {
-                navigator.clipboard?.writeText(r.id).catch(() => {});
-                store.notify("Copied session ID");
-              },
+              id: "grp-project",
+              label: "Group: By project",
+              checked: s.sidebarGrouping === "project",
+              onSelect: () => store.set({ sidebarGrouping: "project" }),
+            },
+            {
+              id: "sort-recent",
+              label: "Sort: Recent",
+              checked: s.sidebarSort === "recent",
+              onSelect: () => store.set({ sidebarSort: "recent" }),
+            },
+            {
+              id: "sort-title",
+              label: "Sort: Title",
+              checked: s.sidebarSort === "title",
+              onSelect: () => store.set({ sidebarSort: "title" }),
             },
           ],
         },
       });
+      e.stopPropagation();
     };
-    return btn;
-  };
+    searchRow.append(searchBox, filterBtn);
+    el.appendChild(searchRow);
 
-  // Pinned section
-  if (pinnedRows.length > 0) {
-    scroll.appendChild(renderCollapsibleSection("pinned", `Pinned (${pinnedRows.length})`, pinnedRows.map(renderRow), store));
-  }
+    const q = s.sidebarSearch.trim().toLowerCase();
+    const filtered = allRows
+      .filter((r) => {
+        if (s.activeProjectFilter && r.project !== s.activeProjectFilter) return false;
+        if (!q) return true;
+        return r.title.toLowerCase().includes(q) || r.project.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        if (s.sidebarSort === "title") return a.title.localeCompare(b.title);
+        return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+      });
 
-  // Projects section
-  const projectNames = Array.from(new Set(allRows.map((r) => r.project).filter(Boolean)));
-  if (projectNames.length > 0) {
-    const projectEls = projectNames.map((proj) => {
+    const pinnedSet = new Set(s.pinnedIds);
+    const pinnedRows = filtered.filter((r) => pinnedSet.has(r.id));
+    const recentRows = filtered.filter((r) => !pinnedSet.has(r.id));
+
+    const scroll = document.createElement("div");
+    scroll.className = "hd-sidebar-scroll";
+
+    const renderRow = (r: (typeof allRows)[number]) => {
+      const isActive =
+        (r.kind === "durable" && `durable:${shellState.activeDurableId}` === r.id) ||
+        (r.kind === "session" && shellState.activeSessionId === r.id);
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "hd-session-row";
-      btn.setAttribute("data-active", String(s.activeProjectFilter === proj));
-      btn.innerHTML = `${ICONS.folder(13)}<span class="hd-session-title">${escapeHtml(proj)}</span>`;
-      btn.onclick = () =>
-        store.set({ activeProjectFilter: store.get().activeProjectFilter === proj ? null : proj });
+      btn.setAttribute("data-active", String(isActive));
+      btn.setAttribute("data-session-id", r.id);
+      const dotStatus = isActive && shellState.streaming ? "running" : isActive ? "active" : "idle";
+      btn.innerHTML = `
+        <span class="hd-session-dot" data-status="${dotStatus}"></span>
+        <span class="hd-session-title">${escapeHtml(r.title)}</span>
+        ${pinnedSet.has(r.id) ? `<span style="color:var(--ui-text-quaternary);">${ICONS.pin(11)}</span>` : ""}
+      `;
+      btn.onclick = () => {
+        shell.setRoute("coding");
+        if (r.kind === "durable") {
+          shell.selectDurableConversation(r.id.replace(/^durable:/, ""));
+        } else if (r.rawSession) {
+          shell.selectSession(r.rawSession);
+        }
+      };
+      btn.oncontextmenu = (e) => {
+        e.preventDefault();
+        const isPinned = pinnedSet.has(r.id);
+        store.set({
+          contextMenu: {
+            x: e.clientX,
+            y: e.clientY,
+            items: [
+              {
+                id: "pin",
+                label: isPinned ? "Unpin session" : "Pin session",
+                onSelect: () => {
+                  const next = isPinned
+                    ? store.get().pinnedIds.filter((id) => id !== r.id)
+                    : [...store.get().pinnedIds, r.id];
+                  store.set({ pinnedIds: next });
+                },
+              },
+              {
+                id: "copy-id",
+                label: "Copy session ID",
+                onSelect: () => {
+                  navigator.clipboard?.writeText(r.id).catch(() => {});
+                  store.notify("Copied session ID");
+                },
+              },
+            ],
+          },
+        });
+      };
       return btn;
-    });
-    scroll.appendChild(renderCollapsibleSection("projects", "Projects", projectEls, store));
+    };
+
+    if (pinnedRows.length > 0) {
+      scroll.appendChild(renderCollapsibleSection("pinned", `Pinned (${pinnedRows.length})`, pinnedRows.map(renderRow), store));
+    }
+
+    const projectNames = Array.from(new Set(allRows.map((r) => r.project).filter(Boolean)));
+    if (projectNames.length > 0) {
+      const projectEls = projectNames.map((proj) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "hd-session-row";
+        btn.setAttribute("data-active", String(s.activeProjectFilter === proj));
+        btn.innerHTML = `${ICONS.folder(13)}<span class="hd-session-title">${escapeHtml(proj)}</span>`;
+        btn.onclick = () =>
+          store.set({ activeProjectFilter: store.get().activeProjectFilter === proj ? null : proj });
+        return btn;
+      });
+      scroll.appendChild(renderCollapsibleSection("projects", "Projects", projectEls, store));
+    }
+
+    if (recentRows.length === 0 && pinnedRows.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "padding:18px 8px;text-align:center;font-size:0.75rem;color:var(--ui-text-tertiary);";
+      empty.textContent = `No sessions matching "${s.sidebarSearch}"`;
+      scroll.appendChild(empty);
+    } else {
+      scroll.appendChild(renderCollapsibleSection("recents", "Sessions", recentRows.map(renderRow), store));
+    }
+
+    el.appendChild(scroll);
   }
 
-  // Recents section
-  if (recentRows.length === 0 && pinnedRows.length === 0) {
-    const empty = document.createElement("div");
-    empty.style.cssText = "padding:18px 8px;text-align:center;font-size:0.75rem;color:var(--ui-text-tertiary);";
-    empty.textContent = q ? `No sessions matching "${s.sidebarSearch}"` : "No sessions yet";
-    scroll.appendChild(empty);
-  } else {
-    scroll.appendChild(renderCollapsibleSection("recents", "Sessions", recentRows.map(renderRow), store));
+  // Sidebar footer: PiG brand mark (compact, in the profile-rail footer slot) + upstream footer action icons (+, cloud, ..., plug)
+  const footer = document.createElement("div");
+  footer.className = "hd-sidebar-footer";
+  footer.setAttribute("data-hermes-sidebar-footer", "1");
+
+  const brandWrap = document.createElement("div");
+  renderBrandMark(brandWrap, {
+    compact: true,
+    onClick: () => shell.setRoute("coding"),
+  });
+
+  const iconsWrap = document.createElement("div");
+  iconsWrap.className = "hd-sidebar-footer-icons";
+  for (const [title, svgHtml, onClick] of [
+    [
+      "New session",
+      ICONS.plus(14),
+      () => shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel }),
+    ],
+    ["Gateways", ICONS.cloud(14), () => store.set({ overlay: "settings", settingsTab: "gateway" })],
+    ["Command Palette", ICONS.dots(14), () => store.set({ overlay: "palette", palettePage: "root", paletteQuery: "" })],
+    ["Plugins & Connections", ICONS.plug(14), () => store.set({ overlay: "settings", settingsTab: "plugins" })],
+  ] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hd-tb-btn";
+    b.title = title;
+    b.innerHTML = svgHtml;
+    b.onclick = onClick;
+    iconsWrap.appendChild(b);
   }
 
-  el.appendChild(scroll);
+  footer.append(brandWrap, iconsWrap);
+  el.appendChild(footer);
 }
 
 function renderCollapsibleSection(
@@ -331,21 +426,27 @@ export function renderRightRail(
   body.className = "hd-right-body";
 
   if (s.rightTab === "files") {
-    const files = shellState.workspaceFiles || [];
-    if (files.length === 0) {
+    const rawFiles = (shellState.workspaceFiles || []) as unknown[];
+    if (rawFiles.length === 0) {
       body.innerHTML = `<div style="padding:16px 8px;color:var(--ui-text-tertiary);">No workspace files indexed in ${escapeHtml(
         shellState.cwd || "."
       )}</div>`;
     } else {
-      for (const f of files.slice(0, 250)) {
+      for (const entry of rawFiles.slice(0, 250)) {
+        const relPath = filePathOf(entry);
+        const dir = isDirEntry(entry);
         const row = document.createElement("button");
         row.type = "button";
         row.className = "hd-file-row";
-        row.setAttribute("data-active", String(shellState.selectedFile === f));
-        row.innerHTML = `${ICONS.file(12)}<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(f)}</span>`;
+        row.setAttribute("data-active", String(shellState.selectedFile === relPath));
+        row.innerHTML = `${dir ? ICONS.folder(12) : ICONS.file(12)}<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
+          relPath
+        )}</span>`;
         row.onclick = () => {
-          shell.selectFile(f);
-          store.set({ rightTab: "preview" });
+          if (!dir) {
+            shell.selectFile(relPath);
+            store.set({ rightTab: "preview" });
+          }
         };
         row.oncontextmenu = (e) => {
           e.preventDefault();
@@ -358,7 +459,7 @@ export function renderRightRail(
                   id: "open-preview",
                   label: "Open in Preview",
                   onSelect: () => {
-                    shell.selectFile(f);
+                    shell.selectFile(relPath);
                     store.set({ rightTab: "preview" });
                   },
                 },
@@ -369,7 +470,7 @@ export function renderRightRail(
                     store.set({
                       attachments: [
                         ...store.get().attachments,
-                        { id: String(Date.now()), kind: "file", label: `@${f}`, value: f },
+                        { id: String(Date.now()), kind: "file", label: `@${relPath}`, value: relPath },
                       ],
                     });
                   },
@@ -378,7 +479,7 @@ export function renderRightRail(
                   id: "copy-path",
                   label: "Copy relative path",
                   onSelect: () => {
-                    navigator.clipboard?.writeText(f).catch(() => {});
+                    navigator.clipboard?.writeText(relPath).catch(() => {});
                     store.notify("Copied path");
                   },
                 },
@@ -412,7 +513,6 @@ export function renderRightRail(
       body.appendChild(pre);
     }
   } else {
-    // Preview pane: file preview or URL iframe
     const bar = document.createElement("div");
     bar.style.cssText = "display:flex;gap:4px;margin-bottom:6px;";
     const urlInput = document.createElement("input");

@@ -77,8 +77,7 @@ export interface HermesSkinState {
   rightWidth: number;
   terminalHeight: number;
   hiddenStatusbarIds: string[];
-
-  // Sidebar state
+  sidebarTab: "sessions" | "bots";
   sidebarSearch: string;
   sidebarGrouping: "flat" | "date" | "project";
   sidebarSort: "recent" | "title";
@@ -138,7 +137,7 @@ export function createHermesStore() {
   const saved = loadPersisted();
   let state: HermesSkinState = {
     leftOpen: saved.leftOpen ?? true,
-    rightOpen: saved.rightOpen ?? true,
+    rightOpen: saved.rightOpen ?? false,
     rightTab: saved.rightTab ?? "files",
     terminalOpen: saved.terminalOpen ?? false,
     statusbarVisible: saved.statusbarVisible ?? true,
@@ -146,11 +145,11 @@ export function createHermesStore() {
     layoutPreset: saved.layoutPreset ?? "default",
     layoutEditMode: false,
     simpleMode: saved.simpleMode ?? false,
-    leftWidth: saved.leftWidth ?? 237,
+    leftWidth: saved.leftWidth ?? 260,
     rightWidth: saved.rightWidth ?? 237,
     terminalHeight: saved.terminalHeight ?? 180,
     hiddenStatusbarIds: saved.hiddenStatusbarIds ?? [],
-
+    sidebarTab: saved.sidebarTab ?? "sessions",
     sidebarSearch: "",
     sidebarGrouping: saved.sidebarGrouping ?? "flat",
     sidebarSort: saved.sidebarSort ?? "recent",
@@ -260,10 +259,10 @@ export function createHermesStore() {
       set({
         layoutPreset: "default",
         leftOpen: true,
-        rightOpen: true,
+        rightOpen: false,
         terminalOpen: false,
         simpleMode: false,
-        leftWidth: 237,
+        leftWidth: 260,
         rightWidth: 237,
       });
     } else if (preset === "focus") {

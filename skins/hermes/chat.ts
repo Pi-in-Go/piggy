@@ -180,37 +180,11 @@ export function renderChatPane(
 
   const messages = shellState.messages || [];
   if (messages.length === 0) {
-    const intro = document.createElement("div");
-    intro.className = "hd-empty-intro";
-    intro.setAttribute("data-hermes-empty", "1");
-    intro.innerHTML = `
-      <h2 class="hd-empty-title">What are we building?</h2>
-      <p class="hd-empty-sub">Give PiG a task, attach files with <code>@</code>, or run a command with <code>/</code>. Press <code>⌘K</code> for the command palette.</p>
-    `;
-    const quickWrap = document.createElement("div");
-    quickWrap.className = "hd-quick-prompts";
-    for (const prompt of [
-      "Summarize the repository structure",
-      "Check uncommitted git changes",
-      "Explain the active session harness",
-    ]) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "hd-quick-chip";
-      chip.textContent = prompt;
-      chip.onclick = () => {
-        store.set({ draft: prompt });
-        shell.sendPrompt(prompt, {
-          harness: shellState.activeHarness,
-          model: shellState.activeModel,
-          cwd: shellState.cwd,
-          durableConversationId: shellState.activeDurableId || undefined,
-        });
-      };
-      quickWrap.appendChild(chip);
-    }
-    intro.appendChild(quickWrap);
-    threadCol.appendChild(intro);
+    // Upstream empty new-session view is a clean open canvas above the full-width composer.
+    const empty = document.createElement("div");
+    empty.setAttribute("data-hermes-empty", "1");
+    empty.style.cssText = "flex:1;min-height:0;";
+    threadCol.appendChild(empty);
   } else {
     const queryLower = s.findBarOpen && s.findQuery.trim() ? s.findQuery.trim().toLowerCase() : "";
     for (let i = 0; i < messages.length; i++) {
@@ -657,44 +631,45 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const inner = document.createElement("div");
   inner.className = "hd-composer-inner";
 
-  // 1. Collapsible ComposerStatusStack drawer (git / workspace status)
-  const stack = document.createElement("div");
-  stack.className = "hd-status-stack";
-  stack.setAttribute("data-hermes-status-stack", "1");
+  // 1. Collapsible ComposerStatusStack drawer (shown only when git diff exists or session has messages)
   const diffLines = (shellState.gitDiff || "").split("\n").filter((l) => l.startsWith("diff --git ")).length;
-  const cwdBase = (shellState.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace";
-  const bar = document.createElement("div");
-  bar.className = "hd-status-stack-bar";
-  bar.innerHTML = `
-    <span style="display:inline-flex;align-items:center;gap:6px;">
-      ${ICONS.gitBranch(12)}
-      <span>${escapeHtml(cwdBase)}</span>
-      <span style="color:var(--ui-text-tertiary);">${diffLines > 0 ? `${diffLines} changed` : "clean"}</span>
-    </span>
-    <span style="display:inline-flex;align-items:center;gap:6px;color:var(--ui-text-tertiary);">
-      <span>${escapeHtml(shellState.activeHarness || "pig-hermes")}</span>
-      ${s.statusStackExpanded ? ICONS.chevronDown(12) : ICONS.chevronRight(12)}
-    </span>
-  `;
-  bar.onclick = () => store.set({ statusStackExpanded: !store.get().statusStackExpanded });
-  stack.appendChild(bar);
-  if (s.statusStackExpanded) {
-    const detail = document.createElement("div");
-    detail.style.cssText =
-      "padding:6px 10px;border-top:1px solid var(--ui-stroke-quaternary);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;";
-    detail.innerHTML = `<span style="font-family:var(--dt-font-mono);color:var(--ui-text-tertiary);overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
-      shellState.cwd || "."
-    )}</span>`;
-    const revBtn = document.createElement("button");
-    revBtn.type = "button";
-    revBtn.className = "hd-btn";
-    revBtn.textContent = "Open Review";
-    revBtn.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
-    detail.appendChild(revBtn);
-    stack.appendChild(detail);
+  if (diffLines > 0 || (shellState.messages || []).length > 0) {
+    const stack = document.createElement("div");
+    stack.className = "hd-status-stack";
+    stack.setAttribute("data-hermes-status-stack", "1");
+    const cwdBase = (shellState.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace";
+    const bar = document.createElement("div");
+    bar.className = "hd-status-stack-bar";
+    bar.innerHTML = `
+      <span style="display:inline-flex;align-items:center;gap:6px;">
+        ${ICONS.gitBranch(12)}
+        <span>${escapeHtml(cwdBase)}</span>
+        <span style="color:var(--ui-text-tertiary);">${diffLines > 0 ? `${diffLines} changed` : "clean"}</span>
+      </span>
+      <span style="display:inline-flex;align-items:center;gap:6px;color:var(--ui-text-tertiary);">
+        <span>${escapeHtml(shellState.activeHarness || "pig-hermes")}</span>
+        ${s.statusStackExpanded ? ICONS.chevronDown(12) : ICONS.chevronRight(12)}
+      </span>
+    `;
+    bar.onclick = () => store.set({ statusStackExpanded: !store.get().statusStackExpanded });
+    stack.appendChild(bar);
+    if (s.statusStackExpanded) {
+      const detail = document.createElement("div");
+      detail.style.cssText =
+        "padding:6px 10px;border-top:1px solid var(--ui-stroke-quaternary);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;";
+      detail.innerHTML = `<span style="font-family:var(--dt-font-mono);color:var(--ui-text-tertiary);overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
+        shellState.cwd || "."
+      )}</span>`;
+      const revBtn = document.createElement("button");
+      revBtn.type = "button";
+      revBtn.className = "hd-btn";
+      revBtn.textContent = "Open Review";
+      revBtn.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
+      detail.appendChild(revBtn);
+      stack.appendChild(detail);
+    }
+    inner.appendChild(stack);
   }
-  inner.appendChild(stack);
-
   // 2. Prompt Queue panel (when follow-up prompts are queued while streaming)
   if (s.queue.length > 0) {
     const qBar = document.createElement("div");
@@ -958,19 +933,34 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   };
   controls.appendChild(reasonPill);
 
+  const micBtn = document.createElement("button");
+  micBtn.type = "button";
+  micBtn.className = "hd-tb-btn";
+  micBtn.title = "Dictation";
+  micBtn.innerHTML = ICONS.mic(14);
+  micBtn.onclick = () => store.notify("Voice dictation requires host audio API");
+  controls.appendChild(micBtn);
+
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
   sendBtn.className = "hd-send-btn";
-  const isStop = shellState.streaming && !s.draft.trim();
+  const hasPayload = Boolean(s.draft.trim() || s.attachments.length > 0);
+  const isStop = shellState.streaming && !hasPayload;
+  const isVoiceIdle = !shellState.streaming && !hasPayload;
   sendBtn.setAttribute("data-stop", String(isStop));
-  sendBtn.title = isStop ? "Stop (Esc)" : shellState.streaming ? "Queue message" : "Send (Enter)";
-  sendBtn.innerHTML = isStop ? ICONS.stop(12) : ICONS.send(14);
+  sendBtn.style.borderRadius = isVoiceIdle ? "50%" : "4px";
+  if (isVoiceIdle) {
+    sendBtn.style.background = "var(--ui-text-quaternary)";
+    sendBtn.style.color = "var(--dt-background)";
+  }
+  sendBtn.title = isStop ? "Stop (Esc)" : isVoiceIdle ? "Start voice conversation" : shellState.streaming ? "Queue message" : "Send (Enter)";
+  sendBtn.innerHTML = isStop ? ICONS.stop(12) : isVoiceIdle ? ICONS.voiceWave(14) : ICONS.send(14);
   sendBtn.onclick = () => {
     if (isStop) shell.stopRun(shellState.activeRunId || undefined);
+    else if (isVoiceIdle) store.notify("Voice conversation requires host audio API");
     else submitCurrent();
   };
   controls.appendChild(sendBtn);
-
   // Inline @file and /command completion popover
   surface.style.position = "relative";
   const draftTail = s.draft.split(/\s+/).pop() || "";

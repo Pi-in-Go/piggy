@@ -72,45 +72,31 @@ function renderStatusbar(
   const right = document.createElement("div");
   right.className = "hd-sb-side";
 
-  // Left statusbar items: Gateway/Harness health, Workspace CWD, Command Center
+  // Left statusbar items matching upstream: Command Center icon (⌘) + Backend status (ready / offline)
+  const ccBtn = document.createElement("button");
+  ccBtn.type = "button";
+  ccBtn.className = "hd-sb-item";
+  ccBtn.title = "Command Center (⌘.)";
+  ccBtn.innerHTML = ICONS.command(12);
+  ccBtn.onclick = () => store.set({ overlay: "command-center" });
+  left.appendChild(ccBtn);
+
   if (!hidden.has("gateway")) {
     const gwBtn = document.createElement("button");
     gwBtn.type = "button";
     gwBtn.className = "hd-sb-item";
     const hObj = (st.harnesses || []).find((h) => h.id === st.activeHarness);
-    const dotColor = st.missingHarness ? "var(--ui-yellow)" : hObj?.available ? "var(--ui-green)" : "var(--dt-primary)";
-    gwBtn.innerHTML = `<span style="width:6px;height:6px;border-radius:50%;background:${dotColor};"></span><span>${escapeHtml(
-      st.activeHarness || HARNESS_ID
-    )}</span>`;
-    gwBtn.title = "Gateway / Harness status (Command Center)";
+    const ready = !st.missingHarness && Boolean(hObj?.available);
+    gwBtn.style.color = ready ? "var(--ui-text-tertiary)" : "var(--dt-destructive)";
+    gwBtn.innerHTML = `${ready ? ICONS.activity(12) : ICONS.alert(12)}<span>Backend</span><span style="color:var(--ui-text-quaternary);margin-left:2px;">${
+      ready ? "ready" : "offline"
+    }</span>`;
+    gwBtn.title = ready ? `Backend ready (${st.activeHarness})` : "Backend offline";
     gwBtn.onclick = () => store.set({ overlay: "command-center" });
     left.appendChild(gwBtn);
   }
 
-  if (!hidden.has("cwd")) {
-    const cwdBtn = document.createElement("button");
-    cwdBtn.type = "button";
-    cwdBtn.className = "hd-sb-item";
-    const base = (st.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace";
-    cwdBtn.innerHTML = `${ICONS.folder(11)}<span>${escapeHtml(base)}</span>`;
-    cwdBtn.title = st.cwd || ".";
-    cwdBtn.onclick = () => {
-      navigator.clipboard?.writeText(st.cwd || "").catch(() => {});
-      store.notify(`Copied workspace path: ${st.cwd || "."}`);
-    };
-    left.appendChild(cwdBtn);
-  }
-
-  if (!hidden.has("terminal")) {
-    const termBtn = document.createElement("button");
-    termBtn.type = "button";
-    termBtn.className = "hd-sb-item";
-    termBtn.innerHTML = `${ICONS.terminal(11)}<span>Terminal</span>`;
-    termBtn.onclick = () => store.set({ terminalOpen: !store.get().terminalOpen });
-    left.appendChild(termBtn);
-  }
-
-  // Right statusbar items: Running status, Approval mode, Theme, Model
+  // Right statusbar items: only shown while streaming (upstream keeps idle statusbar minimal)
   if (st.streaming) {
     const runItem = document.createElement("span");
     runItem.className = "hd-sb-item";
@@ -118,37 +104,6 @@ function renderStatusbar(
     runItem.innerHTML = `${ICONS.clock(11)}<span>Streaming…</span>`;
     right.appendChild(runItem);
   }
-
-  if (!hidden.has("approval")) {
-    const appBtn = document.createElement("button");
-    appBtn.type = "button";
-    appBtn.className = "hd-sb-item";
-    appBtn.innerHTML = `${ICONS.shield(11)}<span>${escapeHtml(s.approvalMode)}</span>`;
-    appBtn.title = "Approval mode";
-    appBtn.onclick = () => {
-      const order = ["smart", "manual", "off"] as const;
-      const next = order[(order.indexOf(s.approvalMode) + 1) % order.length];
-      store.set({ approvalMode: next });
-    };
-    right.appendChild(appBtn);
-  }
-
-  if (!hidden.has("model")) {
-    const modBtn = document.createElement("button");
-    modBtn.type = "button";
-    modBtn.className = "hd-sb-item";
-    modBtn.textContent = st.activeModel || "default model";
-    modBtn.onclick = () => store.set({ overlay: "model-picker" });
-    right.appendChild(modBtn);
-  }
-
-  const themeBtn = document.createElement("button");
-  themeBtn.type = "button";
-  themeBtn.className = "hd-sb-item";
-  themeBtn.textContent = `${s.presetId} · ${st.theme}`;
-  themeBtn.title = "Toggle dark / light mode (Shift+X)";
-  themeBtn.onclick = () => shell.toggleTheme();
-  right.appendChild(themeBtn);
 
   el.oncontextmenu = (e) => {
     e.preventDefault();
@@ -163,11 +118,7 @@ function renderStatusbar(
         x: e.clientX,
         y: Math.max(12, e.clientY - 120),
         items: [
-          { id: "sb-gw", label: "Show Harness Status", checked: !hidden.has("gateway"), onSelect: () => toggleItem("gateway") },
-          { id: "sb-cwd", label: "Show Workspace CWD", checked: !hidden.has("cwd"), onSelect: () => toggleItem("cwd") },
-          { id: "sb-term", label: "Show Terminal Button", checked: !hidden.has("terminal"), onSelect: () => toggleItem("terminal") },
-          { id: "sb-app", label: "Show Approval Mode", checked: !hidden.has("approval"), onSelect: () => toggleItem("approval") },
-          { id: "sb-mod", label: "Show Model", checked: !hidden.has("model"), onSelect: () => toggleItem("model") },
+          { id: "sb-gw", label: "Show Backend Status", checked: !hidden.has("gateway"), onSelect: () => toggleItem("gateway") },
           { id: "sb-sep", label: "", separator: true },
           { id: "sb-hide", label: "Hide Statusbar (⌘⇧S)", onSelect: () => store.set({ statusbarVisible: false }) },
         ],
@@ -292,17 +243,11 @@ export default defineFacet(() => {
           bar.className = "hd-titlebar";
           bar.setAttribute("data-hermes-titlebar", "1");
 
-          // Left cluster: PiG brand mark + left sidebar toggle + flip sides
-          const leftCluster = document.createElement("div");
-          leftCluster.className = "hd-tb-cluster";
-
-          const brandWrap = document.createElement("div");
-          brandWrap.className = "hd-tb-brand";
-          renderBrandMark(brandWrap, {
-            compact: true,
-            onClick: () => shell.setRoute("coding"),
-          });
-          leftCluster.appendChild(brandWrap);
+          // Left zone aligned above sidebar (260px): left sidebar toggle button
+          const leftZone = document.createElement("div");
+          leftZone.className = "hd-tb-left-zone";
+          leftZone.setAttribute("data-collapsed", String(!s.leftOpen));
+          leftZone.style.setProperty("--hd-left-width", `${s.leftWidth}px`);
 
           const leftBtn = document.createElement("button");
           leftBtn.type = "button";
@@ -312,72 +257,49 @@ export default defineFacet(() => {
           leftBtn.title = "Toggle Left Sidebar (⌘B)";
           leftBtn.innerHTML = ICONS.sidebarLeft(14);
           leftBtn.onclick = () => store.set({ leftOpen: !store.get().leftOpen });
-          leftCluster.appendChild(leftBtn);
+          leftZone.appendChild(leftBtn);
 
-          const flipBtn = document.createElement("button");
-          flipBtn.type = "button";
-          flipBtn.className = "hd-tb-btn";
-          flipBtn.title = "Swap Sidebar Sides (⌘\\)";
-          flipBtn.innerHTML = ICONS.swapSides(14);
-          flipBtn.onclick = () => store.set({ panesFlipped: !store.get().panesFlipped });
-          leftCluster.appendChild(flipBtn);
+          // Session tab strip starting at sidebar's right edge (NEW SESSION tab + underline + `+`)
+          const tabStrip = document.createElement("div");
+          tabStrip.className = "hd-tb-tabs";
+          tabStrip.setAttribute("data-hermes-tab-strip", "1");
 
-          // Center: Active session title dropdown
-          const center = document.createElement("div");
-          center.className = "hd-tb-center";
           const activeTitle =
             st.activeSessionTitle ||
             (st.durableConversations || []).find((d) => d.id === st.activeDurableId)?.title ||
             "New session";
-          const titleBtn = document.createElement("button");
-          titleBtn.type = "button";
-          titleBtn.className = "hd-session-title-btn";
-          titleBtn.setAttribute("data-hermes-session-header", "1");
-          titleBtn.innerHTML = `<span>${escapeHtml(activeTitle)}</span>${ICONS.chevronDown(12)}`;
-          titleBtn.onclick = (e) => {
-            const rect = titleBtn.getBoundingClientRect();
-            store.set({
-              contextMenu: {
-                x: rect.left,
-                y: rect.bottom + 4,
-                items: [
-                  {
-                    id: "hdr-new",
-                    label: "New session",
-                    shortcut: "⌘N",
-                    onSelect: () =>
-                      shell.createDurableConversation({ title: "New session", cwd: st.cwd, model: st.activeModel }),
-                  },
-                  {
-                    id: "hdr-palette",
-                    label: "Command Palette…",
-                    shortcut: "⌘K",
-                    onSelect: () => store.set({ overlay: "palette", palettePage: "root", paletteQuery: "" }),
-                  },
-                  {
-                    id: "hdr-default-ui",
-                    label: "Restore Default Piggy UI",
-                    onSelect: () => shell.setActiveSkin(null),
-                  },
-                ],
-              },
-            });
-            e.stopPropagation();
-          };
-          center.appendChild(titleBtn);
+          const sessionTab = document.createElement("button");
+          sessionTab.type = "button";
+          sessionTab.className = "hd-pane-tab";
+          sessionTab.setAttribute("data-active", "true");
+          sessionTab.setAttribute("data-hermes-session-header", "1");
+          sessionTab.textContent = activeTitle;
+          sessionTab.onclick = () => shell.setRoute("coding");
+          tabStrip.appendChild(sessionTab);
 
-          // Right cluster: Right sidebar toggle, Layout preset/reset, Theme toggle, Settings
+          const addTabBtn = document.createElement("button");
+          addTabBtn.type = "button";
+          addTabBtn.className = "hd-tb-btn";
+          addTabBtn.style.alignSelf = "center";
+          addTabBtn.title = "New session tab";
+          addTabBtn.innerHTML = ICONS.plus(13);
+          addTabBtn.onclick = () => {
+            shell.createDurableConversation({ title: "New session", cwd: st.cwd, model: st.activeModel });
+            shell.setRoute("coding");
+          };
+          tabStrip.appendChild(addTabBtn);
+
+          // Right cluster: exact 4 upstream icon buttons (Settings, Layout, Swap Sides, Right Sidebar)
           const rightCluster = document.createElement("div");
           rightCluster.className = "hd-tb-cluster";
 
-          const rightBtn = document.createElement("button");
-          rightBtn.type = "button";
-          rightBtn.className = "hd-tb-btn";
-          rightBtn.setAttribute("data-active", String(s.rightOpen));
-          rightBtn.setAttribute("data-hermes-toggle-right", "1");
-          rightBtn.title = "Toggle Right Sidebar (⌘J)";
-          rightBtn.innerHTML = ICONS.sidebarRight(14);
-          rightBtn.onclick = () => store.set({ rightOpen: !store.get().rightOpen });
+          const settingsBtn = document.createElement("button");
+          settingsBtn.type = "button";
+          settingsBtn.className = "hd-tb-btn";
+          settingsBtn.setAttribute("data-hermes-settings-btn", "1");
+          settingsBtn.title = "Open Settings (⌘,)";
+          settingsBtn.innerHTML = ICONS.settings(14);
+          settingsBtn.onclick = () => store.set({ overlay: "settings" });
 
           const layoutBtn = document.createElement("button");
           layoutBtn.type = "button";
@@ -408,23 +330,24 @@ export default defineFacet(() => {
             e.stopPropagation();
           };
 
-          const themeBtn = document.createElement("button");
-          themeBtn.type = "button";
-          themeBtn.className = "hd-tb-btn";
-          themeBtn.title = "Toggle dark / light mode (⇧X)";
-          themeBtn.innerHTML = st.theme === "dark" ? ICONS.sun(14) : ICONS.moon(14);
-          themeBtn.onclick = () => shell.toggleTheme();
+          const flipBtn = document.createElement("button");
+          flipBtn.type = "button";
+          flipBtn.className = "hd-tb-btn";
+          flipBtn.title = "Swap Sidebar Sides (⌘\\)";
+          flipBtn.innerHTML = ICONS.swapSides(14);
+          flipBtn.onclick = () => store.set({ panesFlipped: !store.get().panesFlipped });
 
-          const settingsBtn = document.createElement("button");
-          settingsBtn.type = "button";
-          settingsBtn.className = "hd-tb-btn";
-          settingsBtn.setAttribute("data-hermes-settings-btn", "1");
-          settingsBtn.title = "Open Settings (⌘,)";
-          settingsBtn.innerHTML = ICONS.settings(14);
-          settingsBtn.onclick = () => store.set({ overlay: "settings" });
+          const rightBtn = document.createElement("button");
+          rightBtn.type = "button";
+          rightBtn.className = "hd-tb-btn";
+          rightBtn.setAttribute("data-active", String(s.rightOpen));
+          rightBtn.setAttribute("data-hermes-toggle-right", "1");
+          rightBtn.title = "Toggle Right Sidebar (⌘J)";
+          rightBtn.innerHTML = ICONS.sidebarRight(14);
+          rightBtn.onclick = () => store.set({ rightOpen: !store.get().rightOpen });
 
-          rightCluster.append(rightBtn, layoutBtn, themeBtn, settingsBtn);
-          bar.append(leftCluster, center, rightCluster);
+          rightCluster.append(settingsBtn, layoutBtn, flipBtn, rightBtn);
+          bar.append(leftZone, tabStrip, rightCluster);
           el.appendChild(bar);
         };
 

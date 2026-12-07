@@ -460,11 +460,22 @@ export default defineFacet(() => {
 					}
 				};
 			}
+			const meBtn = document.createElement("button");
+			meBtn.type = "button";
+			meBtn.dataset.accountMe = "";
+			meBtn.textContent = "Your page";
+			meBtn.title = "Your page (/me)";
+			meBtn.style.cssText =
+				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+				"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+			meBtn.onclick = () => {
+				shell.setRoute("me");
+			};
 
 			if (signOutBtn && signOutErrEl) {
-				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, signOutBtn, signOutErrEl);
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, meBtn, signOutBtn, signOutErrEl);
 			} else {
-				right.append(reloadBtn, connChip, themeBtn, inspectorBtn);
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, meBtn);
 			}
 			bar.append(left, right);
 			el.append(bar);

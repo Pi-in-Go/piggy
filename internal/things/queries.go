@@ -445,6 +445,189 @@ func (w *World) PersonDetails(caller Caller, personID string) (*PersonInfo, erro
 	return &PersonInfo{Person: target.Person, Name: target.Name, Owner: target.Owner}, nil
 }
 
+// GroupMemberInfo is one member row of Group.members (apps/p4/plugins/things/group.ts:36).
+type GroupMemberInfo struct {
+	Person    string `json:"person"`
+	Name      string `json:"name"`
+	Source    Source `json:"source"`
+	Removable bool   `json:"removable"`
+}
+
+// GroupInfo is the state returned by Group.info + Group.members (apps/p4/plugins/things/group.ts:28-44).
+type GroupInfo struct {
+	Group     string            `json:"group"`
+	Name      string            `json:"name"`
+	ManagedBy ManagedBy         `json:"managedBy"`
+	Outside   bool              `json:"outside"`
+	Access    string            `json:"access"` // "change" or "see"
+	Members   []GroupMemberInfo `json:"members"`
+}
+
+// GroupMemberIDs returns the distinct person IDs currently in groupID.
+func (w *World) GroupMemberIDs(groupID string) []string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	byPerson := w.groupMembers[groupID]
+	out := make([]string, 0, len(byPerson))
+	for pid := range byPerson {
+		out = append(out, pid)
+	}
+	return out
+}
+
+// GroupDetails returns Group.info and Group.members for caller (auth: GroupAccess != "none").
+// Upstream: apps/p4/plugins/things/group.ts:28-44, group-object.ts:26-80, access-rules.ts:340-374:
+// "a person who is an owner, a member, or one it is present for where they meet and who sees
+// people there `see` (a guest sees no group's members), else `none`."
+// A non-owner caller who does not manage the group and does not hold seesPeople in any workspace
+// where the group is present (i.e. a guest, whether in the Guests group or any ordinary group)
+// cannot list other members and sees only owners and themselves.
+func (w *World) GroupDetails(caller Caller, groupID string) (*GroupInfo, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	g := w.groups[groupID]
+	if g == nil {
+		return nil, Denied("things: not available", Message(MsgNotGiven))
+	}
+	access := w.groupAccessLocked(groupID, caller)
+	if access == "none" {
+		return nil, Denied("things: not available", Message(MsgNotGiven))
+	}
+	canSeeAllMembers := true
+	if caller.Kind == "person" && access != "change" {
+		entries := w.personEntriesLocked(caller.Person)
+		if !entries.Owner {
+			canSeeAllMembers = false
+			gKey := PartyKey(GroupParty(groupID))
+			pKey := PartyKey(PersonParty(caller.Person))
+			for wsID := range w.workspaces {
+				acc := w.accessOfLocked(wsID)
+				if acc.Present[gKey] && SeesPeople(PersonCounts(acc, pKey, entries)) {
+					canSeeAllMembers = true
+					break
+				}
+			}
+		}
+	}
+	members := make([]GroupMemberInfo, 0)
+	for pid, bySrc := range w.groupMembers[groupID] {
+		pr := w.persons[pid]
+		if !canSeeAllMembers && (pr == nil || !pr.Owner) && (caller.Kind != "person" || caller.Person != pid) {
+			continue
+		}
+		name := pid
+		if pr != nil && pr.Name != "" {
+			name = pr.Name
+		}
+		for _, row := range bySrc {
+			removable := access == "change" && row.Source.Kind != "provider" && row.Source.Kind != "thing"
+			members = append(members, GroupMemberInfo{
+				Person:    pid,
+				Name:      name,
+				Source:    row.Source,
+				Removable: removable,
+			})
+		}
+	}
+	slices.SortFunc(members, func(a, b GroupMemberInfo) int {
+		if c := CompareNames(a.Name, a.Person, b.Name, b.Person); c != 0 {
+			return c
+		}
+		return strings.Compare(SourceKey(a.Source), SourceKey(b.Source))
+	})
+	return &GroupInfo{
+		Group:     g.Group,
+		Name:      g.Name,
+		ManagedBy: g.ManagedBy,
+		Outside:   g.Outside,
+		Access:    access,
+		Members:   members,
+	}, nil
+}
+
+// InviteSummary is one outstanding invite row (never exposes hash or secret).
+type InviteSummary struct {
+	Invite    string `json:"invite"`
+	Workspace string `json:"workspace"`
+	Role      string `json:"role"`
+	Note      string `json:"note"`
+	ExpiresAt int64  `json:"expiresAt"`
+	Several   bool   `json:"several"`
+	Group     string `json:"group,omitempty"`
+}
+
+// ListInvites lists non-expired outstanding invites for workspace (gated on managePeople).
+func (w *World) ListInvites(caller Caller, workspace string) ([]InviteSummary, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if caller.Kind != "server" && !w.hasWorkspaceTickLocked(workspace, caller, TickManagePeople) {
+		return nil, Denied("things: needs managePeople tick", Message(MsgNotGiven))
+	}
+	if w.workspaces[workspace] == nil {
+		return nil, InvalidArgs("things: no such workspace", Message(MsgNotHere))
+	}
+	now := w.now()
+	rows, err := w.db.All(
+		`SELECT "invite","workspace","role","note","expiresAt","several","group" FROM "p4.things.invites" WHERE "workspace" = ? AND "expiresAt" > ? ORDER BY "expiresAt" ASC`,
+		workspace, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InviteSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, InviteSummary{
+			Invite:    asString(r["invite"]),
+			Workspace: asString(r["workspace"]),
+			Role:      asString(r["role"]),
+			Note:      asString(r["note"]),
+			ExpiresAt: asInt64(r["expiresAt"]),
+			Several:   asInt64(r["several"]) != 0,
+			Group:     asString(r["group"]),
+		})
+	}
+	return out, nil
+}
+
+// RevokeInvite deletes an outstanding invite by ID (gated on managePeople in the invite's workspace).
+func (w *World) RevokeInvite(caller Caller, inviteID string) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	row, err := w.db.Get(`SELECT "workspace" FROM "p4.things.invites" WHERE "invite" = ?`, inviteID)
+	if err != nil {
+		return false, err
+	}
+	if row == nil {
+		return false, nil
+	}
+	ws := asString(row["workspace"])
+	if caller.Kind != "server" && !w.hasWorkspaceTickLocked(ws, caller, TickManagePeople) {
+		return false, Denied("things: needs managePeople tick", Message(MsgNotGiven))
+	}
+	if err := w.db.Run(`DELETE FROM "p4.things.invites" WHERE "invite" = ?`, inviteID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// PersonHasAnyPresence reports whether personID is still present in at least one live workspace.
+func (w *World) PersonHasAnyPresence(personID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p := w.persons[personID]; p == nil {
+		return false
+	} else if p.Owner {
+		return true
+	}
+	caller := PersonCaller(personID)
+	for wsID := range w.workspaces {
+		if w.isPresentLocked(wsID, caller) {
+			return true
+		}
+	}
+	return false
+}
+
 // SelectionList returns rows matching a registered SelectionSpec under workspace.
 func (w *World) SelectionList(caller Caller, workspace, selectionName string) ([]ThingListRow, error) {
 	w.mu.Lock()

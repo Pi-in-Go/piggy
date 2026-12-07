@@ -355,9 +355,9 @@ func (r *Runtime) MarkSessionRead(ctx context.Context, convID string, answeredAt
 }
 
 // LocateTarget resolves a workspace, thing, person, or group via *things.World.Locate
-// (upstream apps/p4/plugins/things/locate.ts, located.ts:42-83, lists-page.ts:209).
+// for the given caller (upstream apps/p4/plugins/things/locate.ts, located.ts:42-83, lists-page.ts:209).
 // Non-oracle: returns {Kind: "denied"} for any missing, archived, or unauthorized target.
-func (r *Runtime) LocateTarget(workspace, thingID, personID, groupID, under string) things.LocateAnswer {
+func (r *Runtime) LocateTarget(caller things.Caller, workspace, thingID, personID, groupID, under string) things.LocateAnswer {
 	if r == nil {
 		return things.LocateAnswer{Kind: "denied"}
 	}
@@ -365,10 +365,12 @@ func (r *Runtime) LocateTarget(workspace, thingID, personID, groupID, under stri
 	if w == nil {
 		return things.LocateAnswer{Kind: "denied"}
 	}
+	if caller.Kind == "" {
+		return things.LocateAnswer{Kind: "denied"}
+	}
 	ws := strings.TrimSpace(workspace)
 	if ws == "" {
 		ws = w.Pi()
 	}
-	owner := things.PersonCaller(w.MachineOwner())
-	return w.Locate(owner, ws, strings.TrimSpace(thingID), strings.TrimSpace(personID), strings.TrimSpace(groupID), strings.TrimSpace(under))
+	return w.Locate(caller, ws, strings.TrimSpace(thingID), strings.TrimSpace(personID), strings.TrimSpace(groupID), strings.TrimSpace(under))
 }

@@ -16,6 +16,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -49,6 +50,7 @@ type Server struct {
 	runner    *harness.Runner
 	terminals *terminalManager
 	mux       *http.ServeMux
+	routes    []RegisteredRoute
 	http      *http.Server
 
 	cwdMu      sync.RWMutex
@@ -211,73 +213,107 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.terminals.closeAll()
 	return s.http.Shutdown(ctx)
 }
+func (s *Server) registerRoute(pattern string, audience RouteAudience, handler http.HandlerFunc) {
+	s.routes = append(s.routes, RegisteredRoute{Pattern: pattern, Audience: audience})
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if !s.requireAudience(w, r, audience) {
+			return
+		}
+		handler(w, r)
+	})
+}
+
+// RegisteredRoutes returns a copy of every route pattern and audience registered on the server mux.
+func (s *Server) RegisteredRoutes() []RegisteredRoute {
+	out := make([]RegisteredRoute, len(s.routes))
+	copy(out, s.routes)
+	return out
+}
 
 func (s *Server) registerRoutes() {
-	s.mux.HandleFunc("/", s.handleIndex)
-	s.mux.HandleFunc("/classic", s.handleClassicIndex)
-	s.mux.HandleFunc("/p4", s.handleChordWeb)
-	s.mux.HandleFunc("/p4/", s.handleChordWeb)
-	s.mux.HandleFunc("/_chord/", s.handleChordProxy)
-	s.mux.HandleFunc("/chord", s.handleChordProxy)
-	s.mux.HandleFunc("/_p4/signed-in", s.handleSignedInProbe)
-	s.mux.HandleFunc("/logo.png", s.handleLogo)
-	s.mux.HandleFunc("/api/health", s.handleHealth)
-	s.mux.HandleFunc("/api/runtime", s.handleRuntime)
-	s.mux.HandleFunc("/api/runtime/stop", s.guardMutation(s.handleRuntimeStop))
-	s.mux.HandleFunc("/api/plugins", s.handlePlugins)
-	s.mux.HandleFunc("/api/plugins/apply", s.guardMutation(s.handlePluginsApply))
-	s.mux.HandleFunc("/api/fleet", s.handleFleet)
-	s.mux.HandleFunc("/api/sessions", s.handleSessions)
-	s.mux.HandleFunc("/api/sessions/messages", s.handleSessionMessages)
-	s.mux.HandleFunc("/api/models", s.handleModels)
-	s.mux.HandleFunc("/api/workspace/files", s.handleWorkspaceFiles)
-	s.mux.HandleFunc("/api/workspace/file", s.handleWorkspaceFile)
-	s.mux.HandleFunc("/api/workspace/file/create", s.guardMutation(s.handleWorkspaceFileCreate))
-	s.mux.HandleFunc("/api/workspace/file/rename", s.guardMutation(s.handleWorkspaceFileRename))
-	s.mux.HandleFunc("/api/workspace/file/delete", s.guardMutation(s.handleWorkspaceFileDelete))
-	s.mux.HandleFunc("/api/workspace/worktrees", s.guardMutation(s.handleWorkspaceWorktrees))
-	s.mux.HandleFunc("/api/attachments", s.guardMutation(s.handleAttachments))
-	s.mux.HandleFunc("/api/chat/shell", s.guardMutation(s.handleChatShell))
+	// Public shell, static bundle/asset, health, and sign-in/sign-out routes.
+	s.registerRoute("/", AudiencePublic, s.handleIndex)
+	s.registerRoute("/classic", AudiencePublic, s.handleClassicIndex)
+	s.registerRoute("/p4", AudiencePublic, s.handleChordWeb)
+	s.registerRoute("/p4/", AudiencePublic, s.handleChordWeb)
+	s.registerRoute("/_chord/web/", AudiencePublic, s.handleChordWebBundle)
+	s.registerRoute("/tokens.css", AudiencePublic, s.handleChordWebAsset)
+	s.registerRoute("/fonts/inter/", AudiencePublic, s.handleChordWebAsset)
+	s.registerRoute("/logo.png", AudiencePublic, s.handleLogo)
+	s.registerRoute("/plugins/", AudiencePublic, s.handlePluginAsset)
+	s.registerRoute("/api/health", AudiencePublic, s.handleHealth)
+	s.registerRoute("/api/signin", AudiencePublic, s.handleSignIn)
+	s.registerRoute("/_p4/signed-in", AudiencePublic, s.handleSignedInProbe)
+	s.registerRoute("/_p4/sign-in/", AudiencePublic, s.handleP4SignIn)
+	s.registerRoute("/_p4/sign-out", AudiencePublic, s.handleP4SignOut)
+
+	// Signed-in person routes (each handler enforces its own per-principal World checks).
+	s.registerRoute("/api/me/sign-ins", AudienceSignedIn, s.guardMutation(s.handleMeSignIns))
+	s.registerRoute("/api/me/sign-ins/", AudienceSignedIn, s.guardMutation(s.handleMeSignIns))
+	s.registerRoute("/api/things/locate", AudienceSignedIn, s.handleThingsLocate)
+	s.registerRoute("/api/things/who-may", AudienceSignedIn, s.guardMutation(s.handleThingsWhoMay))
+	s.registerRoute("/api/things/people", AudienceSignedIn, s.guardMutation(s.handleThingsPeople))
+	s.registerRoute("/api/things/persons/", AudienceSignedIn, s.guardMutation(s.handleThingsPersonItem))
+	s.registerRoute("/api/things/groups", AudienceSignedIn, s.guardMutation(s.handleThingsGroups))
+	s.registerRoute("/api/things/groups/", AudienceSignedIn, s.guardMutation(s.handleThingsGroups))
+	s.registerRoute("/api/things/invites", AudienceSignedIn, s.guardMutation(s.handleThingsInvites))
+	s.registerRoute("/api/things/invites/", AudienceSignedIn, s.guardMutation(s.handleThingsInvites))
+	s.registerRoute("/api/things/picker", AudienceSignedIn, s.handleThingsPicker)
+
+	// Owner-only routes (default audience).
+	s.registerRoute("/_chord/", AudienceOwner, s.handleChordProxy)
+	s.registerRoute("/chord", AudienceOwner, s.handleChordProxy)
+	s.registerRoute("/api/runtime", AudienceOwner, s.handleRuntime)
+	s.registerRoute("/api/runtime/stop", AudienceOwner, s.guardMutation(s.handleRuntimeStop))
+	s.registerRoute("/api/plugins", AudienceOwner, s.handlePlugins)
+	s.registerRoute("/api/plugins/apply", AudienceOwner, s.guardMutation(s.handlePluginsApply))
+	s.registerRoute("/api/fleet", AudienceOwner, s.handleFleet)
+	s.registerRoute("/api/sessions", AudienceOwner, s.handleSessions)
+	s.registerRoute("/api/sessions/messages", AudienceOwner, s.handleSessionMessages)
+	s.registerRoute("/api/models", AudienceOwner, s.handleModels)
+	s.registerRoute("/api/workspace/files", AudienceOwner, s.handleWorkspaceFiles)
+	s.registerRoute("/api/workspace/file", AudienceOwner, s.handleWorkspaceFile)
+	s.registerRoute("/api/workspace/file/create", AudienceOwner, s.guardMutation(s.handleWorkspaceFileCreate))
+	s.registerRoute("/api/workspace/file/rename", AudienceOwner, s.guardMutation(s.handleWorkspaceFileRename))
+	s.registerRoute("/api/workspace/file/delete", AudienceOwner, s.guardMutation(s.handleWorkspaceFileDelete))
+	s.registerRoute("/api/workspace/worktrees", AudienceOwner, s.guardMutation(s.handleWorkspaceWorktrees))
+	s.registerRoute("/api/attachments", AudienceOwner, s.guardMutation(s.handleAttachments))
+	s.registerRoute("/api/chat/shell", AudienceOwner, s.guardMutation(s.handleChatShell))
 	if s.cfg.Runtime == nil || !s.cfg.Runtime.Minimal() {
-		s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
-		s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
-		s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
-		s.mux.HandleFunc("/api/workspace/recent", s.guardMutation(s.handleWorkspaceRecent))
-		s.mux.HandleFunc("/api/workspace/select", s.guardMutation(s.handleWorkspaceSelect))
-		s.mux.HandleFunc("/api/workspace/git/stage", s.guardMutation(s.handleWorkspaceGitStage))
-		s.mux.HandleFunc("/api/workspace/git/unstage", s.guardMutation(s.handleWorkspaceGitUnstage))
-		s.mux.HandleFunc("/api/workspace/git/commit", s.guardMutation(s.handleWorkspaceGitCommit))
-		s.mux.HandleFunc("/api/workspace/git/discard", s.guardMutation(s.handleWorkspaceGitDiscard))
-		s.mux.HandleFunc("/api/workspace/git/log", s.handleWorkspaceGitLog)
+		s.registerRoute("/api/workspace/diff", AudienceOwner, s.handleWorkspaceDiff)
+		s.registerRoute("/api/workspace/status", AudienceOwner, s.handleWorkspaceStatus)
+		s.registerRoute("/api/workspace/search", AudienceOwner, s.handleWorkspaceSearch)
+		s.registerRoute("/api/workspace/recent", AudienceOwner, s.guardMutation(s.handleWorkspaceRecent))
+		s.registerRoute("/api/workspace/select", AudienceOwner, s.guardMutation(s.handleWorkspaceSelect))
+		s.registerRoute("/api/workspace/git/stage", AudienceOwner, s.guardMutation(s.handleWorkspaceGitStage))
+		s.registerRoute("/api/workspace/git/unstage", AudienceOwner, s.guardMutation(s.handleWorkspaceGitUnstage))
+		s.registerRoute("/api/workspace/git/commit", AudienceOwner, s.guardMutation(s.handleWorkspaceGitCommit))
+		s.registerRoute("/api/workspace/git/discard", AudienceOwner, s.guardMutation(s.handleWorkspaceGitDiscard))
+		s.registerRoute("/api/workspace/git/log", AudienceOwner, s.handleWorkspaceGitLog)
 	}
-	s.mux.HandleFunc("/api/chat/stream", s.guardMutation(s.handleChatStream))
-	s.mux.HandleFunc("/api/chat/stop", s.guardMutation(s.handleChatStop))
-	s.mux.HandleFunc("/api/chat/pending", s.handleChatPending)
-	s.mux.HandleFunc("/api/chat/respond", s.guardMutation(s.handleChatRespond))
-	s.mux.HandleFunc("/api/chat/steer", s.guardMutation(s.handleChatSteer))
-	s.mux.HandleFunc("/api/terminals", s.handleTerminals)
-	s.mux.HandleFunc("/api/terminals/", s.handleTerminalSubroute)
-	s.mux.HandleFunc("/plugins/", s.handlePluginAsset)
-	s.mux.HandleFunc("/api/durable/conversations", s.guardMutation(s.handleDurableConversations))
-	s.mux.HandleFunc("/api/durable/conversations/", s.guardMutation(s.handleDurableConversationSubroute))
-	s.mux.HandleFunc("/api/workers", s.handleWorkers)
-	s.mux.HandleFunc("/api/secrets", s.guardMutation(s.handleSecrets))
-	s.mux.HandleFunc("/api/providers", s.guardMutation(s.handleProviders))
-	s.mux.HandleFunc("/api/things", s.guardMutation(s.handleThings))
-	s.mux.HandleFunc("/api/things/", s.guardMutation(s.handleThings))
-	s.mux.HandleFunc("/api/coding/projects", s.guardMutation(s.handleCodingProjects))
-	s.mux.HandleFunc("/api/coding/projects/", s.guardMutation(s.handleCodingProjectItem))
-	s.mux.HandleFunc("/api/things/managed", s.guardMutation(s.handleThingsManaged))
-	s.mux.HandleFunc("/api/things/locate", s.handleThingsLocate)
-	s.mux.HandleFunc("/api/control/plugins", s.handleControlPlugins)
-	s.mux.HandleFunc("/api/coding/active-sessions", s.handleCodingActiveSessions)
-	s.mux.HandleFunc("/api/coding/read-at", s.guardMutation(s.handleCodingReadAt))
-	s.mux.HandleFunc("/api/tools", s.guardMutation(s.handleTools))
-	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
-	s.mux.HandleFunc("/api/backup/import", s.guardMutation(s.handleBackupImport))
-	s.mux.HandleFunc("/api/signin", s.handleSignIn)
-	s.mux.HandleFunc("/_p4/sign-in/", s.handleP4SignIn)
-	s.mux.HandleFunc("/_p4/sign-out", s.handleP4SignOut)
+	s.registerRoute("/api/chat/stream", AudienceOwner, s.guardMutation(s.handleChatStream))
+	s.registerRoute("/api/chat/stop", AudienceOwner, s.guardMutation(s.handleChatStop))
+	s.registerRoute("/api/chat/pending", AudienceOwner, s.handleChatPending)
+	s.registerRoute("/api/chat/respond", AudienceOwner, s.guardMutation(s.handleChatRespond))
+	s.registerRoute("/api/chat/steer", AudienceOwner, s.guardMutation(s.handleChatSteer))
+	s.registerRoute("/api/terminals", AudienceOwner, s.handleTerminals)
+	s.registerRoute("/api/terminals/", AudienceOwner, s.handleTerminalSubroute)
+	s.registerRoute("/api/durable/conversations", AudienceOwner, s.guardMutation(s.handleDurableConversations))
+	s.registerRoute("/api/durable/conversations/", AudienceOwner, s.guardMutation(s.handleDurableConversationSubroute))
+	s.registerRoute("/api/workers", AudienceOwner, s.handleWorkers)
+	s.registerRoute("/api/secrets", AudienceOwner, s.guardMutation(s.handleSecrets))
+	s.registerRoute("/api/providers", AudienceOwner, s.guardMutation(s.handleProviders))
+	s.registerRoute("/api/things", AudienceOwner, s.guardMutation(s.handleThings))
+	s.registerRoute("/api/things/", AudienceOwner, s.guardMutation(s.handleThings))
+	s.registerRoute("/api/coding/projects", AudienceOwner, s.guardMutation(s.handleCodingProjects))
+	s.registerRoute("/api/coding/projects/", AudienceOwner, s.guardMutation(s.handleCodingProjectItem))
+	s.registerRoute("/api/things/managed", AudienceOwner, s.guardMutation(s.handleThingsManaged))
+	s.registerRoute("/api/control/plugins", AudienceOwner, s.handleControlPlugins)
+	s.registerRoute("/api/coding/active-sessions", AudienceOwner, s.handleCodingActiveSessions)
+	s.registerRoute("/api/coding/read-at", AudienceOwner, s.guardMutation(s.handleCodingReadAt))
+	s.registerRoute("/api/tools", AudienceOwner, s.guardMutation(s.handleTools))
+	s.registerRoute("/api/backup/export", AudienceOwner, s.handleBackupExport)
+	s.registerRoute("/api/backup/import", AudienceOwner, s.guardMutation(s.handleBackupImport))
 }
 
 func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
@@ -342,6 +378,34 @@ func (s *Server) handleChordProxy(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
+// handleChordWebBundle serves public GET/HEAD /_chord/web/* static bundles only,
+// strictly refusing any path that does not resolve strictly inside /_chord/web/.
+func (s *Server) handleChordWebBundle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	cleaned := path.Clean(r.URL.Path)
+	if !strings.HasPrefix(cleaned, "/_chord/web/") || cleaned != r.URL.Path {
+		writeJSONError(w, http.StatusForbidden, "invalid bundle path")
+		return
+	}
+	s.handleChordProxy(w, r)
+}
+
+// handleChordWebAsset serves public GET/HEAD /tokens.css and /fonts/inter/* via Chord.
+func (s *Server) handleChordWebAsset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	cleaned := path.Clean(r.URL.Path)
+	if cleaned != r.URL.Path || (cleaned != "/tokens.css" && !strings.HasPrefix(cleaned, "/fonts/inter/")) {
+		writeJSONError(w, http.StatusForbidden, "invalid asset path")
+		return
+	}
+	s.handleChordProxy(w, r)
+}
 func (s *Server) handleChordWeb(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -410,6 +410,7 @@ const inviteNameMax = 200
 // NewInviteProvider constructs the built-in `invite` SignInProvider.
 // Upstream: apps/p4/plugins/sign-in/invite.ts:36-154.
 func NewInviteProvider(world InviteWorld, flow *FlowClient, signIns *SignInsClient, auth RequestPrincipalResolver) SignInProvider {
+	limiter := newOwnerAttemptLimiter(nil)
 	return SignInProvider{
 		Name:  InviteProvider,
 		Title: Message(MsgInvite),
@@ -424,6 +425,9 @@ func NewInviteProvider(world InviteWorld, flow *FlowClient, signIns *SignInsClie
 				return LinkStylesheetResponse(), nil
 			},
 			"POST /": func(ctx context.Context, req chordhttp.HttpRequest) (chordhttp.HttpResponse, error) {
+				if !limiter.allow(req.RemoteAddress()) {
+					return chordhttp.HttpResponse{Kind: chordhttp.KindError, Status: http.StatusTooManyRequests}, nil
+				}
 				bodyVal, err := req.JSON(maxSignInBodyBytes)
 				if err != nil {
 					if errors.Is(err, errSignInBodyTooLarge) {

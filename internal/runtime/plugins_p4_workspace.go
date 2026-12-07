@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openInviteSheet, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -769,8 +769,30 @@ export default defineFacet(() => {
 			showsInput.checked = true;
 			showsInput.dataset.thingsShowsThings = "";
 			managedBar.append(showsLbl, showsInput);
+			// Upstream apps/p4/plugins/things/manage-dialog.tsx:12-28, who-is-here.tsx:57, share-and-ticks.tsx:62, invite-dialog.tsx:28.
+			const peopleActions = document.createElement("div");
+			peopleActions.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+			const whoIsHereBtn = document.createElement("button");
+			whoIsHereBtn.type = "button";
+			whoIsHereBtn.dataset.thingsOpenPeople = "";
+			whoIsHereBtn.textContent = "Who is here";
+			whoIsHereBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			whoIsHereBtn.onclick = () => openWhoIsHereSheet("", whoIsHereBtn);
+			const whoMayBtn = document.createElement("button");
+			whoMayBtn.type = "button";
+			whoMayBtn.dataset.thingsOpenShare = "";
+			whoMayBtn.textContent = "Who may";
+			whoMayBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			whoMayBtn.onclick = () => openWhoMaySheet("", "", "Who may", whoMayBtn);
+			const inviteBtn = document.createElement("button");
+			inviteBtn.type = "button";
+			inviteBtn.dataset.thingsOpenInvite = "";
+			inviteBtn.textContent = "Invite";
+			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
+			peopleActions.append(whoIsHereBtn, whoMayBtn, inviteBtn);
 			const actionErr = createActionError();
-			wrap.append(summary, managedBar, actionErr.el, searchInput, kindBar, list);
+			wrap.append(summary, managedBar, peopleActions, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);
 
 			let disposed = false;

@@ -2537,6 +2537,818 @@ export class GridStore {
     return false;
   }
 }
+
+// ── Locate, ViewOrder, AppOrder, ShownTargets, HostedRoute & PageView (upstream apps/p4/plugins/things/) ──
+
+export interface LocatePathRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly present: boolean;
+}
+
+export type LocateTarget =
+  | { readonly kind: "workspace"; readonly workspace: string }
+  | { readonly kind: "thing"; readonly workspace: string; readonly thing: string }
+  | { readonly kind: "person"; readonly workspace: string; readonly person: string }
+  | { readonly kind: "group"; readonly workspace: string; readonly group: string };
+
+export type RouteFace =
+  | { readonly kind: "none" }
+  | { readonly kind: "settings" }
+  | { readonly kind: "app"; readonly app: string }
+  | { readonly kind: "view"; readonly view: string };
+
+export type LocateAnswer =
+  | { readonly kind: "denied" }
+  | {
+      readonly kind: "ready";
+      readonly path: readonly LocatePathRow[];
+      readonly end?: string;
+      readonly workspace?: string;
+      readonly here?: boolean;
+      readonly hidden?: boolean;
+    };
+
+// Upstream: apps/p4/plugins/things/lists-page.ts:209 (useLocate).
+export async function locateTarget(target: Partial<LocateTarget> & { workspace?: string; under?: string }): Promise<LocateAnswer> {
+  const params = new URLSearchParams();
+  if (target.workspace) params.set("workspace", target.workspace);
+  if (target.kind === "thing" && target.thing) params.set("thing", target.thing);
+  if (target.kind === "person" && target.person) params.set("person", target.person);
+  if (target.kind === "group" && target.group) params.set("group", target.group);
+  if (target.under) params.set("under", target.under);
+  const qs = params.toString();
+  try {
+    const res = await apiFetch<LocateAnswer>("/api/things/locate" + (qs ? "?" + qs : ""));
+    return res && res.kind === "ready" ? res : { kind: "denied" };
+  } catch {
+    return { kind: "denied" };
+  }
+}
+
+// Upstream: apps/p4/plugins/things/path-rows.ts:21-54 (isPathOf).
+export function isPathOf(rows: readonly LocatePathRow[], ids: readonly string[]): boolean {
+  if (rows.length !== ids.length) return false;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i]!.id !== ids[i]) return false;
+  }
+  return true;
+}
+
+// Upstream: apps/p4/plugins/things/shown-targets.ts:12-39 (showedAt, wasShownAt).
+const _shownTargets = new Map<string, Set<string>>();
+function _shownTargetKey(target: LocateTarget): string {
+  switch (target.kind) {
+    case "workspace": return "w/" + target.workspace;
+    case "thing": return "t/" + target.workspace + "/" + target.thing;
+    case "person": return "p/" + target.workspace + "/" + target.person;
+    case "group": return "g/" + target.workspace + "/" + target.group;
+  }
+}
+export function showedAt(target: LocateTarget, path: readonly string[]): void {
+  const k = _shownTargetKey(target);
+  let set = _shownTargets.get(k);
+  if (!set) { set = new Set<string>(); _shownTargets.set(k, set); }
+  set.add(path.join("/"));
+}
+export function wasShownAt(target: LocateTarget, path: readonly string[]): boolean {
+  return _shownTargets.get(_shownTargetKey(target))?.has(path.join("/")) === true;
+}
+
+// Upstream: apps/p4/plugins/things/apps.ts:78, app-order.ts:23-78 (pickApp, pickHomeApp, keepsApp).
+export interface RegisteredAppView {
+  readonly id: string;
+  readonly plugin: string;
+  readonly title: string;
+  readonly root?: string;
+}
+export interface RegisteredAppsTable {
+  readonly byId: Map<string, RegisteredAppView>;
+  readonly byRoot: Map<string, RegisteredAppView>;
+  readonly firstGlobal?: RegisteredAppView;
+}
+export type AppPick =
+  | { readonly kind: "loading" }
+  | { readonly kind: "app"; readonly app: RegisteredAppView; readonly root: string | null }
+  | { readonly kind: "none" };
+
+export function composeApps(entries: readonly RegisteredAppView[]): RegisteredAppsTable {
+  const sorted = [...entries].sort((a, b) => a.plugin.localeCompare(b.plugin));
+  const byId = new Map<string, RegisteredAppView>();
+  const byRoot = new Map<string, RegisteredAppView>();
+  let firstGlobal: RegisteredAppView | undefined;
+  for (const e of sorted) {
+    if (!byId.has(e.id)) byId.set(e.id, e);
+    if (e.root) {
+      if (!byRoot.has(e.root)) byRoot.set(e.root, e);
+    } else if (!firstGlobal) {
+      firstGlobal = e;
+    }
+  }
+  return { byId, byRoot, firstGlobal };
+}
+export function keepsApp(app: RegisteredAppView, path: readonly Pick<LocatePathRow, "kind">[]): boolean {
+  return app.root === undefined || path.some((r) => r.kind === app.root);
+}
+function _rootOfApp(app: RegisteredAppView, path: readonly LocatePathRow[]): string | null {
+  if (app.root === undefined) return null;
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (path[i]!.kind === app.root) return path[i]!.id;
+  }
+  return null;
+}
+export function pickApp(face: Exclude<RouteFace, { kind: "settings" }>, path: readonly LocatePathRow[], apps?: RegisteredAppsTable): AppPick {
+  if (!apps) return { kind: "loading" };
+  if (face.kind === "view") return { kind: "none" };
+  const asked = face.kind === "app" ? apps.byId.get(face.app) : undefined;
+  if (asked) return { kind: "app", app: asked, root: _rootOfApp(asked, path) };
+  for (let i = path.length - 1; i >= 0; i--) {
+    const anchored = apps.byRoot.get(path[i]!.kind);
+    if (anchored) return { kind: "app", app: anchored, root: path[i]!.id };
+  }
+  return { kind: "none" };
+}
+export function pickHomeApp(asked: string | undefined, installDefault: string | null | undefined, apps?: RegisteredAppsTable): AppPick {
+  if (!apps) return { kind: "loading" };
+  if (asked && apps.byId.has(asked)) return { kind: "app", app: apps.byId.get(asked)!, root: null };
+  if (installDefault === undefined) return { kind: "loading" };
+  const app = (installDefault ? apps.byId.get(installDefault) : undefined) ?? apps.firstGlobal;
+  return app ? { kind: "app", app, root: null } : { kind: "none" };
+}
+
+// Upstream: apps/p4/plugins/things/view-order.ts:49-101 (orderWorkspace, workspaceChoices, orderThing, thingChoices, orderParty).
+export type ViewWhere = "page" | "tab";
+export interface ViewOrderEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly nests: boolean;
+  readonly area: "main" | "page";
+}
+export type OrderedView<E> =
+  | { readonly kind: "view"; readonly entry: E }
+  | { readonly kind: "settings" }
+  | { readonly kind: "none" };
+
+export function workspaceChoices(
+  facts: { kindOwn: readonly ViewOrderEntry[]; forKind: readonly ViewOrderEntry[]; forEvery: readonly ViewOrderEntry[] },
+  where: ViewWhere
+): readonly ViewOrderEntry[] {
+  const seen = new Set<string>();
+  const out: ViewOrderEntry[] = [];
+  for (const list of [facts.kindOwn, facts.forKind, facts.forEvery]) {
+    for (const e of list) {
+      if (where === "tab" && !e.nests) continue;
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      out.push(e);
+    }
+  }
+  return out;
+}
+export function orderWorkspace(
+  facts: {
+    asked?: string;
+    opensWith?: string;
+    kindOwn: readonly ViewOrderEntry[];
+    forKind: readonly ViewOrderEntry[];
+    forEvery: readonly ViewOrderEntry[];
+  },
+  where: ViewWhere
+): OrderedView<ViewOrderEntry> {
+  const choices = workspaceChoices(facts, where);
+  const byId = new Map(choices.map((e) => [e.id, e]));
+  if (facts.asked && byId.has(facts.asked)) return { kind: "view", entry: byId.get(facts.asked)! };
+  if (facts.opensWith && byId.has(facts.opensWith)) return { kind: "view", entry: byId.get(facts.opensWith)! };
+  return choices.length > 0 ? { kind: "view", entry: choices[0]! } : { kind: "settings" };
+}
+export function thingChoices(facts: { kindOwn: readonly ViewOrderEntry[]; ifaceOwn: readonly ViewOrderEntry[] }): readonly ViewOrderEntry[] {
+  const seen = new Set<string>();
+  const out: ViewOrderEntry[] = [];
+  for (const list of [facts.kindOwn, facts.ifaceOwn]) {
+    for (const e of list) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      out.push(e);
+    }
+  }
+  return out;
+}
+export function orderThing(facts: { asked?: string; opensWith?: string; kindOwn: readonly ViewOrderEntry[]; ifaceOwn: readonly ViewOrderEntry[] }): OrderedView<ViewOrderEntry> {
+  const choices = thingChoices(facts);
+  const byId = new Map(choices.map((e) => [e.id, e]));
+  if (facts.asked && byId.has(facts.asked)) return { kind: "view", entry: byId.get(facts.asked)! };
+  if (facts.opensWith && byId.has(facts.opensWith)) return { kind: "view", entry: byId.get(facts.opensWith)! };
+  return choices.length > 0 ? { kind: "view", entry: choices[0]! } : { kind: "settings" };
+}
+export function orderParty<E extends { readonly id: string }>(facts: { asked?: string; views: readonly E[] }): OrderedView<E> {
+  if (facts.asked) {
+    const found = facts.views.find((e) => e.id === facts.asked);
+    if (found) return { kind: "view", entry: found };
+  }
+  return facts.views.length > 0 ? { kind: "view", entry: facts.views[0]! } : { kind: "none" };
+}
+
+// Upstream: apps/p4/plugins/things/hosted-route.ts:45-65 (parsePiece, sameSegments).
+export interface RouteShape<R> {
+  parse(piece: readonly string[]): { readonly value: R; readonly inner: readonly string[] } | undefined;
+  format(value: R): readonly string[];
+}
+export function sameSegments(a: readonly string[], b: readonly string[]): boolean {
+  return a === b || (a.length === b.length && a.every((s, i) => s === b[i]));
+}
+export function parsePiece<R>(shape: RouteShape<R> | undefined, piece: readonly string[]): { readonly value: R; readonly inner: readonly string[]; readonly malformed?: readonly string[] } {
+  if (!shape) return { value: undefined as R, inner: [], malformed: piece.length === 0 ? undefined : [] };
+  const read = shape.parse(piece);
+  if (read) return { ...read, malformed: undefined };
+  const start = shape.parse([])!;
+  return { ...start, malformed: [...shape.format(start.value), ...start.inner] };
+}
+
+// Upstream: apps/p4/plugins/coding/app-route.ts:14 (codingRoute).
+export const codingRouteShape: RouteShape<"main" | "settings"> = {
+  parse(piece) {
+    if (piece.length === 0) return { value: "main", inner: [] };
+    if (piece[0] === "~settings") {
+      if (piece.length > 1) return undefined;
+      return { value: "settings", inner: [] };
+    }
+    return { value: "main", inner: piece };
+  },
+  format(value) {
+    return value === "settings" ? ["~settings"] : [];
+  },
+};
+
+// Upstream: apps/p4/plugins/things/page-view.ts:96-230 (canonicalizeTargetAddress).
+export function targetPathOf(pathIds: readonly string[], target: LocateTarget, face: RouteFace, piece: readonly string[] = []): string {
+  const base = "/w/" + pathIds.map(encodeURIComponent).join("/");
+  let suffix = "";
+  if (target.kind === "thing") suffix = "/t/" + encodeURIComponent(target.thing);
+  else if (target.kind === "person") suffix = "/p/" + encodeURIComponent(target.person);
+  else if (target.kind === "group") suffix = "/g/" + encodeURIComponent(target.group);
+  let tail = "";
+  let qs = "";
+  if (face.kind === "settings") {
+    tail = "/settings";
+  } else {
+    if (piece.length > 0) tail = "/-/" + piece.map(encodeURIComponent).join("/");
+    if (face.kind === "app") qs = "?app=" + encodeURIComponent(face.app);
+    else if (face.kind === "view") qs = "?view=" + encodeURIComponent(face.view);
+  }
+  return base + suffix + tail + qs;
+}
+
+// Upstream: apps/p4/plugins/things/who-may.ts:95-98 (toggled).
+export function toggledCellValue(local: "none" | "given" | "withheld", others: boolean, on: boolean): "none" | "given" | "withheld" {
+  if (on) return local === "withheld" && others ? "none" : "given";
+  return others ? "withheld" : "none";
+}
+
+// Upstream: apps/p4/plugins/chrome/me-page.tsx:32-144 (MePage).
+export function renderMePage(container: HTMLElement): () => void {
+  container.innerHTML = "";
+  const root = document.createElement("div");
+  root.className = "pg-me-page";
+  root.dataset.me = "";
+  let disposed = false;
+  let nextCursor = "";
+  let loading = true;
+  let pageData: any = null;
+  let personData: any = null;
+  const errHandle = createActionError();
+
+  const render = () => {
+    if (disposed) return;
+    root.innerHTML = "";
+    const me = pageData?.me;
+    const head = document.createElement("header");
+    head.className = "pg-me-head";
+    const h1 = document.createElement("h1");
+    h1.className = "pg-me-title";
+    h1.textContent = me?.name || "Your page";
+    if (me?.owner) {
+      const chip = document.createElement("span");
+      chip.className = "pg-chip";
+      chip.dataset.meOwner = "";
+      chip.textContent = "Owner";
+      h1.append(" ", chip);
+    }
+    const hint = document.createElement("p");
+    hint.className = "pg-me-hint";
+    hint.textContent = "Only you see this page.";
+    head.append(h1, hint);
+    root.append(head);
+
+    // PersonDetails (upstream apps/p4/plugins/things/person-details.tsx:17-68).
+    if (me?.person && personData) {
+      const detailsSec = document.createElement("section");
+      detailsSec.className = "pg-me-section";
+      detailsSec.dataset.personDetails = me.person;
+      if (personData.canRename) {
+        const renameField = createRenameField({
+          label: "Name",
+          value: personData.person?.name || me.name || "",
+          onRename: async (nextName: string) => {
+            const res = await apiFetch<any>("/api/things/persons/" + encodeURIComponent(me.person), {
+              method: "PATCH",
+              body: JSON.stringify({ name: nextName }),
+            });
+            if (res?.person) {
+              personData.person = res.person;
+              if (pageData?.me) pageData.me.name = res.person.name;
+              render();
+            }
+          },
+        });
+        detailsSec.append(renameField.el);
+      }
+      const gHead = document.createElement("h2");
+      gHead.className = "pg-me-sec-title";
+      gHead.textContent = "Groups";
+      detailsSec.append(gHead);
+      const groups: any[] = Array.isArray(personData.groups) ? personData.groups : [];
+      if (groups.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "pg-me-hint";
+        empty.textContent = "Not in any group.";
+        detailsSec.append(empty);
+      } else {
+        const tbl = document.createElement("table");
+        tbl.className = "pg-me-table";
+        for (const g of groups) {
+          const tr = document.createElement("tr");
+          const td1 = document.createElement("td");
+          td1.textContent = g.name || g.group;
+          const td2 = document.createElement("td");
+          td2.textContent = g.source?.kind || "manual";
+          tr.append(td1, td2);
+          tbl.append(tr);
+        }
+        detailsSec.append(tbl);
+      }
+      root.append(detailsSec);
+    }
+
+    // Your sign-ins (upstream apps/p4/plugins/chrome/me-page.tsx:56-144).
+    const sec = document.createElement("section");
+    sec.className = "pg-me-section";
+    sec.dataset.signIns = "";
+    const sh = document.createElement("h2");
+    sh.className = "pg-me-sec-title";
+    sh.textContent = "Your sign-ins";
+    const sd = document.createElement("p");
+    sd.className = "pg-me-hint";
+    sd.textContent = "Every browser and device signed in as you. End one you no longer use.";
+    sec.append(sh, sd, errHandle.el);
+
+    const rows: any[] = Array.isArray(pageData?.rows) ? pageData.rows : [];
+    const own = String(pageData?.ownSignIn || "");
+    if (!loading) {
+      const tbl = document.createElement("table");
+      tbl.className = "pg-me-table";
+      tbl.dataset.signInList = "";
+      const tbody = document.createElement("tbody");
+      const fmtWhen = (ms: number) => {
+        if (!ms) return "";
+        try { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms)); }
+        catch { return new Date(ms).toISOString(); }
+      };
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        tr.dataset.signIn = row.id;
+        const tdInfo = document.createElement("td");
+        const nameEl = document.createElement("div");
+        nameEl.className = "pg-me-signin-name";
+        nameEl.textContent = row.label ? row.label : "A browser";
+        if (own && row.id === own) {
+          const badge = document.createElement("span");
+          badge.className = "pg-chip";
+          badge.dataset.thisBrowser = "";
+          badge.textContent = "This browser";
+          nameEl.append(" ", badge);
+        }
+        const metaEl = document.createElement("div");
+        metaEl.className = "pg-me-signin-meta";
+        const parts: string[] = [];
+        if (row.via) parts.push(row.via);
+        if (row.created) parts.push("since " + fmtWhen(row.created));
+        if (row.lastUsed) parts.push("last used " + fmtWhen(row.lastUsed));
+        metaEl.textContent = parts.join(" · ");
+        tdInfo.append(nameEl, metaEl);
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "pg-me-signin-act";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pg-btn-secondary";
+        if (own && row.id === own) {
+          btn.dataset.signInOut = "";
+          btn.textContent = "Sign out";
+          btn.onclick = async () => {
+            btn.disabled = true;
+            errHandle.clear();
+            try {
+              const tok = (() => { try { return (localStorage.getItem("p4.sign-in") || "").trim(); } catch { return ""; } })();
+              if (tok) {
+                const resp = await fetch("/_p4/sign-out", { method: "POST", headers: { Authorization: "Bearer " + tok } });
+                if (!resp.ok && resp.status !== 401) {
+                  errHandle.set(resp.status === 403
+                    ? "This sign-in can't be ended here: another sign-in provider made it."
+                    : "Signing out didn't work. Check the connection and try again.");
+                  btn.disabled = false;
+                  return;
+                }
+              }
+              try { localStorage.removeItem("p4.sign-in"); } catch {}
+              window.location.replace("/_p4/sign-in/owner/");
+            } catch (e: any) {
+              errHandle.set(e?.message || "Signing out didn't work. Check the connection and try again.");
+              btn.disabled = false;
+            }
+          };
+        } else {
+          btn.dataset.signInEnd = row.id;
+          btn.textContent = "End";
+          btn.onclick = async () => {
+            btn.disabled = true;
+            errHandle.clear();
+            try {
+              await apiFetch("/api/me/sign-ins/" + encodeURIComponent(row.id), { method: "DELETE" });
+              pageData.rows = rows.filter((r: any) => r.id !== row.id);
+              render();
+            } catch (e: any) {
+              errHandle.set(e?.message || "Could not end sign-in.");
+              btn.disabled = false;
+            }
+          };
+        }
+        tdAct.append(btn);
+        tr.append(tdInfo, tdAct);
+        tbody.append(tr);
+      }
+      tbl.append(tbody);
+      sec.append(tbl);
+      if (pageData?.moreAfter && nextCursor) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "pg-btn-secondary";
+        moreBtn.dataset.signInsMore = "";
+        moreBtn.textContent = "More";
+        moreBtn.onclick = () => void load(true);
+        sec.append(moreBtn);
+      }
+    }
+    root.append(sec);
+  };
+
+  const load = async (append = false) => {
+    errHandle.clear();
+    try {
+      const q = append && nextCursor ? "?after=" + encodeURIComponent(nextCursor) : "";
+      const res = await apiFetch<any>("/api/me/sign-ins" + q);
+      if (disposed) return;
+      if (append && pageData) {
+        pageData.rows = [...(pageData.rows || []), ...(res.rows || [])];
+        pageData.moreAfter = Boolean(res.moreAfter);
+      } else {
+        pageData = res;
+      }
+      nextCursor = String(res.next || "");
+      loading = false;
+      if (!append && res?.me?.person) {
+        apiFetch<any>("/api/things/persons/" + encodeURIComponent(res.me.person))
+          .then((pd) => { if (!disposed) { personData = pd; render(); } })
+          .catch(() => {});
+      }
+      render();
+    } catch (e: any) {
+      loading = false;
+      errHandle.set(e?.message || "Failed to load sign-ins.");
+      render();
+    }
+  };
+
+  container.append(root);
+  render();
+  void load(false);
+  return () => { disposed = true; };
+}
+
+// Upstream: apps/p4/plugins/things/share-and-ticks.tsx:62-450 (ShareAndTicks / WhoMay).
+export function openWhoMaySheet(workspace: string, thing: string, title: string, triggerEl?: HTMLElement | null): void {
+  const wrap = document.createElement("div");
+  wrap.dataset.thingsManage = "share";
+  const errHandle = createActionError();
+  const body = document.createElement("div");
+  wrap.append(errHandle.el, body);
+  let disposed = false;
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      const qs = new URLSearchParams();
+      if (workspace) qs.set("workspace", workspace);
+      if (thing) qs.set("thing", thing);
+      const snap = await apiFetch<any>("/api/things/who-may?" + qs.toString());
+      if (disposed) return;
+      body.innerHTML = "";
+      const cols: any[] = Array.isArray(snap?.columns) ? snap.columns : [];
+      const lines: any[] = Array.isArray(snap?.lines) ? snap.lines : [];
+      const tbl = document.createElement("table");
+      tbl.className = "pg-me-table";
+      const thead = document.createElement("thead");
+      const hr = document.createElement("tr");
+      const h0 = document.createElement("th");
+      h0.textContent = "Party";
+      hr.append(h0);
+      for (const c of cols) {
+        const th = document.createElement("th");
+        th.textContent = c.tick;
+        hr.append(th);
+      }
+      thead.append(hr);
+      const tbody = document.createElement("tbody");
+      for (const line of lines) {
+        const tr = document.createElement("tr");
+        const tdP = document.createElement("td");
+        tdP.textContent = line.name || line.partyKey;
+        tr.append(tdP);
+        for (const cell of (line.cells || [])) {
+          const td = document.createElement("td");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pg-btn-secondary";
+          btn.dataset.look = cell.local === "withheld" ? "withheld" : cell.local === "given" ? "given" : (cell.effective ? "inherited" : "empty");
+          btn.textContent = cell.local === "withheld" ? "✕" : (cell.effective ? "✓" : "·");
+          btn.disabled = !snap.canManage;
+          btn.onclick = async () => {
+            btn.disabled = true;
+            errHandle.clear();
+            const nextVal = cell.local === "none" ? "given" : (cell.local === "given" ? "withheld" : "none");
+            try {
+              await apiFetch("/api/things/who-may", {
+                method: "PUT",
+                body: JSON.stringify({ workspace: snap.workspace, thing: snap.thing, party: line.party, tick: cell.tick, value: nextVal }),
+              });
+              await load();
+            } catch (e: any) {
+              errHandle.set(e?.message || "Could not update permission.");
+              btn.disabled = false;
+            }
+          };
+          td.append(btn);
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+      tbl.append(thead, tbody);
+      body.append(tbl);
+    } catch (e: any) {
+      errHandle.set(e?.message || "Failed to load permissions.");
+    }
+  };
+  openSheetFrame({ title: title || "Who may", children: wrap, triggerEl, onClose: () => { disposed = true; } });
+  void load();
+}
+
+// Upstream: apps/p4/plugins/things/invite-dialog.tsx:28-150 (Invite dialog).
+export function openInviteSheet(workspace: string, workspaceName: string, triggerEl?: HTMLElement | null): void {
+  const wrap = document.createElement("div");
+  wrap.dataset.thingsInvite = workspace || "";
+  const errHandle = createActionError();
+  let role: "member" | "guest" = "member";
+  let uses: "one" | "several" = "one";
+  let days = 7;
+  let guestsOut = false;
+  let pending = false;
+
+  const noteInput = document.createElement("input");
+  noteInput.type = "text";
+  noteInput.className = "pg-form-input";
+  noteInput.dataset.thingsInviteNote = "";
+  noteInput.placeholder = "Optional note (e.g. for Leo)";
+
+  const roleSel = document.createElement("select");
+  roleSel.className = "pg-form-input";
+  roleSel.innerHTML = '<option value="member">Member</option><option value="guest">Guest</option>';
+  roleSel.onchange = () => { role = roleSel.value === "guest" ? "guest" : "member"; guestsOut = false; syncBtn(); };
+
+  const usesSel = document.createElement("select");
+  usesSel.className = "pg-form-input";
+  usesSel.innerHTML = '<option value="one">One use</option><option value="several">Several uses</option>';
+  usesSel.onchange = () => { uses = usesSel.value === "several" ? "several" : "one"; };
+
+  const daysSel = document.createElement("select");
+  daysSel.className = "pg-form-input";
+  daysSel.innerHTML = '<option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option>';
+  daysSel.onchange = () => { days = Number(daysSel.value) || 7; };
+
+  const guestsNotice = document.createElement("div");
+  guestsNotice.dataset.thingsInviteGuestsOut = "";
+  guestsNotice.hidden = true;
+  guestsNotice.textContent = "Guests were taken out of this workspace. Put Guests back to make a guest link.";
+
+  const goBtn = document.createElement("button");
+  goBtn.type = "button";
+  goBtn.className = "pg-btn-primary";
+  goBtn.dataset.thingsInviteGo = "";
+  const syncBtn = () => {
+    guestsNotice.hidden = !(guestsOut && role === "guest");
+    goBtn.textContent = guestsOut && role === "guest" ? "Put Guests back and make the link" : "Make link";
+    goBtn.disabled = pending;
+  };
+  syncBtn();
+
+  const outBox = document.createElement("div");
+  outBox.hidden = true;
+
+  goBtn.onclick = async () => {
+    pending = true;
+    errHandle.clear();
+    syncBtn();
+    try {
+      if (guestsOut && role === "guest") {
+        await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace, action: "putGuestsBack" }) });
+        guestsOut = false;
+      }
+      const res = await apiFetch<any>("/api/things/invites", {
+        method: "POST",
+        body: JSON.stringify({
+          workspace,
+          role,
+          uses,
+          note: noteInput.value.trim(),
+          expires: days * 24 * 60 * 60 * 1000,
+        }),
+      });
+      const fullUrl = new URL(res.url, window.location.origin).href;
+      outBox.innerHTML = "";
+      const lbl = document.createElement("p");
+      lbl.dataset.thingsInviteFor = "";
+      lbl.textContent = res.note ? ("Invite link for " + res.note) : "Invite link";
+      const urlInput = document.createElement("input");
+      urlInput.type = "text";
+      urlInput.readOnly = true;
+      urlInput.className = "pg-form-input";
+      urlInput.dataset.thingsInviteUrl = "";
+      urlInput.value = fullUrl;
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "pg-btn-secondary";
+      copyBtn.dataset.thingsInviteCopy = "";
+      copyBtn.textContent = "Copy";
+      copyBtn.onclick = () => { void navigator.clipboard?.writeText(fullUrl).catch(() => {}); };
+      outBox.append(lbl, urlInput, copyBtn);
+      outBox.hidden = false;
+    } catch (e: any) {
+      if (role === "guest" && String(e?.message || "").toLowerCase().includes("guests")) {
+        guestsOut = true;
+      } else {
+        errHandle.set(e?.message || "Could not create invite link.");
+      }
+    } finally {
+      pending = false;
+      syncBtn();
+    }
+  };
+
+  wrap.append(noteInput, roleSel, usesSel, daysSel, guestsNotice, errHandle.el, goBtn, outBox);
+  openSheetFrame({ title: "Invite to " + (workspaceName || "Pi"), children: wrap, triggerEl, onClose: () => {} });
+}
+
+// Upstream: apps/p4/plugins/things/who-is-here.tsx:57-330 (WhoIsHere).
+export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | null): void {
+  const wrap = document.createElement("div");
+  wrap.dataset.thingsWhoIsHere = workspace || "";
+  const errHandle = createActionError();
+  const body = document.createElement("div");
+  wrap.append(errHandle.el, body);
+  let disposed = false;
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      const qs = workspace ? "?workspace=" + encodeURIComponent(workspace) : "";
+      const snap = await apiFetch<any>("/api/things/people" + qs);
+      if (disposed) return;
+      body.innerHTML = "";
+
+      const bar = document.createElement("div");
+      bar.className = "pg-me-bar";
+      const showsLbl = document.createElement("label");
+      const showsCb = document.createElement("input");
+      showsCb.type = "checkbox";
+      showsCb.dataset.thingsShowsPeople = "";
+      showsCb.checked = Boolean(snap.showsPeople);
+      showsCb.disabled = !snap.canHide;
+      showsCb.onchange = async () => {
+        try {
+          await apiFetch("/api/things/people", { method: "PATCH", body: JSON.stringify({ workspace: snap.workspace, showsPeople: showsCb.checked }) });
+          await load();
+        } catch (e: any) { errHandle.set(e?.message || "Failed to update."); }
+      };
+      showsLbl.append(showsCb, " Show people from above");
+      bar.append(showsLbl);
+
+      if (snap.canManage) {
+        const invBtn = document.createElement("button");
+        invBtn.type = "button";
+        invBtn.className = "pg-btn-secondary";
+        invBtn.textContent = "Invite";
+        invBtn.onclick = () => openInviteSheet(snap.workspace, snap.name, invBtn);
+
+        const grpBtn = document.createElement("button");
+        grpBtn.type = "button";
+        grpBtn.className = "pg-btn-secondary";
+        grpBtn.textContent = "Make group";
+        grpBtn.onclick = () => {
+          const gWrap = document.createElement("div");
+          gWrap.dataset.thingsMakeGroupSheet = "";
+          const gIn = document.createElement("input");
+          gIn.type = "text";
+          gIn.className = "pg-form-input";
+          gIn.placeholder = "Group name";
+          const gGo = document.createElement("button");
+          gGo.type = "button";
+          gGo.className = "pg-btn-primary";
+          gGo.textContent = "Make group";
+          const gErr = createActionError();
+          gWrap.append(gIn, gGo, gErr.el);
+          const gSheet = openSheetFrame({ title: "Make group", children: gWrap, triggerEl: grpBtn, onClose: () => {} });
+          gGo.onclick = async () => {
+            const name = gIn.value.trim();
+            if (!name) return;
+            gGo.disabled = true;
+            try {
+              await apiFetch("/api/things/groups", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, name }) });
+              gSheet.close();
+              await load();
+            } catch (e: any) { gErr.set(e?.message || "Could not make group."); gGo.disabled = false; }
+          };
+        };
+
+        const wmBtn = document.createElement("button");
+        wmBtn.type = "button";
+        wmBtn.className = "pg-btn-secondary";
+        wmBtn.textContent = "Who may";
+        wmBtn.onclick = () => openWhoMaySheet(snap.workspace, snap.workspace, "Who may", wmBtn);
+
+        bar.append(invBtn, grpBtn, wmBtn);
+      }
+      body.append(bar);
+
+      const people: any[] = Array.isArray(snap.people) ? snap.people : [];
+      if (people.length === 0) {
+        const emp = document.createElement("p");
+        emp.className = "pg-me-hint";
+        emp.textContent = "Nobody here yet.";
+        body.append(emp);
+      } else {
+        const tbl = document.createElement("table");
+        tbl.className = "pg-me-table";
+        for (const p of people) {
+          const tr = document.createElement("tr");
+          const td1 = document.createElement("td");
+          td1.textContent = p.name || p.partyKey;
+          if (p.owner) {
+            const chip = document.createElement("span");
+            chip.className = "pg-chip";
+            chip.textContent = "Owner";
+            td1.append(" ", chip);
+          }
+          if (p.guests) {
+            const desc = document.createElement("div");
+            desc.className = "pg-me-hint";
+            desc.textContent = "Everyone who joined by a guest link";
+            td1.append(desc);
+          }
+          const td2 = document.createElement("td");
+          if (snap.canManage && !p.owner) {
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "pg-btn-secondary";
+            rm.textContent = "Take out";
+            rm.onclick = async () => {
+              try {
+                await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, action: "takeOut", party: p.party }) });
+                await load();
+              } catch (e: any) { errHandle.set(e?.message || "Could not remove."); }
+            };
+            td2.append(rm);
+          }
+          tr.append(td1, td2);
+          tbl.append(tr);
+        }
+        body.append(tbl);
+      }
+    } catch (e: any) {
+      errHandle.set(e?.message || "Failed to load people.");
+    }
+  };
+  openSheetFrame({ title: "Who is here", children: wrap, triggerEl, onClose: () => { disposed = true; } });
+  void load();
+}
 `
 
 const piggyWebEntryTS = `import "./tokens.css";
@@ -4638,7 +5450,7 @@ function createPiggyShell(): PiggyShell & {
       let tab = params.get("tab") || "";
       let session = params.get("session") || "";
       const viewId = params.get("viewId") || params.get("inspector") || "";
-      if (!route && ["home", "coding", "admin", "sessions", "plugins"].includes(seg0)) {
+      if (!route && ["home", "coding", "admin", "sessions", "plugins", "me"].includes(seg0)) {
         route = seg0;
       }
       if (seg0 === "admin" && seg1 && !tab) {
@@ -5394,6 +6206,14 @@ function createPiggyShell(): PiggyShell & {
       adminScroll.style.cssText = "flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;";
       renderAdminRoute(adminScroll);
       mainEl.appendChild(adminScroll);
+      return;
+    }
+    if (state.activeRoute === "me") {
+      const meScroll = document.createElement("div");
+      meScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding:18px 24px;";
+      const cleanup = piggyWebAPI.renderMePage(meScroll);
+      if (typeof cleanup === "function") skinRouteCleanup = cleanup;
+      mainEl.appendChild(meScroll);
       return;
     }
     const mainScroll = document.createElement("div");

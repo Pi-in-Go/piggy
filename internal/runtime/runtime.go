@@ -266,6 +266,7 @@ type Runtime struct {
 	signInProviders *signin.ProviderRegistry
 	signInOwnerLink *signin.OwnerLink
 	signInCtrl      *signin.SignInsController
+	signInsClient   *signin.SignInsClient
 	extraFacets     []chordhost.HostFacet
 	sessionAccess   SessionAccessChecker
 	version         string
@@ -665,6 +666,25 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 					return info.Person, info.Name, nil
 				}
 				r.signInProviders.Register(signin.PluginName, signin.NewOwnerProvider(r.signInOwnerLink, ownerFn, flowClient))
+				if signInsRef, err := app.Host.Get(startCtx, signin.SignIns, delta.NewJsonObject(0), chordhost.GetOptions{}); err == nil {
+					signInsClient := signin.NewSignInsClient(signInsRef)
+					r.mu.Lock()
+					r.signInsClient = signInsClient
+					r.mu.Unlock()
+					authResolver := func(ctx context.Context, req chordhttp.HttpRequest) (*base.P4Principal, error) {
+						tok := signin.ExtractRequestToken(req.Headers())
+						if tok == "" {
+							return nil, nil
+						}
+						return signInsClient.Verify(ctx, tok)
+					}
+					r.signInProviders.Register(signin.PluginName, signin.NewInviteProvider(
+						signin.WorldInviteAdapter{World: r.thingsWorld},
+						flowClient,
+						signInsClient,
+						authResolver,
+					))
+				}
 			}
 		}
 	}
@@ -870,6 +890,13 @@ func (r *Runtime) SignInController() *signin.SignInsController {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.signInCtrl
+}
+
+// SignInsClient returns the local SignInsClient for p4.sign-in.sign-ins (nil if Chord disabled).
+func (r *Runtime) SignInsClient() *signin.SignInsClient {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.signInsClient
 }
 
 // SignInLinks returns the per-SignInId link/resource revocation registry.

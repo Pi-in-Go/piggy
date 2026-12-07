@@ -161,6 +161,11 @@ func (s *Server) handleThingsLocate(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
 		return
 	}
+	caller, _, ok := s.callerForRequest(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	q := r.URL.Query()
 	ws := strings.TrimSpace(q.Get("workspace"))
 	thingID := strings.TrimSpace(q.Get("thing"))
@@ -182,6 +187,6 @@ func (s *Server) handleThingsLocate(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "specify at most one of thing, person, or group")
 		return
 	}
-	ans := s.cfg.Runtime.LocateTarget(ws, thingID, personID, groupID, under)
+	ans := s.cfg.Runtime.LocateTarget(caller, ws, thingID, personID, groupID, under)
 	writeJSON(w, http.StatusOK, ans)
 }

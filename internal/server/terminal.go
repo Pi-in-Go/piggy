@@ -288,6 +288,16 @@ func (s *Server) buildTerminalEnv() []string {
 }
 
 func (s *Server) requireTerminalLoopbackOrOptIn(w http.ResponseWriter, r *http.Request) bool {
+	// Terminals are strictly owner-only: refuse any authenticated non-owner principal even on loopback
+	// or when --allow-remote-terminal is enabled.
+	if s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+			if _, p, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && p != nil && !s.isOwnerPrincipal(p) {
+				writeJSONError(w, http.StatusForbidden, "owner access required")
+				return false
+			}
+		}
+	}
 	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) && !s.cfg.AllowRemoteTerminal {
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"ok":        false,

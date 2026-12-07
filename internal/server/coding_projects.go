@@ -41,14 +41,14 @@ func (s *Server) handleCodingProjects(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "invalid json request body")
 			return
 		}
-		folder := strings.TrimSpace(req.Folder)
-		if !strings.HasPrefix(folder, "/") || len(folder) > runtime.MaxCodingProjectFolder {
-			writeJSONError(w, http.StatusBadRequest, "A full path, starting with /.")
+		cleanFolder, err := runtime.ValidateAbsFolderPath(req.Folder)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		absFolder, err := filepath.Abs(folder)
+		absFolder, err := filepath.Abs(cleanFolder)
 		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "A full path, starting with /.")
+			writeJSONError(w, http.StatusBadRequest, runtime.FullPathRequiredMessage())
 			return
 		}
 		resolvedFolder, err := filepath.EvalSymlinks(absFolder)

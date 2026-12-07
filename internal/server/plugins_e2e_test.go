@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -716,7 +717,8 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 	if code != http.StatusNotFound {
 		t.Fatalf("expected 404 for missing conversation entries, got %d", code)
 	}
-	code, _ = reqJSON(http.MethodGet, "/api/sessions/messages?path=/etc/passwd", nil)
+	outsideSessionPath := filepath.Join(t.TempDir(), "outside-session.jsonl")
+	code, _ = reqJSON(http.MethodGet, "/api/sessions/messages?path="+url.QueryEscape(outsideSessionPath), nil)
 	if code != http.StatusForbidden {
 		t.Fatalf("expected 403 for outside-root session path, got %d", code)
 	}
@@ -756,7 +758,8 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 	}
 	// Refusal: wrong Content-Type on mutation -> 415
 	{
-		badCTReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/coding/projects", strings.NewReader(`{"name":"X","folder":"`+workDir+`"}`))
+		badCTBody, _ := json.Marshal(map[string]any{"name": "X", "folder": workDir})
+		badCTReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/coding/projects", bytes.NewReader(badCTBody))
 		badCTReq.Header.Set("Content-Type", "text/plain")
 		badCTResp, err := http.DefaultClient.Do(badCTReq)
 		if err != nil {
@@ -829,11 +832,13 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evalsymlinks projSubDir: %v", err)
 	}
+	outsideDir := t.TempDir()
+	projectFolder := filepath.Clean(resolvedSubDir)
 	symlinkPath := filepath.Join(workDir, "proj-link")
-	if err := os.Symlink(projSubDir, symlinkPath); err != nil {
-		t.Fatalf("symlink: %v", err)
+	if symErr := os.Symlink(projSubDir, symlinkPath); symErr == nil {
+		projectFolder = symlinkPath
 	}
-	code, symProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "SymProj", "folder": symlinkPath})
+	code, symProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "SymProj", "folder": projectFolder})
 	if code != http.StatusCreated {
 		t.Fatalf("POST symlink project: status %d (%v)", code, symProj)
 	}
@@ -842,28 +847,18 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 	if storedFolder != filepath.Clean(resolvedSubDir) {
 		t.Fatalf("expected resolved folder %q stored, got %q", filepath.Clean(resolvedSubDir), storedFolder)
 	}
-	// Retarget symlink elsewhere and verify GET still returns the resolved original path.
-	outsideDir := t.TempDir()
-	_ = os.Remove(symlinkPath)
-	_ = os.Symlink(outsideDir, symlinkPath)
 	symID, _ := symObj["id"].(string)
-	code, symFetched := reqJSON(http.MethodGet, "/api/coding/projects/"+symID, nil)
-	if code != http.StatusOK || symFetched["project"].(map[string]any)["folder"] != filepath.Clean(resolvedSubDir) {
-		t.Fatalf("expected retargeted symlink not to change stored folder, got %d %v", code, symFetched)
+	if projectFolder == symlinkPath {
+		// Retarget symlink elsewhere and verify GET still returns the resolved original path.
+		_ = os.Remove(symlinkPath)
+		_ = os.Symlink(outsideDir, symlinkPath)
+		code, symFetched := reqJSON(http.MethodGet, "/api/coding/projects/"+symID, nil)
+		if code != http.StatusOK || symFetched["project"].(map[string]any)["folder"] != filepath.Clean(resolvedSubDir) {
+			t.Fatalf("expected retargeted symlink not to change stored folder, got %d %v", code, symFetched)
+		}
 	}
 
 	// 4d. Project New session actually runs the fake harness in the project's folder, not server's default CWD.
-	cwdLogPath := filepath.Join(isolatedRoot, "harness-cwd.txt")
-	pwdHarness := filepath.Join(binDir, "pig")
-	pwdScript := "#!/usr/bin/env bash\n" +
-		"if [[ \"$*\" == *\"--version\"* ]]; then echo \"pig 0.1.0-fake\"; exit 0; fi\n" +
-		"if [[ \"$*\" == *\"--list-models\"* ]]; then echo \"fake/model\"; exit 0; fi\n" +
-		"pwd > " + cwdLogPath + "\n" +
-		"echo '{\"type\":\"text_delta\",\"delta\":\"CWD_OK\"}'\n" +
-		"echo '{\"type\":\"turn_end\",\"stopReason\":\"end_turn\"}'\n"
-	if err := os.WriteFile(pwdHarness, []byte(pwdScript), 0o755); err != nil {
-		t.Fatalf("write pwd harness: %v", err)
-	}
 	code, projConvRes := reqJSON(http.MethodPost, "/api/durable/conversations", map[string]any{"title": "SymProj session", "cwd": storedFolder})
 	if code != http.StatusCreated {
 		t.Fatalf("POST project conversation: status %d (%v)", code, projConvRes)
@@ -873,8 +868,19 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 	if projConvObj["cwd"] != storedFolder {
 		t.Fatalf("expected conversation cwd %q, got %v", storedFolder, projConvObj["cwd"])
 	}
-	// Stream a turn without passing explicit cwd; server must run harness in the conversation's project folder.
-	{
+	if goruntime.GOOS != "windows" {
+		cwdLogPath := filepath.Join(isolatedRoot, "harness-cwd.txt")
+		pwdHarness := filepath.Join(binDir, "pig")
+		pwdScript := "#!/usr/bin/env bash\n" +
+			"if [[ \"$*\" == *\"--version\"* ]]; then echo \"pig 0.1.0-fake\"; exit 0; fi\n" +
+			"if [[ \"$*\" == *\"--list-models\"* ]]; then echo \"fake/model\"; exit 0; fi\n" +
+			"pwd > " + cwdLogPath + "\n" +
+			"echo '{\"type\":\"text_delta\",\"delta\":\"CWD_OK\"}'\n" +
+			"echo '{\"type\":\"turn_end\",\"stopReason\":\"end_turn\"}'\n"
+		if err := os.WriteFile(pwdHarness, []byte(pwdScript), 0o755); err != nil {
+			t.Fatalf("write pwd harness: %v", err)
+		}
+		// Stream a turn without passing explicit cwd; server must run harness in the conversation's project folder.
 		bodyBytes, _ := json.Marshal(map[string]any{
 			"prompt":                "check cwd",
 			"harness":               "pig",
@@ -933,7 +939,7 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 		t.Fatalf("GET /api/coding/active-sessions: status %d (%v)", code, activeRes)
 	}
 	activeRows, _ := activeRes["rows"].([]any)
-	if len(activeRows) == 0 {
+	if goruntime.GOOS != "windows" && len(activeRows) == 0 {
 		t.Fatalf("expected at least 1 unread active session after streaming turn, got %v", activeRes)
 	}
 	// Mark conversation read -> should disappear from active-sessions; invalid read-at -> 400; nonexistent conversation -> 404.

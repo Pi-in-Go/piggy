@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-
 	"github.com/MichaelKinsy/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/things"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
 )
 
 const (
@@ -25,6 +25,41 @@ const (
 	MaxCodingProjectModel   = 200
 	MaxCodingProjectMachine = 200
 )
+
+// FullPathRequiredMessage returns the validation error text when a folder path is not absolute.
+// Upstream apps/p4/plugins/coding/messages.ts:27 uses "A full path, starting with /." (POSIX);
+// on Windows we avoid mentioning "/" so users know drive paths like C:\project are expected.
+func FullPathRequiredMessage() string {
+	if goruntime.GOOS == "windows" {
+		return "A full path is required."
+	}
+	return "A full path, starting with /."
+}
+
+// ValidateAbsFolderPath checks that raw is a clean, unambiguous absolute directory path
+// on the current OS, refusing drive-relative paths (e.g. C:foo), UNC paths (\\server\share),
+// extended-length / device prefixes (\\?\..., \\.\...), and NUL bytes.
+func ValidateAbsFolderPath(raw string) (string, error) {
+	folder := strings.TrimSpace(raw)
+	if folder == "" || len(folder) > MaxCodingProjectFolder || strings.ContainsRune(folder, '\x00') {
+		return "", errors.New(FullPathRequiredMessage())
+	}
+	if goruntime.GOOS == "windows" {
+		// Refuse UNC paths (\\server\share or //server/share) and extended/device prefixes (\\?\, \\.\).
+		if strings.HasPrefix(folder, `\\`) || strings.HasPrefix(folder, "//") {
+			return "", errors.New(FullPathRequiredMessage())
+		}
+	}
+	// filepath.IsAbs returns false for Windows drive-relative paths like "C:foo" and root-relative "\foo".
+	if !filepath.IsAbs(folder) {
+		return "", errors.New(FullPathRequiredMessage())
+	}
+	cleanFolder := filepath.Clean(folder)
+	if !filepath.IsAbs(cleanFolder) || len(cleanFolder) > MaxCodingProjectFolder {
+		return "", errors.New(FullPathRequiredMessage())
+	}
+	return cleanFolder, nil
+}
 
 // CodingProject is one Project workspace below the Coding workspace,
 // backed by *things.World (<dataDir>/things.db).
@@ -198,21 +233,17 @@ func (r *Runtime) CreateCodingProject(name, folder, model, machine string) (Codi
 	if len(machine) > MaxCodingProjectMachine {
 		return CodingProject{}, fmt.Errorf("project machine must be at most %d characters", MaxCodingProjectMachine)
 	}
-	folder = strings.TrimSpace(folder)
-	if !strings.HasPrefix(folder, "/") || len(folder) > MaxCodingProjectFolder {
-		return CodingProject{}, errors.New("A full path, starting with /.")
-	}
-	cleanFolder := filepath.Clean(folder)
-	if !strings.HasPrefix(cleanFolder, "/") {
-		return CodingProject{}, errors.New("A full path, starting with /.")
+	cleanFolder, err := ValidateAbsFolderPath(folder)
+	if err != nil {
+		return CodingProject{}, err
 	}
 	resolvedFolder, err := filepath.EvalSymlinks(cleanFolder)
 	if err != nil {
 		return CodingProject{}, fmt.Errorf("folder not accessible: %w", err)
 	}
-	resolvedFolder = filepath.Clean(resolvedFolder)
-	if len(resolvedFolder) > MaxCodingProjectFolder || !strings.HasPrefix(resolvedFolder, "/") {
-		return CodingProject{}, errors.New("A full path, starting with /.")
+	resolvedFolder, err = ValidateAbsFolderPath(resolvedFolder)
+	if err != nil {
+		return CodingProject{}, err
 	}
 	// Confine directory verification with os.Root on the resolved path so a retargeted symlink cannot escape.
 	root, err := os.OpenRoot(resolvedFolder)

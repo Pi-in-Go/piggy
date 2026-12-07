@@ -1434,15 +1434,22 @@ export default defineFacet(() => {
 				folderInput.type = "text";
 				folderInput.className = "pg-form-input";
 				folderInput.dataset.codingFolder = "";
-				folderInput.placeholder = "/home/you/project";
-				folderInput.setAttribute("aria-label", "Folder");
+				const isAbsFolderPath = (p: string): boolean => {
+					const s = (p || "").trim();
+					if (!s) return false;
+					if (s.startsWith("/")) return !s.startsWith("//");
+					return /^[A-Za-z]:[\\/]/.test(s);
+				};
 				const curCwd = (sh && typeof sh.getState === "function" && sh.getState()?.cwd) || "";
-				if (typeof curCwd === "string" && curCwd.startsWith("/")) {
+				const looksWindows = typeof curCwd === "string" && /^[A-Za-z]:[\\/]/.test(curCwd);
+				folderInput.placeholder = looksWindows ? "C:\\Users\\you\\project" : "/home/you/project";
+				folderInput.setAttribute("aria-label", "Folder");
+				if (typeof curCwd === "string" && isAbsFolderPath(curCwd)) {
 					folderInput.value = curCwd;
 				}
 				const folderDesc = document.createElement("span");
 				folderDesc.className = "pg-form-desc";
-				folderDesc.textContent = "A full path, starting with /.";
+				folderDesc.textContent = looksWindows ? "A full path is required." : "A full path, starting with /.";
 				folderField.append(folderLbl, folderInput, folderDesc);
 
 				const submitBtn = document.createElement("button");
@@ -1453,7 +1460,7 @@ export default defineFacet(() => {
 				let pending = false;
 				const syncReady = () => {
 					const named = nameInput.value.trim() !== "";
-					const full = folderInput.value.trim().startsWith("/");
+					const full = isAbsFolderPath(folderInput.value);
 					nameDesc.hidden = named;
 					folderDesc.hidden = full;
 					submitBtn.disabled = !named || !full || pending;

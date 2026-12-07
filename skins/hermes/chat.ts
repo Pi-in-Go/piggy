@@ -225,12 +225,12 @@ export function renderChatPane(
   };
   container.appendChild(scrollBtn);
 
-  // Pending Approval / Clarify / Form Stack wired to live PiggyShell interactive API
+  // Pending Approval / Clarify / Form Stack wired strictly to live PiggyShell interactive API
   const shellPending =
     typeof shell.getPendingRequests === "function"
       ? shell.getPendingRequests()
       : shellState.pendingRequests || [];
-  if (shellPending.length > 0 || s.pendingApprovals.length > 0) {
+  if (shellPending.length > 0) {
     const stack = document.createElement("section");
     stack.className = "hd-approval-stack";
     stack.setAttribute("data-hermes-approval-stack", "1");
@@ -279,7 +279,10 @@ export function renderChatPane(
           b.className = cls;
           b.textContent = label;
           b.onclick = () => {
-            void shell.respondApproval(req.id, choice, choice === "deny" ? reasonInput.value.trim() || undefined : undefined);
+            shell
+              .respondApproval(req.id, choice, choice === "deny" ? reasonInput.value.trim() || undefined : undefined)
+              .then(() => store.notify(`Approval sent: ${choice}`))
+              .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
           };
           actions.appendChild(b);
         }
@@ -292,7 +295,12 @@ export function renderChatPane(
           b.type = "button";
           b.className = "hd-btn";
           b.textContent = opt.label;
-          b.onclick = () => void shell.respondClarify(req.id, opt.id || opt.label);
+          b.onclick = () => {
+            shell
+              .respondClarify(req.id, opt.id || opt.label)
+              .then(() => store.notify(`Answered: ${opt.label}`))
+              .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+          };
           actions.appendChild(b);
         }
         const freeInput = document.createElement("input");
@@ -301,25 +309,35 @@ export function renderChatPane(
         freeInput.style.cssText =
           "border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);font-size:0.72rem;flex:1;";
         freeInput.placeholder = "Type your answer…";
+        const submitClarify = () => {
+          const val = freeInput.value.trim();
+          if (!val) return;
+          shell
+            .respondClarify(req.id, val)
+            .then(() => store.notify("Clarification sent"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
         freeInput.onkeydown = (e) => {
-          if (e.key === "Enter" && freeInput.value.trim()) {
-            void shell.respondClarify(req.id, freeInput.value.trim());
-          }
+          if (e.key === "Enter") submitClarify();
         };
         const sendAns = document.createElement("button");
         sendAns.type = "button";
         sendAns.className = "hd-btn hd-btn-primary";
         sendAns.textContent = "Submit";
-        sendAns.onclick = () => void shell.respondClarify(req.id, freeInput.value.trim());
+        sendAns.onclick = submitClarify;
         const skipBtn = document.createElement("button");
         skipBtn.type = "button";
         skipBtn.className = "hd-btn";
         skipBtn.textContent = "Skip";
-        skipBtn.onclick = () => void shell.cancelRequest(req.id);
+        skipBtn.onclick = () => {
+          shell
+            .cancelRequest(req.id)
+            .then(() => store.notify("Request cancelled"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
         actions.append(freeInput, sendAns, skipBtn);
         card.appendChild(actions);
       } else {
-        // Form / elicitation request
         const formInput = document.createElement("input");
         formInput.type = "text";
         formInput.className = "hd-search-input";
@@ -338,49 +356,24 @@ export function renderChatPane(
             const parsed = JSON.parse(formInput.value);
             if (parsed && typeof parsed === "object") vals = parsed as Record<string, unknown>;
           } catch {}
-          void shell.respondForm(req.id, vals);
+          shell
+            .respondForm(req.id, vals)
+            .then(() => store.notify("Form submitted"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
         };
         const cancelBtn = document.createElement("button");
         cancelBtn.type = "button";
         cancelBtn.className = "hd-btn";
         cancelBtn.textContent = "Cancel";
-        cancelBtn.onclick = () => void shell.cancelRequest(req.id);
+        cancelBtn.onclick = () => {
+          shell
+            .cancelRequest(req.id)
+            .then(() => store.notify("Request cancelled"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
         actions.append(submitForm, cancelBtn);
         card.append(formInput, actions);
       }
-      stack.appendChild(card);
-    }
-
-    for (const req of s.pendingApprovals) {
-      const card = document.createElement("div");
-      card.className = "hd-approval-card";
-      card.innerHTML = `
-        <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:600;">
-          ${ICONS.shield(14)}
-          <span>${escapeHtml(req.title)}</span>
-        </div>
-        <pre style="margin:0;padding:6px 8px;border-radius:4px;background:var(--dt-card);border:1px solid var(--dt-border);font-family:var(--dt-font-mono);font-size:0.72rem;overflow-x:auto;">${escapeHtml(req.command)}</pre>
-      `;
-      const actions = document.createElement("div");
-      actions.className = "hd-approval-actions";
-      const respond = (choice: string) => {
-        store.set({ pendingApprovals: store.get().pendingApprovals.filter((r) => r.id !== req.id) });
-        store.notify(`Approval "${req.title}": ${choice}`);
-      };
-      for (const [label, choice, cls] of [
-        ["Allow once", "once", "hd-btn hd-btn-primary"],
-        ["Allow session", "session", "hd-btn"],
-        ["Always", "always", "hd-btn"],
-        ["Deny", "deny", "hd-btn hd-btn-danger"],
-      ] as const) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = cls;
-        b.textContent = label;
-        b.onclick = () => respond(choice);
-        actions.appendChild(b);
-      }
-      card.appendChild(actions);
       stack.appendChild(card);
     }
     container.appendChild(stack);
@@ -643,15 +636,21 @@ function renderMessageItem(
       actions.appendChild(forkBtn);
     }
 
-    // Transcript detail metadata (tokens & cost from new ShellState ChatMessage fields)
-    if (msg.tokens || typeof msg.cost === "number") {
+    // Transcript detail metadata (uncached input, cacheRead, output, cost, durationMs from ShellState)
+    if (msg.tokens || typeof msg.cost === "number" || typeof msg.durationMs === "number") {
       const metaParts: string[] = [];
       if (msg.tokens) {
-        const totalTok = (msg.tokens.input || 0) + (msg.tokens.output || 0);
-        if (totalTok > 0) metaParts.push(`${totalTok.toLocaleString()} tok`);
+        const parts: string[] = [];
+        if (typeof msg.tokens.input === "number" && msg.tokens.input > 0) parts.push(`${msg.tokens.input.toLocaleString()} in`);
+        if (typeof msg.tokens.cacheRead === "number" && msg.tokens.cacheRead > 0) parts.push(`${msg.tokens.cacheRead.toLocaleString()} cached`);
+        if (typeof msg.tokens.output === "number" && msg.tokens.output > 0) parts.push(`${msg.tokens.output.toLocaleString()} out`);
+        if (parts.length > 0) metaParts.push(parts.join(" / "));
       }
       if (typeof msg.cost === "number" && msg.cost > 0) {
         metaParts.push(`$${msg.cost.toFixed(4)}`);
+      }
+      if (typeof msg.durationMs === "number" && msg.durationMs > 0) {
+        metaParts.push(msg.durationMs >= 1000 ? `${(msg.durationMs / 1000).toFixed(1)}s` : `${Math.round(msg.durationMs)}ms`);
       }
       if (metaParts.length > 0) {
         const metaSpan = document.createElement("span");
@@ -661,7 +660,6 @@ function renderMessageItem(
         actions.appendChild(metaSpan);
       }
     }
-
     turn.appendChild(actions);
   }
 
@@ -809,28 +807,6 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     }
     inner.appendChild(stack);
   }
-  // 2. Prompt Queue panel (when follow-up prompts are queued while streaming)
-  if (s.queue.length > 0) {
-    const qBar = document.createElement("div");
-    qBar.className = "hd-queue-bar";
-    qBar.setAttribute("data-hermes-queue", "1");
-    for (const item of s.queue) {
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
-      row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Queued: ${escapeHtml(
-        item.text
-      )}</span>`;
-      const rmBtn = document.createElement("button");
-      rmBtn.type = "button";
-      rmBtn.className = "hd-icon-btn";
-      rmBtn.innerHTML = ICONS.close(11);
-      rmBtn.onclick = () => store.set({ queue: store.get().queue.filter((q) => q.id !== item.id) });
-      row.appendChild(rmBtn);
-      qBar.appendChild(row);
-    }
-    inner.appendChild(qBar);
-  }
-
   // 3. Composer Input Surface
   const surface = document.createElement("div");
   surface.className = "hd-composer-surface";
@@ -933,29 +909,28 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
 
     if (shellState.streaming) {
       if (shellState.activeRunId && typeof shell.steerRun === "function") {
-        void shell.steerRun(shellState.activeRunId, fullText, "steer");
-        store.set({ draft: "", attachments: [] });
-        store.notify("Steered active run");
-        return;
+        shell
+          .steerRun(shellState.activeRunId, fullText, "steer")
+          .then(() => {
+            store.set({ draft: "", attachments: [] });
+            store.notify("Steered active run");
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
       }
-      store.set({
-        queue: [...store.get().queue, { id: String(Date.now()), text: fullText, createdAt: Date.now() }],
-        draft: "",
-        attachments: [],
-      });
-      store.notify("Queued prompt for next turn");
       return;
     }
 
     const hist = [...store.get().promptHistory, raw].slice(-40);
     store.set({ draft: "", attachments: [], promptHistory: hist, historyIndex: -1 });
-    void shell.sendPrompt(fullText, {
-      harness: shellState.activeHarness,
-      model: shellState.activeModel,
-      cwd: shellState.cwd,
-      durableConversationId: shellState.activeDurableId || undefined,
-      interactive: true,
-    });
+    shell
+      .sendPrompt(fullText, {
+        harness: shellState.activeHarness,
+        model: shellState.activeModel,
+        cwd: shellState.cwd,
+        durableConversationId: shellState.activeDurableId || undefined,
+        interactive: true,
+      })
+      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
   };
 
   ta.oninput = () => {
@@ -1051,32 +1026,31 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   };
   controls.appendChild(modelPill);
 
-  const effortLabels: Record<string, string> = {
-    off: "Off",
-    low: "Low",
-    medium: "Medium",
-    high: "High",
-    xhigh: "Max",
-  };
-  if (hasModel) {
+  const thinkingLevels = Array.isArray(shellState.thinkingLevels) ? shellState.thinkingLevels : [];
+  if (thinkingLevels.length > 0) {
+    const activeLevel = shellState.thinkingLevel || thinkingLevels[0];
     const reasonPill = document.createElement("button");
     reasonPill.type = "button";
     reasonPill.className = "hd-pill-btn";
-    reasonPill.setAttribute("aria-label", `Effort: ${effortLabels[s.reasoningEffort] || s.reasoningEffort}`);
+    reasonPill.setAttribute("aria-label", `Thinking: ${activeLevel}`);
     reasonPill.setAttribute("data-hermes-reasoning-pill", "1");
-    reasonPill.innerHTML = `<span>${escapeHtml(effortLabels[s.reasoningEffort] || s.reasoningEffort)}</span>${ICONS.chevronDown(10)}`;
+    reasonPill.innerHTML = `<span>${escapeHtml(activeLevel)}</span>${ICONS.chevronDown(10)}`;
     reasonPill.onclick = (e) => {
       const rect = reasonPill.getBoundingClientRect();
-      const levels = ["off", "low", "medium", "high", "xhigh"] as const;
       store.set({
         contextMenu: {
           x: Math.max(8, rect.left - 20),
-          y: Math.max(12, rect.top - 160),
-          items: levels.map((lvl) => ({
+          y: Math.max(12, rect.top - Math.min(220, thinkingLevels.length * 28 + 16)),
+          items: thinkingLevels.map((lvl) => ({
             id: `eff:${lvl}`,
-            label: effortLabels[lvl],
-            checked: s.reasoningEffort === lvl,
-            onSelect: () => store.set({ reasoningEffort: lvl }),
+            label: lvl,
+            checked: activeLevel === lvl,
+            onSelect: () => {
+              shell
+                .setThinkingLevel(lvl)
+                .then(() => store.notify(`Thinking level: ${lvl}`))
+                .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+            },
           })),
         },
       });
@@ -1084,40 +1058,39 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     };
     controls.appendChild(reasonPill);
   }
-  const micBtn = document.createElement("button");
-  micBtn.type = "button";
-  micBtn.className = "hd-tb-btn";
-  micBtn.title = "Dictation";
-  micBtn.innerHTML = ICONS.mic(14);
-  micBtn.onclick = () => store.notify("Voice dictation requires host audio API");
-  controls.appendChild(micBtn);
 
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
   sendBtn.className = "hd-send-btn";
   const hasPayload = Boolean(s.draft.trim() || s.attachments.length > 0);
   const isStop = shellState.streaming && !hasPayload;
-  const isVoiceIdle = !shellState.streaming && !hasPayload;
   sendBtn.setAttribute("data-stop", String(isStop));
-  sendBtn.style.borderRadius = isVoiceIdle ? "50%" : "4px";
-  if (isVoiceIdle) {
-    sendBtn.style.background = "var(--ui-text-quaternary)";
-    sendBtn.style.color = "var(--dt-background)";
-  }
-  sendBtn.title = isStop ? "Stop (Esc)" : isVoiceIdle ? "Start voice conversation" : shellState.streaming ? "Queue message" : "Send (Enter)";
-  sendBtn.innerHTML = isStop ? ICONS.stop(12) : isVoiceIdle ? ICONS.voiceWave(14) : ICONS.send(14);
+  sendBtn.disabled = !shellState.streaming && !hasPayload;
+  sendBtn.style.opacity = sendBtn.disabled ? "0.45" : "1";
+  sendBtn.title = isStop ? "Stop (Esc)" : shellState.streaming ? "Steer active run" : "Send (Enter)";
+  sendBtn.innerHTML = isStop ? ICONS.stop(12) : ICONS.send(14);
   sendBtn.onclick = () => {
-    if (isStop) shell.stopRun(shellState.activeRunId || undefined);
-    else if (isVoiceIdle) store.notify("Voice conversation requires host audio API");
-    else submitCurrent();
+    if (isStop) {
+      shell
+        .stopRun(shellState.activeRunId || undefined)
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    } else {
+      submitCurrent();
+    }
   };
   controls.appendChild(sendBtn);
-  // Inline @file and /command completion popover
   surface.style.position = "relative";
   const draftTail = s.draft.split(/\s+/).pop() || "";
   if (draftTail.startsWith("@") && (shellState.workspaceFiles || []).length > 0) {
     const needle = draftTail.slice(1).toLowerCase();
-    const matches = (shellState.workspaceFiles || []).filter((f) => f.toLowerCase().includes(needle)).slice(0, 8);
+    const filePaths = (shellState.workspaceFiles as unknown[]).map((e) =>
+      typeof e === "string"
+        ? e
+        : e && typeof e === "object" && "path" in e && typeof e.path === "string"
+        ? e.path
+        : String(e ?? "")
+    );
+    const matches = filePaths.filter((f) => f.toLowerCase().includes(needle)).slice(0, 8);
     if (matches.length > 0) {
       const pop = document.createElement("div");
       pop.className = "hd-trigger-popover";
@@ -1144,7 +1117,6 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       { cmd: "/theme", desc: "Switch theme preset" },
       { cmd: "/settings", desc: "Open settings" },
       { cmd: "/review", desc: "Open git review pane" },
-      { cmd: "/terminal", desc: "Toggle bottom terminal" },
     ].filter((c) => c.cmd.startsWith(draftTail.toLowerCase()));
     if (cmds.length > 0) {
       const pop = document.createElement("div");
@@ -1157,11 +1129,15 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
         b.innerHTML = `<span>${escapeHtml(c.cmd)}</span><span class="hd-kbd">${escapeHtml(c.desc)}</span>`;
         b.onclick = () => {
           store.set({ draft: "" });
-          if (c.cmd === "/new") shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
-          else if (c.cmd === "/theme") store.set({ overlay: "palette", palettePage: "theme", paletteQuery: "" });
-          else if (c.cmd === "/settings") store.set({ overlay: "settings" });
-          else if (c.cmd === "/review") store.set({ rightOpen: true, rightTab: "review" });
-          else if (c.cmd === "/terminal") store.set({ terminalOpen: !store.get().terminalOpen });
+          if (c.cmd === "/new") {
+            void shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
+          } else if (c.cmd === "/theme") {
+            store.set({ overlay: "palette", palettePage: "theme", paletteQuery: "" });
+          } else if (c.cmd === "/settings") {
+            store.set({ overlay: "settings" });
+          } else if (c.cmd === "/review") {
+            store.set({ rightOpen: true, rightTab: "review" });
+          }
         };
         pop.appendChild(b);
       }

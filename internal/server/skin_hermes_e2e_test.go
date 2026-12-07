@@ -189,7 +189,6 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-clarify-card",
 		"data-hermes-scroll-bottom",
 		"data-hermes-right-rail",
-		"data-hermes-terminal",
 		"data-hermes-statusbar",
 		"data-hermes-palette",
 		"data-hermes-settings",
@@ -198,11 +197,14 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-review-ship-bar",
 		"data-hermes-msg-usage",
 		"data-hermes-tool-group",
+		"thinkingLevels",
+		"thinkingLevel",
+		"setThinkingLevel",
+		"durationMs",
 		"getPendingRequests",
 		"respondApproval",
 		"respondClarify",
 		"respondForm",
-		"renameSession",
 		"archiveSession",
 		"deleteSession",
 		"steerRun",
@@ -376,5 +378,64 @@ esac
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for interactive stream completion")
+	}
+}
+
+func TestSkinHermesThinkingLevelReachesHarness(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(isoRoot, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+
+	// Fake pig-hermes echoes its CLI arguments so we verify --thinking high reaches the harness.
+	fakeBin := filepath.Join(binDir, "pig-hermes")
+	script := "#!/bin/sh\nprintf '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"ARGS:%s\"}}\\n' \"$*\"\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig-hermes: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "hermes-thinking",
+		IsolatedRoot: isoRoot,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	reqBody := `{"harness":"pig-hermes","prompt":"think hard","thinkingLevel":"high"}`
+	resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(reqBody))
+	if err != nil {
+		t.Fatalf("POST /api/chat/stream: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/chat/stream = %d body=%s", resp.StatusCode, string(body))
+	}
+	if !strings.Contains(string(body), "--thinking high") {
+		t.Fatalf("expected --thinking high in harness args, got: %s", string(body))
 	}
 }

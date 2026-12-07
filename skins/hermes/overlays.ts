@@ -45,18 +45,7 @@ const SETTINGS_NAV: Array<{ id: SettingsTab; label: string; group: string }> = [
   { id: "model", label: "Model", group: "General" },
   { id: "chat", label: "Chat", group: "General" },
   { id: "appearance", label: "Appearance", group: "General" },
-  { id: "workspace", label: "Workspace", group: "General" },
-  { id: "safety", label: "Safety", group: "General" },
-  { id: "browser", label: "Browser", group: "Capabilities" },
-  { id: "memory", label: "Memory & Context", group: "Capabilities" },
-  { id: "voice", label: "Voice", group: "Capabilities" },
-  { id: "providers", label: "Providers", group: "Connections" },
-  { id: "gateway", label: "Gateways", group: "Connections" },
-  { id: "web-access", label: "Web Access", group: "Connections" },
   { id: "keybinds", label: "Keybinds", group: "System" },
-  { id: "keys-vault", label: "Keys & Vault", group: "System" },
-  { id: "notifications", label: "Notifications", group: "System" },
-  { id: "sessions-backup", label: "Sessions & Backup", group: "System" },
   { id: "plugins", label: "Plugins", group: "System" },
   { id: "about", label: "About", group: "System" },
 ];
@@ -256,12 +245,6 @@ function renderCommandPalette(
         run: () => store.set({ rightOpen: !s.rightOpen, overlay: null }),
       },
       {
-        id: "toggle-term",
-        label: "Toggle Terminal Deck",
-        meta: "⌃`",
-        run: () => store.set({ terminalOpen: !s.terminalOpen, overlay: null }),
-      },
-      {
         id: "flip-panes",
         label: "Flip Sidebar Sides",
         meta: "⌘\\",
@@ -277,7 +260,7 @@ function renderCommandPalette(
         },
       },
     ];
-    for (const preset of ["default", "focus", "basic", "terminal", "quad"] as LayoutPreset[]) {
+    for (const preset of ["default", "focus", "basic"] as LayoutPreset[]) {
       baseActions.push({
         id: `layout:${preset}`,
         label: `Layout preset: ${preset}`,
@@ -462,12 +445,17 @@ function renderSettingsOverlay(
   main.style.cssText = "flex:1;min-width:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px;";
 
   if (s.settingsTab === "model") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Model & Harness</h3>
+    const activeMod = (shellState.models || []).find((m) => m.id === shellState.activeModel);
+    const ctxStr =
+      typeof activeMod?.contextWindow === "number" && activeMod.contextWindow > 0
+        ? ` · Context window: ${activeMod.contextWindow.toLocaleString()} tok`
+        : "";
+    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Model &amp; Harness</h3>
       <p style="margin:0;font-size:0.78rem;color:var(--ui-text-tertiary);">Active harness: <code>${escapeHtml(
         shellState.activeHarness || "pig-hermes"
-      )}</code> · Active model: <code>${escapeHtml(shellState.activeModel || "default")}</code></p>`;
+      )}</code> · Active model: <code>${escapeHtml(shellState.activeModel || "none")}</code>${escapeHtml(ctxStr)}</p>`;
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:8px;align-items:center;";
+    row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
     const pickBtn = document.createElement("button");
     pickBtn.type = "button";
     pickBtn.className = "hd-btn hd-btn-primary";
@@ -475,6 +463,29 @@ function renderSettingsOverlay(
     pickBtn.onclick = () => store.set({ overlay: "model-picker" });
     row.appendChild(pickBtn);
     main.appendChild(row);
+
+    const levels = Array.isArray(shellState.thinkingLevels) ? shellState.thinkingLevels : [];
+    if (levels.length > 0) {
+      const lbl = document.createElement("div");
+      lbl.style.cssText = "font-size:0.78rem;font-weight:600;margin-top:6px;";
+      lbl.textContent = "Thinking level";
+      const lvlRow = document.createElement("div");
+      lvlRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+      for (const lvl of levels) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = (shellState.thinkingLevel || levels[0]) === lvl ? "hd-btn hd-btn-primary" : "hd-btn";
+        b.textContent = lvl;
+        b.onclick = () => {
+          shell
+            .setThinkingLevel(lvl)
+            .then(() => store.notify(`Thinking level: ${lvl}`))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
+        lvlRow.appendChild(b);
+      }
+      main.append(lbl, lvlRow);
+    }
   } else if (s.settingsTab === "appearance") {
     main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Appearance</h3>`;
     const modeRow = document.createElement("div");
@@ -522,19 +533,6 @@ function renderSettingsOverlay(
       mkToggle("Show tool activity rows", s.showToolActivity, () => store.set({ showToolActivity: !s.showToolActivity })),
       mkToggle("Hide inline code diffs", s.hideCodeDiffs, () => store.set({ hideCodeDiffs: !s.hideCodeDiffs }))
     );
-  } else if (s.settingsTab === "safety") {
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Safety & Approvals</h3>`;
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:6px;";
-    for (const mode of ["manual", "smart", "off"] as const) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = s.approvalMode === mode ? "hd-btn hd-btn-primary" : "hd-btn";
-      b.textContent = `Approvals: ${mode}`;
-      b.onclick = () => store.set({ approvalMode: mode });
-      row.appendChild(b);
-    }
-    main.appendChild(row);
   } else if (s.settingsTab === "keybinds") {
     main.innerHTML = `<h3 style="margin:0;font-size:1rem;">Keybinds</h3>`;
     const table = document.createElement("table");
@@ -558,7 +556,12 @@ function renderSettingsOverlay(
     applyBtn.className = "hd-btn";
     applyBtn.style.alignSelf = "flex-start";
     applyBtn.textContent = "Reload & Apply Plugins";
-    applyBtn.onclick = () => shell.applyPlugins();
+    applyBtn.onclick = () => {
+      shell
+        .applyPlugins()
+        .then(() => store.notify("Plugins applied"))
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    };
     main.appendChild(applyBtn);
   } else if (s.settingsTab === "about") {
     main.innerHTML = `<h3 style="margin:0;font-size:1rem;">About PiG · Piggy</h3>
@@ -573,13 +576,6 @@ function renderSettingsOverlay(
       shell.setActiveSkin(null);
     };
     main.appendChild(resetSkin);
-  } else {
-    const meta = SETTINGS_NAV.find((t) => t.id === s.settingsTab);
-    main.innerHTML = `<h3 style="margin:0;font-size:1rem;">${escapeHtml(meta?.label || s.settingsTab)}</h3>
-      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-tertiary);">Workspace CWD: <code>${escapeHtml(
-        shellState.cwd || "."
-      )}</code></p>
-      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-tertiary);">Additional backend settings for this section are tracked in <code>SHELL-REQUESTS.md</code> where Piggy's shell API does not yet expose dedicated config endpoints.</p>`;
   }
 
   split.append(nav, main);
@@ -717,21 +713,12 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
-    // Cmd+\ -> Flip sidebar sides; Cmd+Shift+\ -> Layout edit mode
-    if (mod && e.key === "\\") {
+    // Cmd+\ -> Flip sidebar sides
+    if (mod && !e.shiftKey && e.key === "\\") {
       e.preventDefault();
-      if (e.shiftKey) store.set({ layoutEditMode: !store.get().layoutEditMode });
-      else store.set({ panesFlipped: !store.get().panesFlipped });
+      store.set({ panesFlipped: !store.get().panesFlipped });
       return;
     }
-
-    // Ctrl+` -> Toggle terminal deck
-    if (e.ctrlKey && e.key === "`") {
-      e.preventDefault();
-      store.set({ terminalOpen: !store.get().terminalOpen });
-      return;
-    }
-
     // Cmd+Shift+M -> Model picker
     if (mod && e.shiftKey && e.key.toLowerCase() === "m") {
       e.preventDefault();

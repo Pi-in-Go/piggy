@@ -20,7 +20,7 @@ import {
 import { renderChatPane } from "./chat";
 import { ICONS } from "./icons";
 import { attachKeybinds, renderOverlays, WEB_KEYBINDS } from "./overlays";
-import { renderLeftSidebar, renderRightRail, renderTerminalDeck } from "./panes";
+import { renderLeftSidebar, renderRightRail } from "./panes";
 import { createHermesStore, type HermesStore } from "./state";
 import { HERMES_SKIN_CSS } from "./styles";
 import { HARNESS_ID, NOUS_DARK_TOKENS, NOUS_LIGHT_TOKENS, SKIN_ID, THEME_PRESETS } from "./tokens";
@@ -314,7 +314,7 @@ export default defineFacet((host) => {
           const layoutBtn = document.createElement("button");
           layoutBtn.type = "button";
           layoutBtn.className = "hd-tb-btn";
-          layoutBtn.setAttribute("data-active", String(s.layoutEditMode));
+          layoutBtn.setAttribute("data-active", "false");
           layoutBtn.title = "Layout presets (⌘-Click to reset)";
           layoutBtn.innerHTML = ICONS.layout(14);
           layoutBtn.onclick = (e) => {
@@ -332,8 +332,6 @@ export default defineFacet((host) => {
                   { id: "lay-def", label: "Preset: Default", checked: s.layoutPreset === "default", onSelect: () => store.applyPreset("default") },
                   { id: "lay-foc", label: "Preset: Focus", checked: s.layoutPreset === "focus", onSelect: () => store.applyPreset("focus") },
                   { id: "lay-bas", label: "Preset: Basic", checked: s.layoutPreset === "basic", onSelect: () => store.applyPreset("basic") },
-                  { id: "lay-trm", label: "Preset: Terminal", checked: s.layoutPreset === "terminal", onSelect: () => store.applyPreset("terminal") },
-                  { id: "lay-qud", label: "Preset: Quad", checked: s.layoutPreset === "quad", onSelect: () => store.applyPreset("quad") },
                 ],
               },
             });
@@ -389,8 +387,7 @@ export default defineFacet((host) => {
         mainCol.className = "hd-main-col";
         const mainContent = document.createElement("div");
         mainContent.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
-        const termDeck = document.createElement("section");
-        mainCol.append(mainContent, termDeck);
+        mainCol.append(mainContent);
 
         const rightSash = document.createElement("div");
         rightSash.className = "hd-sash-v";
@@ -420,7 +417,6 @@ export default defineFacet((host) => {
 
           renderLeftSidebar(leftAside, shell, st, store);
           renderRightRail(rightAside, shell, st, store);
-          renderTerminalDeck(termDeck, store);
           renderStatusbar(statusbar, shell, store);
 
           if (st.activeRoute === "hermes-capabilities") {
@@ -434,14 +430,6 @@ export default defineFacet((host) => {
                <div style="margin-top:8px;"><strong>Available harnesses (${(st.harnesses || []).length}):</strong> ${(st.harnesses || [])
                  .map((h) => `<code>${escapeHtml(h.id)}</code>`)
                  .join(", ") || "none"}</div>`,
-              shell
-            );
-          } else if (st.activeRoute === "hermes-messaging") {
-            renderWorkspaceSubpage(
-              mainContent,
-              "Messaging",
-              "Platform bridges and pairing status",
-              `<div>No messaging bridges configured in this Piggy runtime. See <code>SHELL-REQUESTS.md</code> for gateway bridge APIs.</div>`,
               shell
             );
           } else if (st.activeRoute === "hermes-artifacts") {
@@ -483,13 +471,6 @@ export default defineFacet((host) => {
         label: "Capabilities",
         render(el, ctx) {
           renderWorkspaceSubpage(el, "Capabilities", "Plugins and harnesses", "", ctx.shell);
-        },
-      },
-      {
-        id: "hermes-messaging",
-        label: "Messaging",
-        render(el, ctx) {
-          renderWorkspaceSubpage(el, "Messaging", "Platform bridges", "", ctx.shell);
         },
       },
       {

@@ -32,22 +32,17 @@ export function renderLeftSidebar(
   el.setAttribute("data-open", String(s.leftOpen));
   el.style.setProperty("--hd-left-width", `${s.leftWidth}px`);
 
-  // Top SESSIONS / BOTS tab strip matching upstream
+  // Top SESSIONS tab strip
   const tabRow = document.createElement("div");
   tabRow.className = "hd-sidebar-tabs";
   tabRow.setAttribute("data-hermes-sidebar-tabs", "1");
-  for (const [id, label] of [
-    ["sessions", "SESSIONS"],
-    ["bots", "BOTS"],
-  ] as const) {
-    const tBtn = document.createElement("button");
-    tBtn.type = "button";
-    tBtn.className = "hd-pane-tab";
-    tBtn.setAttribute("data-active", String(s.sidebarTab === id));
-    tBtn.textContent = label;
-    tBtn.onclick = () => store.set({ sidebarTab: id });
-    tabRow.appendChild(tBtn);
-  }
+  const tBtn = document.createElement("button");
+  tBtn.type = "button";
+  tBtn.className = "hd-pane-tab";
+  tBtn.setAttribute("data-active", "true");
+  tBtn.textContent = "SESSIONS";
+  tBtn.onclick = () => shell.setRoute("coding");
+  tabRow.appendChild(tBtn);
   el.appendChild(tabRow);
 
   // Top nav items: New session (with keycap chips ⌘ N), Capabilities, Messaging, Artifacts, Scheduled jobs
@@ -63,8 +58,10 @@ export function renderLeftSidebar(
       kbdChips: ["⌘", "N"],
       active: false,
       onClick: () => {
-        shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
-        shell.setRoute("coding");
+        shell
+          .createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel })
+          .then(() => shell.setRoute("coding"))
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
       },
     },
     {
@@ -76,14 +73,6 @@ export function renderLeftSidebar(
       onClick: () => shell.setRoute("hermes-capabilities"),
     },
     {
-      id: "messaging",
-      label: "Messaging",
-      icon: ICONS.message(15),
-      kbdChips: [] as string[],
-      active: shellState.activeRoute === "hermes-messaging",
-      onClick: () => shell.setRoute("hermes-messaging"),
-    },
-    {
       id: "artifacts",
       label: "Artifacts",
       icon: ICONS.artifacts(15),
@@ -91,16 +80,7 @@ export function renderLeftSidebar(
       active: shellState.activeRoute === "hermes-artifacts",
       onClick: () => shell.setRoute("hermes-artifacts"),
     },
-    {
-      id: "cron",
-      label: "Scheduled jobs",
-      icon: ICONS.cron(15),
-      kbdChips: [] as string[],
-      active: shellState.activeRoute === "hermes-cron",
-      onClick: () => shell.setRoute("hermes-cron"),
-    },
   ];
-
   for (const item of navItems) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -159,13 +139,18 @@ export function renderLeftSidebar(
     blank.className = "hd-sidebar-blank";
     blank.setAttribute("data-hermes-sidebar-blank", "1");
     blank.innerHTML = `${ICONS.rootFolder(20)}<span>No sessions yet</span>`;
-    const newProjBtn = document.createElement("button");
-    newProjBtn.type = "button";
-    newProjBtn.className = "hd-icon-btn";
-    newProjBtn.style.cssText = "height:26px;padding:0 10px;font-size:12px;color:var(--ui-text-secondary);";
-    newProjBtn.innerHTML = `${ICONS.plus(12)}<span>New project</span>`;
-    newProjBtn.onclick = () => store.set({ overlay: "settings", settingsTab: "workspace" });
-    blank.appendChild(newProjBtn);
+    const newSessBtn = document.createElement("button");
+    newSessBtn.type = "button";
+    newSessBtn.className = "hd-icon-btn";
+    newSessBtn.style.cssText = "height:26px;padding:0 10px;font-size:12px;color:var(--ui-text-secondary);";
+    newSessBtn.innerHTML = `${ICONS.plus(12)}<span>New session</span>`;
+    newSessBtn.onclick = () => {
+      shell
+        .createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel })
+        .then(() => shell.setRoute("coding"))
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    };
+    blank.appendChild(newSessBtn);
     el.appendChild(blank);
   } else {
     // Search field (shown only when sessions exist, matching upstream `showSessionSections`)
@@ -292,7 +277,10 @@ export function renderLeftSidebar(
                   onSelect: () => {
                     const nextTitle = window.prompt("Rename session:", r.title);
                     if (nextTitle && nextTitle.trim()) {
-                      void shell.renameSession(durableId, nextTitle.trim());
+                      shell
+                        .renameSession(durableId, nextTitle.trim())
+                        .then(() => store.notify("Renamed session"))
+                        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
                     }
                   },
                 },
@@ -300,16 +288,20 @@ export function renderLeftSidebar(
                   id: "compact",
                   label: "Compact session",
                   onSelect: () => {
-                    void shell.compactSession(durableId);
-                    store.notify("Compacted session");
+                    shell
+                      .compactSession(durableId)
+                      .then(() => store.notify("Compacted session"))
+                      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
                   },
                 },
                 {
                   id: "archive",
                   label: "Archive session",
                   onSelect: () => {
-                    void shell.archiveSession(durableId, true);
-                    store.notify("Archived session");
+                    shell
+                      .archiveSession(durableId, true)
+                      .then(() => store.notify("Archived session"))
+                      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
                   },
                 },
                 {
@@ -317,8 +309,10 @@ export function renderLeftSidebar(
                   label: "Delete session",
                   danger: true,
                   onSelect: () => {
-                    void shell.deleteSession(durableId);
-                    store.notify("Deleted session");
+                    shell
+                      .deleteSession(durableId)
+                      .then(() => store.notify("Deleted session"))
+                      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
                   },
                 },
               ]
@@ -391,11 +385,14 @@ export function renderLeftSidebar(
     [
       "New session",
       ICONS.plus(14),
-      () => shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel }),
+      () => {
+        shell
+          .createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      },
     ],
-    ["Gateways", ICONS.cloud(14), () => store.set({ overlay: "settings", settingsTab: "gateway" })],
     ["Command Palette", ICONS.dots(14), () => store.set({ overlay: "palette", palettePage: "root", paletteQuery: "" })],
-    ["Plugins & Connections", ICONS.plug(14), () => store.set({ overlay: "settings", settingsTab: "plugins" })],
+    ["Plugins", ICONS.plug(14), () => store.set({ overlay: "settings", settingsTab: "plugins" })],
   ] as const) {
     const b = document.createElement("button");
     b.type = "button";
@@ -563,19 +560,25 @@ export function renderRightRail(
       };
       btnRow.append(
         mkGitBtn("Stage all", () => {
-          void shell.gitStage(changedFiles.length > 0 ? changedFiles : ".");
-          store.notify("Staged changes");
+          shell
+            .gitStage(changedFiles.length > 0 ? changedFiles : ".")
+            .then(() => store.notify("Staged changes"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
         }),
         mkGitBtn("Unstage all", () => {
-          void shell.gitUnstage(changedFiles.length > 0 ? changedFiles : ".");
-          store.notify("Unstaged changes");
+          shell
+            .gitUnstage(changedFiles.length > 0 ? changedFiles : ".")
+            .then(() => store.notify("Unstaged changes"))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
         }),
         mkGitBtn(
           "Discard",
           () => {
             if (changedFiles.length > 0 && window.confirm(`Discard changes in ${changedFiles.length} file(s)?`)) {
-              void shell.gitDiscard(changedFiles);
-              store.notify("Discarded changes");
+              shell
+                .gitDiscard(changedFiles)
+                .then(() => store.notify("Discarded changes"))
+                .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
             }
           },
           "hd-btn hd-btn-danger"
@@ -594,9 +597,13 @@ export function renderRightRail(
         () => {
           const msg = commitInput.value.trim();
           if (!msg) return;
-          void shell.gitCommit(msg, { stageAll: true });
-          commitInput.value = "";
-          store.notify("Committed changes");
+          shell
+            .gitCommit(msg, { stageAll: true })
+            .then(() => {
+              commitInput.value = "";
+              store.notify("Committed changes");
+            })
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
         },
         "hd-btn hd-btn-primary"
       );
@@ -661,27 +668,3 @@ export function renderRightRail(
   el.appendChild(body);
 }
 
-export function renderTerminalDeck(el: HTMLElement, store: HermesStore): void {
-  const s = store.get();
-  el.innerHTML = "";
-  el.className = "hd-terminal-deck";
-  el.setAttribute("data-hermes-terminal", "1");
-  el.setAttribute("data-open", String(s.terminalOpen));
-  el.style.setProperty("--hd-terminal-height", `${s.terminalHeight}px`);
-
-  const head = document.createElement("div");
-  head.className = "hd-pane-header";
-  head.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;">${ICONS.terminal(12)}<span>Terminal</span></span>`;
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "hd-icon-btn";
-  closeBtn.innerHTML = ICONS.close(12);
-  closeBtn.onclick = () => store.set({ terminalOpen: false });
-  head.appendChild(closeBtn);
-
-  const body = document.createElement("div");
-  body.className = "hd-terminal-body";
-  body.innerHTML = s.terminalLines.map((l) => `<div>${escapeHtml(l)}</div>`).join("");
-
-  el.append(head, body);
-}

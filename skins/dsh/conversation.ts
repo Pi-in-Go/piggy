@@ -659,29 +659,21 @@ function renderComposer(
 
     let hasAnyTokens = false;
     let totalTok = 0;
-    let totalUncachedIn = 0;
-    let totalCacheRead = 0;
-    let totalCacheWrite = 0;
-    let hasCacheReadField = false;
-    for (const m of msgs) {
-      if (!m.tokens) continue;
-      const hasIn = typeof m.tokens.input === "number";
-      const hasOut = typeof m.tokens.output === "number";
-      const hasCR = typeof m.tokens.cacheRead === "number";
-      const hasCW = typeof m.tokens.cacheWrite === "number";
-      if (hasIn || hasOut || hasCR || hasCW) {
-        hasAnyTokens = true;
-        const inp = hasIn ? m.tokens.input! : 0;
-        const out = hasOut ? m.tokens.output! : 0;
-        const cr = hasCR ? m.tokens.cacheRead! : 0;
-        const cw = hasCW ? m.tokens.cacheWrite! : 0;
-        totalTok += inp + out + cr + cw;
-        totalUncachedIn += inp;
-        if (hasCR) {
-          hasCacheReadField = true;
-          totalCacheRead += cr;
+    const st = "sessionTokens" in shellState ? shellState.sessionTokens : undefined;
+    if (st && (typeof st.input === "number" || typeof st.output === "number" || typeof st.cacheRead === "number" || typeof st.cacheWrite === "number")) {
+      hasAnyTokens = true;
+      totalTok = (st.input || 0) + (st.output || 0) + (st.cacheRead || 0) + (st.cacheWrite || 0);
+    } else {
+      for (const m of msgs) {
+        if (!m.tokens) continue;
+        const hasIn = typeof m.tokens.input === "number";
+        const hasOut = typeof m.tokens.output === "number";
+        const hasCR = typeof m.tokens.cacheRead === "number";
+        const hasCW = typeof m.tokens.cacheWrite === "number";
+        if (hasIn || hasOut || hasCR || hasCW) {
+          hasAnyTokens = true;
+          totalTok += (hasIn ? m.tokens.input! : 0) + (hasOut ? m.tokens.output! : 0) + (hasCR ? m.tokens.cacheRead! : 0) + (hasCW ? m.tokens.cacheWrite! : 0);
         }
-        totalCacheWrite += cw;
       }
     }
 
@@ -697,16 +689,11 @@ function renderComposer(
       dock.appendChild(actSpan);
     }
 
-    if (hasAnyTokens) {
+    if (hasAnyTokens && totalTok > 0) {
       const tokSpan = document.createElement("span");
       tokSpan.className = "dsh-stat-pill";
       tokSpan.dataset.dshStat = "tokens";
-      const billedIn = totalUncachedIn + totalCacheRead + totalCacheWrite;
-      const cachePart =
-        hasCacheReadField && billedIn > 0
-          ? ` · Cache hit ${Math.round((totalCacheRead / billedIn) * 100)}%`
-          : "";
-      tokSpan.innerHTML = `${svgIcon("database", 13)}<span>${formatTokenShort(totalTok)} tok${escapeHtml(cachePart)}</span>`;
+      tokSpan.innerHTML = `${svgIcon("database", 13)}<span>${formatTokenShort(totalTok)} tok</span>`;
       dock.appendChild(tokSpan);
     }
     const cu = shellState.contextUsage;

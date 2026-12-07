@@ -191,6 +191,7 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"setThinkingLevel",
 		"openTerminal",
 		"pinSession",
+		"sessionTokens",
 		"dsh-traj-timeline",
 		"dsh-traj-seg-timed",
 		"dsh-tool-dur",

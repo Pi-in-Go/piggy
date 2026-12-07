@@ -224,7 +224,9 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 			t.Fatalf("expected %q in served @piggy/skin-opencode bundle %s", want, skinScriptURL)
 		}
 	}
-
+	if strings.Contains(skinJS, `style="`) {
+		t.Fatalf("served @piggy/skin-opencode bundle must not emit inline style=\" attributes (dropped by CSP style-src 'self')")
+	}
 	// 4b. Verify bundled Inter and OpenMono font assets and full OFL licence texts are served.
 	for _, assetPath := range []string{
 		"/plugins/@piggy/skin-opencode/assets/Inter.ttf",

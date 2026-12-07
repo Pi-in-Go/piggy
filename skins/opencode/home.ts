@@ -105,7 +105,7 @@ export function renderHomeScreen(
     btn.type = "button";
     btn.className = "oc-project-row";
     btn.dataset.active = String(ui.selectedProject === name);
-    btn.innerHTML = `<span class="oc-avatar">${escapeHtml(name.slice(0, 1))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${count}</span>`;
+    btn.innerHTML = `<span class="oc-avatar">${escapeHtml(name.slice(0, 1))}</span><span class="oc-truncate-flex">${escapeHtml(name)}</span><span class="oc-faint-xs">${count}</span>`;
     btn.onclick = () => store.set({ selectedProject: name });
     const addBtn = document.createElement("button");
     addBtn.type = "button";
@@ -167,8 +167,8 @@ export function renderHomeScreen(
     empty.setAttribute("data-opencode-home-empty", "1");
     empty.innerHTML = `
       ${iconSvg("sessions-stack", 24)}
-      <div style="font-size:14px;font-weight:530;color:var(--v2-text-text-base);">No sessions yet</div>
-      <div style="font-size:13px;max-width:340px;">Start a new PiG session in ${escapeHtml(cwdName)} to begin coding.</div>
+      <div class="oc-empty-title">No sessions yet</div>
+      <div class="oc-empty-desc">Start a new PiG session in ${escapeHtml(cwdName)} to begin coding.</div>
     `;
     const startBtn = document.createElement("button");
     startBtn.type = "button";
@@ -311,12 +311,12 @@ export function renderDraftScreen(
   locBar.setAttribute("data-opencode-draft-location", "1");
   locBar.innerHTML = `
     <div class="oc-draft-loc-left">
-      <span class="oc-draft-loc-btn" style="cursor:default;">
+      <span class="oc-draft-loc-btn oc-cursor-default">
         <span class="oc-avatar">${escapeHtml(cwdName.slice(0, 1))}</span>
         <span>${escapeHtml(cwdName)}</span>
       </span>
     </div>
-    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(st.cwd || "")}</span>
+    <span class="oc-truncate">${escapeHtml(st.cwd || "")}</span>
   `;
   inner.appendChild(locBar);
 

@@ -33,25 +33,35 @@ function renderMarkdownLite(text: string): string {
   const lines = escaped.split("\n");
   let html = "";
   let inList = false;
-  for (const line of lines) {
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      if (inList) { html += "</ul>"; inList = false; }
+      const splitCells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const headers = splitCells(line);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+        bodyRows.push(splitCells(lines[i]));
+        i++;
+      }
+      html += `<table class="oc-md-table"><thead><tr>${headers.map((h) => `<th>${inlineMd(h)}</th>`).join("")}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${r.map((c) => `<td>${inlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      continue;
+    }
     const bullet = line.match(/^\s*[-*]\s+(.*)$/);
     if (bullet) {
-      if (!inList) {
-        html += "<ul>";
-        inList = true;
-      }
+      if (!inList) { html += "<ul>"; inList = true; }
       html += `<li>${inlineMd(bullet[1])}</li>`;
     } else {
-      if (inList) {
-        html += "</ul>";
-        inList = false;
-      }
+      if (inList) { html += "</ul>"; inList = false; }
       if (line.trim()) {
         const blockMatch = line.trim().match(/^\x00BLOCK(\d+)\x00$/);
         if (blockMatch) html += blocks[Number(blockMatch[1])];
         else html += `<p>${inlineMd(line)}</p>`;
       }
     }
+    i++;
   }
   if (inList) html += "</ul>";
   return html;
@@ -218,15 +228,14 @@ function renderGenericToolCard(tc: ToolCallItem): HTMLElement {
   card.setAttribute("data-opencode-tool-card", tc.name.toLowerCase());
   const isErr = tc.status === "err" || tc.status === "error";
   card.innerHTML = `
-    <div class="oc-tool-card-hdr" style="${isErr ? "color:var(--v2-state-fg-danger);" : ""}">
+    <div class="oc-tool-card-hdr${isErr ? " oc-text-danger" : ""}">
       <span class="oc-tool-card-path">
         ${iconSvg(isErr ? "circle-exclamation" : "terminal", 14)}
         <strong>${escapeHtml(tc.name)}</strong>
         <span>${escapeHtml((tc.input || "").slice(0, 80))}</span>
       </span>
-      <span style="font-size:11.5px;color:var(--v2-text-text-faint);">${escapeHtml(tc.status || "done")}</span>
+      <span class="oc-faint-xs">${escapeHtml(tc.status || "done")}</span>
     </div>
-    ${tc.output ? `<div class="oc-shell-out">${escapeHtml(tc.output.slice(0, 800))}</div>` : ""}
   `;
   return card;
 }
@@ -345,7 +354,7 @@ export function renderComposer(
         <div class="oc-dock-hdr">
           <span>${iconSvg("shield", 15)} Permission requested: ${escapeHtml(liveReq.toolName || liveReq.title || "Tool")}</span>
         </div>
-        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(liveReq.prompt || liveReq.toolArgs || liveReq.title || "")}</div>
+        <div class="oc-muted-sm">${escapeHtml(liveReq.prompt || liveReq.toolArgs || liveReq.title || "")}</div>
       `;
       const actions = document.createElement("div");
       actions.className = "oc-dock-actions";
@@ -390,7 +399,7 @@ export function renderComposer(
     } else if (dockKind === "question") {
       card.innerHTML = `
         <div class="oc-dock-hdr"><span>${escapeHtml(liveReq.title || "Question")}</span></div>
-        <div style="font-size:13px;">${escapeHtml(liveReq.prompt || "")}</div>
+        <div class="oc-dock-prompt">${escapeHtml(liveReq.prompt || "")}</div>
       `;
       const opts = liveReq.options || [];
       const selected = opts[0]?.id || "";
@@ -451,7 +460,7 @@ export function renderComposer(
     } else {
       card.innerHTML = `
         <div class="oc-dock-hdr"><span>${escapeHtml(liveReq.title || "Input requested")}</span></div>
-        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(liveReq.prompt || "")}</div>
+        <div class="oc-muted-sm">${escapeHtml(liveReq.prompt || "")}</div>
       `;
       const valInput = document.createElement("input");
       valInput.type = "text";
@@ -540,7 +549,7 @@ export function renderComposer(
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "oc-popover-item";
-      btn.innerHTML = `<span>${escapeHtml(it.label)}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${escapeHtml(it.detail)}</span>`;
+      btn.innerHTML = `<span>${escapeHtml(it.label)}</span><span class="oc-faint-xs">${escapeHtml(it.detail)}</span>`;
       btn.onclick = it.run;
       pop.appendChild(btn);
     }
@@ -729,8 +738,8 @@ export function renderSessionScreen(
   const hdrLeft = document.createElement("div");
   hdrLeft.className = "oc-session-header-left";
   hdrLeft.innerHTML = `
-    ${iconSvg("folder", 16)}
-    <div style="min-width:0;">
+    <span class="oc-session-hdr-icon">${iconSvg("folder", 16)}</span>
+    <div class="oc-min-w-0">
       <h1 class="oc-session-title">${escapeHtml(st.activeSessionTitle || "New Session")}</h1>
       <p class="oc-session-subtitle">${escapeHtml(cwdName)} · ${escapeHtml(st.activeHarness || "pig-opencode")}</p>
     </div>
@@ -924,11 +933,11 @@ export function renderSessionScreen(
       const td = document.createElement("div");
       td.className = "oc-turn-diff";
       td.setAttribute("data-opencode-turn-diff", "1");
-      td.innerHTML = `<div style="font-size:11.5px;font-weight:530;color:var(--v2-text-text-faint);">Changed files (${fileHeaders.length})</div>`;
+      td.innerHTML = `<div class="oc-turn-diff-hdr">Changed files (${fileHeaders.length})</div>`;
       for (const f of fileHeaders.slice(0, 5)) {
         const row = document.createElement("div");
         row.className = "oc-turn-diff-row";
-        row.innerHTML = `<span>${escapeHtml(f)}</span><span style="color:var(--v2-text-text-accent);font-size:12px;">Review</span>`;
+        row.innerHTML = `<span>${escapeHtml(f)}</span><span class="oc-accent-sm">Review</span>`;
         row.onclick = () => store.set({ sidePanelOpen: true, sidePanelTab: "review" });
         td.appendChild(row);
       }
@@ -1003,15 +1012,15 @@ export function renderSessionScreen(
       content.appendChild(gitBar);
       const diffWrap = document.createElement("div");
       diffWrap.innerHTML = st.gitDiff
-        ? `<pre style="margin:0;font-family:var(--font-family-mono);font-size:12px;white-space:pre-wrap;">${escapeHtml(st.gitDiff)}</pre>`
-        : `<div style="color:var(--v2-text-text-faint);font-size:12.5px;">No uncommitted changes.</div>`;
+        ? `<pre class="oc-side-diff-pre">${escapeHtml(st.gitDiff)}</pre>`
+        : `<div class="oc-faint-sm">No uncommitted changes.</div>`;
       content.appendChild(diffWrap);
     } else if (ui.sidePanelTab === "files") {
       for (const f of (st.workspaceFiles || []).slice(0, 80)) {
         const row = document.createElement("button");
         row.type = "button";
         row.className = "oc-sidebar-action";
-        row.innerHTML = `${iconSvg("file-document", 14)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f)}</span>`;
+        row.innerHTML = `${iconSvg("file-document", 14)}<span class="oc-truncate">${escapeHtml(f)}</span>`;
         row.onclick = () => void shell.selectFile(f);
         content.appendChild(row);
       }
@@ -1024,9 +1033,9 @@ export function renderSessionScreen(
         st.contextUsage ? `Context used: ${st.contextUsage.used.toLocaleString()} / ${st.contextUsage.window.toLocaleString()}` : "",
         `Harness: ${escapeHtml(st.activeHarness)}`,
       ].filter(Boolean);
-      content.innerHTML = `<div style="font-size:12.5px;color:var(--v2-text-text-muted);">${lines.join("<br/>")}</div>`;
+      content.innerHTML = `<div class="oc-muted-sm">${lines.join("<br/>")}</div>`;
     } else {
-      content.innerHTML = `<div style="font-size:12.5px;color:var(--v2-text-text-muted);">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>`;
+      content.innerHTML = `<div class="oc-muted-sm">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>`;
     }
     side.appendChild(content);
     split.appendChild(side);

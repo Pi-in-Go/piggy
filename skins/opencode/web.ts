@@ -322,7 +322,7 @@ function renderVerticalSidebar(
         row.style.alignItems = "flex-start";
         row.dataset.active = String(st.activeSessionId === s.id && ui.view === "session");
         const pName = s.project || "workspace";
-        row.innerHTML = `<span class="oc-avatar" style="width:16px;height:16px;margin-top:2px;">${escapeHtml(pName.slice(0, 1))}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--v2-text-text-base);">${escapeHtml(s.title || "Untitled session")}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${escapeHtml(pName)}</span></span>`;
+        row.innerHTML = `<span class="oc-avatar oc-avatar-sm oc-avatar-top">${escapeHtml(pName.slice(0, 1))}</span><span class="oc-inbox-col"><span class="oc-truncate oc-text-base">${escapeHtml(s.title || "Untitled session")}</span><span class="oc-faint-xs">${escapeHtml(pName)}</span></span>`;
         row.onclick = () => openSession(shell, store, s);
         list.appendChild(row);
       }
@@ -347,7 +347,7 @@ function renderVerticalSidebar(
       lbl.style.display = "flex";
       lbl.style.alignItems = "center";
       lbl.style.gap = "6px";
-      lbl.innerHTML = `<span class="oc-avatar" style="width:15px;height:15px;">${escapeHtml(proj.slice(0, 1))}</span><span>${escapeHtml(proj)}</span>`;
+      lbl.innerHTML = `<span class="oc-avatar oc-avatar-xs">${escapeHtml(proj.slice(0, 1))}</span><span>${escapeHtml(proj)}</span>`;
       list.appendChild(lbl);
       for (const tab of tabs) {
         const row = document.createElement("button");
@@ -355,7 +355,7 @@ function renderVerticalSidebar(
         row.className = "oc-sidebar-action";
         row.style.paddingLeft = "26px";
         row.dataset.active = String(ui.activeTabId === tab.id && (ui.view === "session" || ui.view === "draft"));
-        row.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(tab.title)}</span>`;
+        row.innerHTML = `<span class="oc-truncate-flex">${escapeHtml(tab.title)}</span>`;
         row.onclick = () => {
           store.set({ activeTabId: tab.id, view: tab.kind === "draft" ? "draft" : "session" });
           if (tab.sessionId) {

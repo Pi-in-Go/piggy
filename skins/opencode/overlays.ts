@@ -127,6 +127,7 @@ export function renderCommandPalette(
   inputRow.innerHTML = iconSvg("magnifying-glass", 15);
   const input = document.createElement("input");
   input.type = "text";
+  input.setAttribute("role", "combobox");
   input.className = "oc-palette-input";
   input.placeholder = "Search files, commands, and sessions";
   input.value = ui.paletteQuery;
@@ -145,6 +146,7 @@ export function renderCommandPalette(
 
   const list = document.createElement("div");
   list.className = "oc-palette-list";
+  list.setAttribute("role", "listbox");
   const byGroup = new Map<string, PaletteEntry[]>();
   for (const item of all) {
     const arr = byGroup.get(item.group) || [];
@@ -154,23 +156,26 @@ export function renderCommandPalette(
 
   let first = true;
   for (const [grp, entries] of byGroup.entries()) {
+    const grpEl = document.createElement("div");
+    grpEl.setAttribute("role", "group");
     const gh = document.createElement("div");
     gh.className = "oc-palette-group";
     gh.textContent = grp;
-    list.appendChild(gh);
+    grpEl.appendChild(gh);
 
     for (const entry of entries) {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "oc-palette-row";
+      row.setAttribute("role", "option");
       if (first) {
         row.dataset.selected = "true";
         first = false;
       }
       const left = document.createElement("span");
-      left.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+      left.className = "oc-palette-row-left";
       if (entry.group === "Recent sessions") {
-        left.innerHTML = `<span class="oc-avatar">${escapeHtml((entry.detail || "P").slice(0, 1))}</span><span>${escapeHtml(entry.label)}</span>${entry.detail ? `<span style="color:var(--v2-text-text-faint);font-size:12px;">${escapeHtml(entry.detail)}</span>` : ""}`;
+        left.innerHTML = `<span class="oc-avatar">${escapeHtml((entry.detail || "P").slice(0, 1))}</span><span>${escapeHtml(entry.label)}</span>${entry.detail ? `<span class="oc-faint-sm">${escapeHtml(entry.detail)}</span>` : ""}`;
       } else {
         left.textContent = entry.label;
       }
@@ -183,13 +188,14 @@ export function renderCommandPalette(
         row.appendChild(kbds);
       } else if (entry.time) {
         const tm = document.createElement("span");
-        tm.style.cssText = "font-size:12px;color:var(--v2-text-text-faint);flex-shrink:0;";
+        tm.className = "oc-faint-sm oc-shrink-0";
         tm.textContent = entry.time;
         row.appendChild(tm);
       }
       row.onclick = entry.run;
-      list.appendChild(row);
+      grpEl.appendChild(row);
     }
+    list.appendChild(grpEl);
   }
 
   if (all.length === 0) {
@@ -254,7 +260,7 @@ export function renderSettingsScreen(
   screen.className = "oc-settings-screen";
   screen.setAttribute("data-opencode-settings", "1");
   // Left navigation rail
-  const nav = document.createElement("nav");
+  const nav = document.createElement("aside");
   nav.className = "oc-settings-nav";
   nav.setAttribute("aria-label", "Settings navigation");
 
@@ -270,6 +276,7 @@ export function renderSettingsScreen(
   search.innerHTML = iconSvg("magnifying-glass", 14);
   const sInput = document.createElement("input");
   sInput.type = "text";
+  sInput.setAttribute("role", "combobox");
   sInput.placeholder = "Search";
   sInput.value = ui.settingsSearch;
   sInput.oninput = () => store.set({ settingsSearch: sInput.value });
@@ -278,6 +285,7 @@ export function renderSettingsScreen(
 
   const tabsWrap = document.createElement("div");
   tabsWrap.className = "oc-settings-tabs-strip";
+  tabsWrap.setAttribute("role", "tablist");
   const q = ui.settingsSearch.trim().toLowerCase();
   SETTINGS_GROUPS.forEach((group, gi) => {
     if (gi > 0) {
@@ -290,6 +298,7 @@ export function renderSettingsScreen(
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "oc-settings-tab";
+      btn.setAttribute("role", "tab");
       btn.dataset.active = String(ui.settingsTab === item.id);
       btn.setAttribute("data-opencode-settings-tab", item.id);
       btn.innerHTML = `${iconSvg(item.icon, 15)}<span>${escapeHtml(item.label)}</span>`;
@@ -441,7 +450,7 @@ export function renderSettingsScreen(
     for (const h of st.harnesses || []) {
       const row = document.createElement("div");
       row.className = "oc-settings-row";
-      row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(h.name || h.id)}</div><div class="oc-settings-row-desc">${escapeHtml(h.binaryPath || h.id)}</div></div><span style="font-size:12px;color:${h.available ? "var(--v2-state-fg-success)" : "var(--v2-text-text-faint)"};">${h.available ? "Available" : "Missing"}</span>`;
+      row.innerHTML = `<div><div class="oc-settings-row-title">${escapeHtml(h.name || h.id)}</div><div class="oc-settings-row-desc">${escapeHtml(h.binaryPath || h.id)}</div></div><span class="${h.available ? "oc-status-ok" : "oc-faint-sm"}">${h.available ? "Available" : "Missing"}</span>`;
       card.appendChild(row);
     }
   } else if (ui.settingsTab === "models") {
@@ -462,7 +471,7 @@ export function renderSettingsScreen(
     for (const p of st.loadedPlugins || []) {
       const row = document.createElement("div");
       row.className = "oc-settings-row";
-      row.innerHTML = `<span class="oc-settings-row-title">${escapeHtml(p)}</span><span style="font-size:12px;color:var(--v2-state-fg-success);">Loaded</span>`;
+      row.innerHTML = `<span class="oc-settings-row-title">${escapeHtml(p)}</span><span class="oc-status-ok">Loaded</span>`;
       card.appendChild(row);
     }
   } else {

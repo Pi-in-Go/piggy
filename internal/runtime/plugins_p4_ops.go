@@ -645,14 +645,10 @@ export default defineFacet(() => {
 				exportMsg.textContent = "Exporting backup from /api/backup/export...";
 				exportMsg.style.color = "var(--warn)";
 				try {
-					const res = await fetch("/api/backup/export", {
-						headers: { Accept: "application/json" },
-					});
-					if (!res.ok) {
-						const errText = await res.text().catch(() => "");
-						throw new Error(errText || ("HTTP " + res.status));
-					}
-					const text = await res.text();
+					const exported = await (sh && typeof sh.apiFetch === "function"
+						? sh.apiFetch("/api/backup/export")
+						: fetch("/api/backup/export", { headers: { Accept: "application/json" } }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }));
+					const text = typeof exported === "string" ? exported : JSON.stringify(exported, null, 2);
 					if (disposed) return;
 					const blob = new Blob([text], { type: "application/json" });
 					const url = URL.createObjectURL(blob);
@@ -688,20 +684,17 @@ export default defineFacet(() => {
 				try {
 					const raw = await file.text();
 					JSON.parse(raw);
-					const res = await fetch("/api/backup/import", {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							Accept: "application/json",
-						},
-						body: raw,
-					});
-					const text = await res.text();
-					let data: any = null;
-					try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-					if (!res.ok) {
-						throw new Error((data && data.error) || ("HTTP " + res.status));
-					}
+					const data = await (sh && typeof sh.apiFetch === "function"
+						? sh.apiFetch("/api/backup/import", { method: "POST", body: raw })
+						: fetch("/api/backup/import", {
+							method: "POST",
+							headers: { "Content-Type": "application/json", Accept: "application/json" },
+							body: raw,
+						}).then(async (r) => {
+							const d = await r.json().catch(() => null);
+							if (!r.ok) throw new Error((d && d.error) || ("HTTP " + r.status));
+							return d;
+						}));
 					if (disposed) return;
 					const importedKeys = Array.isArray(data?.importedKeys)
 						? data.importedKeys.length
@@ -1051,13 +1044,15 @@ export default defineFacet(() => {
 				try {
 					const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
 					const runId = st?.activeRunId ? String(st.activeRunId) : "";
-					const r = await fetch("/api/chat/stop", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(runId ? { runId } : {}),
-					});
-					if (!r.ok) {
-						throw new Error("HTTP " + r.status);
+					if (sh && typeof sh.apiFetch === "function") {
+						await sh.apiFetch("/api/chat/stop", { method: "POST", body: JSON.stringify(runId ? { runId } : {}) });
+					} else {
+						const r = await fetch("/api/chat/stop", {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify(runId ? { runId } : {}),
+						});
+						if (!r.ok) throw new Error("HTTP " + r.status);
 					}
 					if (disposed) return;
 					setFeedback(runId ? "Stop requested for run " + runId + "." : "Stop requested.", "ok");

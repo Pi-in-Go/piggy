@@ -547,6 +547,38 @@ func (c *SignInsController) OnLinkOpened(ctx context.Context, r *http.Request, c
 	}
 }
 
+// Revoke deletes signIn owned by person directly via the served table and closes its open links.
+func (c *SignInsController) Revoke(ctx context.Context, person string, signIn base.SignInId) (bool, error) {
+	c.mu.RLock()
+	self := c.self
+	table := c.table
+	c.mu.RUnlock()
+	if self == nil || table == nil {
+		return false, nil
+	}
+	res, err := self.Tx(func(tx documents.Tx) (any, error) {
+		row, err := tx.Get(table, map[string]any{"signIn": string(signIn)})
+		if err != nil {
+			return false, err
+		}
+		if row == nil || rowString(row, "person") != person {
+			return false, nil
+		}
+		if err := tx.Delete(table, map[string]any{"signIn": string(signIn)}); err != nil {
+			return false, err
+		}
+		return true, nil
+	}, ctx)
+	if err != nil {
+		return false, err
+	}
+	ended, _ := res.(bool)
+	if ended && c.closeLinks != nil {
+		c.closeLinks(signIn)
+	}
+	return ended, nil
+}
+
 // RetireIdleOnce deletes all sign-ins whose lastUsedAt < now - SignInIdleMS
 // and closes their open links. Returns the list of retired SignInIds.
 // Upstream: apps/p4/plugins/sign-in/sign-ins.ts:125-148.

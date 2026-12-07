@@ -2686,16 +2686,79 @@ function createPiggyShell(): PiggyShell & {
     out.sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.id.localeCompare(b.id));
     return out;
   }
+  const SIGN_IN_STORAGE_KEY = "p4.sign-in";
+  const SIGN_IN_RETURN_KEY = "p4.sign-in.return";
 
-  async function apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T> {
+  function isLoopbackPageHost(): boolean {
+    const h = (window.location.hostname || "").toLowerCase();
+    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+  }
+
+  function isSameOriginURL(input: string): boolean {
+    try {
+      const resolved = new URL(input, window.location.href);
+      return resolved.origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }
+
+  function readSignInToken(): string {
+    try {
+      return (localStorage.getItem(SIGN_IN_STORAGE_KEY) || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  let signInRedirectPending = false;
+  function handleUnauthorized(status: number) {
+    if (status !== 401 || isLoopbackPageHost()) return;
+    try { localStorage.removeItem(SIGN_IN_STORAGE_KEY); } catch {}
+    if (signInRedirectPending) return;
+    if (window.location.pathname.startsWith("/_p4/sign-in/")) return;
+    signInRedirectPending = true;
+    try {
+      const back = window.location.pathname + window.location.search + window.location.hash;
+      if (back.startsWith("/") && !back.startsWith("//")) {
+        sessionStorage.setItem(SIGN_IN_RETURN_KEY, back);
+      }
+    } catch {}
+    window.location.replace("/_p4/sign-in/owner/");
+  }
+
+  function buildSameOriginHeaders(path: string, base?: HeadersInit, extra?: Record<string, string>): Headers {
+    const h = new Headers(base || undefined);
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) {
+        if (!h.has(k)) h.set(k, v);
+      }
+    }
+    // Never send the bearer token to any other origin.
+    if (isSameOriginURL(path) && !h.has("Authorization")) {
+      const tok = readSignInToken();
+      if (tok) h.set("Authorization", "Bearer " + tok);
+    }
+    return h;
+  }
+
+  async function authFetch(path: string, opts?: RequestInit, extraHeaders?: Record<string, string>): Promise<Response> {
     const res = await fetch(path, {
       ...opts,
-      headers: {
-        "Accept": "application/json",
-        ...(opts?.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
-        ...(opts?.headers || {}),
-      },
+      headers: buildSameOriginHeaders(path, opts?.headers, extraHeaders),
     });
+    if (res.status === 401) {
+      handleUnauthorized(401);
+    }
+    return res;
+  }
+
+  async function apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T> {
+    const extra: Record<string, string> = { "Accept": "application/json" };
+    if (opts?.body && !(opts.body instanceof FormData)) {
+      extra["Content-Type"] = "application/json";
+    }
+    const res = await authFetch(path, opts, extra);
     const text = await res.text();
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = text; }
@@ -3019,9 +3082,8 @@ function createPiggyShell(): PiggyShell & {
 
     abortController = new AbortController();
     try {
-      const res = await fetch("/api/chat/stream", {
+      const res = await authFetch("/api/chat/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         signal: abortController.signal,
         body: JSON.stringify({
           harness,
@@ -3036,7 +3098,8 @@ function createPiggyShell(): PiggyShell & {
           contextSnippets: Array.isArray(opts?.contextSnippets) ? opts!.contextSnippets : undefined,
           quote: opts?.quote || undefined,
         }),
-      });
+      }, { "Content-Type": "application/json" });
+      // (request sent via authFetch above)
       const runId = res.headers.get("X-Piggy-Run-ID");
       if (runId) setState({ activeRunId: runId });
       if (!res.ok || !res.body) {
@@ -3565,7 +3628,7 @@ function createPiggyShell(): PiggyShell & {
     const cleanId = String(sessionId || "").trim();
     if (!cleanId) throw new Error("Session id is required");
     const fmt = format === "json" ? "json" : "md";
-    const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/export?format=" + fmt);
+    const resp = await authFetch("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/export?format=" + fmt);
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
       throw new Error(data?.error || ("HTTP " + resp.status));
@@ -3578,7 +3641,7 @@ function createPiggyShell(): PiggyShell & {
     const fd = new FormData();
     fd.append("file", file, file.name);
     if (typeof opts?.onProgress === "function") opts.onProgress(0);
-    const resp = await fetch("/api/attachments", { method: "POST", body: fd });
+    const resp = await authFetch("/api/attachments", { method: "POST", body: fd });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data?.error || ("HTTP " + resp.status));
     if (typeof opts?.onProgress === "function") opts.onProgress(100);
@@ -5112,22 +5175,72 @@ function createPiggyShell(): PiggyShell & {
 const shell = createPiggyShell();
 (globalThis as any).__piggyShell = shell;
 
-// Take over Chord's chordFacet registration hook and drain any queued plugin facets.
+// Take over Chord's chordFacet registration hook; queued plugin facets are drained inside boot()
+// after remote authentication is verified so plugins do not fire unauthenticated /api/* calls
+// before redirecting to sign-in.
+const pendingFacets: Array<[string, string, any]> = [];
+let facetsDrained = false;
 (globalThis as any).chordFacet = (pluginName: string, digest: string, factory: any) => {
-  shell.loadPluginFacet(pluginName, digest, factory);
+  if (facetsDrained) {
+    shell.loadPluginFacet(pluginName, digest, factory);
+  } else {
+    pendingFacets.push([pluginName, digest, factory]);
+  }
 };
 
-const chordPage = (globalThis as any).chordPage;
-if (chordPage && Array.isArray(chordPage.queued)) {
-  const queued = chordPage.queued.splice(0);
-  for (const item of queued) {
-    if (Array.isArray(item) && item.length >= 3) {
-      shell.loadPluginFacet(item[0], item[1], item[2]);
+function drainQueuedFacets() {
+  facetsDrained = true;
+  const chordPage = (globalThis as any).chordPage;
+  if (chordPage && Array.isArray(chordPage.queued)) {
+    const queued = chordPage.queued.splice(0);
+    for (const item of queued) {
+      if (Array.isArray(item) && item.length >= 3) {
+        shell.loadPluginFacet(item[0], item[1], item[2]);
+      }
     }
+  }
+  for (const item of pendingFacets.splice(0)) {
+    shell.loadPluginFacet(item[0], item[1], item[2]);
   }
 }
 
-function boot() {
+async function boot() {
+  // If returning from /_p4/sign-in/owner/ after redeeming a link, restore the original same-origin path.
+  try {
+    const ret = sessionStorage.getItem("p4.sign-in.return");
+    if (ret && ret.startsWith("/") && !ret.startsWith("//") && !ret.startsWith("/_p4/sign-in/")) {
+      sessionStorage.removeItem("p4.sign-in.return");
+      if (ret !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(null, "", ret);
+      }
+    }
+  } catch {}
+
+  // On non-loopback hosts, verify session before mounting/fetching /api/* so an unsigned
+  // browser lands cleanly on the sign-in page with zero failed 401 API requests.
+  const host = (window.location.hostname || "").toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  if (!isLoopback) {
+    const tok = (() => { try { return (localStorage.getItem("p4.sign-in") || "").trim(); } catch { return ""; } })();
+    if (!tok) {
+      try {
+        const back = window.location.pathname + window.location.search + window.location.hash;
+        if (back.startsWith("/") && !back.startsWith("//")) sessionStorage.setItem("p4.sign-in.return", back);
+      } catch {}
+      window.location.replace("/_p4/sign-in/owner/");
+      return;
+    }
+    try {
+      const probe = await fetch("/_p4/signed-in", { headers: { "Authorization": "Bearer " + tok } });
+      if (!probe.ok) {
+        try { localStorage.removeItem("p4.sign-in"); } catch {}
+        window.location.replace("/_p4/sign-in/owner/");
+        return;
+      }
+    } catch {}
+  }
+
+  drainQueuedFacets();
   const root = document.getElementById("piggy-root") || document.body;
   shell.mount(root);
   if (window.location.search || window.location.hash) {

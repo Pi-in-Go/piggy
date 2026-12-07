@@ -1555,12 +1555,16 @@ export default defineFacet(() => {
 							ev.stopPropagation();
 							const nextPinned = !c.pinned;
 							try {
-								const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/pin", {
-									method: "POST",
-									headers: { "Content-Type": "application/json" },
-									body: JSON.stringify({ pinned: nextPinned }),
-								});
-								if (!resp.ok) return;
+								await (sh && typeof sh.apiFetch === "function"
+									? sh.apiFetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/pin", {
+										method: "POST",
+										body: JSON.stringify({ pinned: nextPinned }),
+									})
+									: fetch("/api/durable/conversations/" + encodeURIComponent(c.id) + "/pin", {
+										method: "POST",
+										headers: { "Content-Type": "application/json" },
+										body: JSON.stringify({ pinned: nextPinned }),
+									}).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); }));
 								c.pinned = nextPinned;
 								if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
 									const st = sh.getState() || {};
@@ -1595,22 +1599,25 @@ export default defineFacet(() => {
 									return;
 								}
 								try {
-									const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id), {
-										method: "PATCH",
-										headers: { "Content-Type": "application/json" },
-										body: JSON.stringify({ title: nextTitle }),
-									});
-									if (resp.ok) {
-										c.title = nextTitle;
-										if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
-											const st = sh.getState() || {};
-											const nextList = Array.isArray(st.durableConversations)
-												? st.durableConversations.map((x: any) => x && x.id === c.id ? { ...x, title: nextTitle } : x)
-												: st.durableConversations;
-											const patch: any = { durableConversations: nextList };
-											if (st.activeDurableId === c.id) patch.activeSessionTitle = nextTitle;
-											sh.setState(patch);
-										}
+									await (sh && typeof sh.apiFetch === "function"
+										? sh.apiFetch("/api/durable/conversations/" + encodeURIComponent(c.id), {
+											method: "PATCH",
+											body: JSON.stringify({ title: nextTitle }),
+										})
+										: fetch("/api/durable/conversations/" + encodeURIComponent(c.id), {
+											method: "PATCH",
+											headers: { "Content-Type": "application/json" },
+											body: JSON.stringify({ title: nextTitle }),
+										}).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); }));
+									c.title = nextTitle;
+									if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
+										const st = sh.getState() || {};
+										const nextList = Array.isArray(st.durableConversations)
+											? st.durableConversations.map((x: any) => x && x.id === c.id ? { ...x, title: nextTitle } : x)
+											: st.durableConversations;
+										const patch: any = { durableConversations: nextList };
+										if (st.activeDurableId === c.id) patch.activeSessionTitle = nextTitle;
+										sh.setState(patch);
 									}
 								} catch {}
 								renderList();
@@ -1648,8 +1655,9 @@ export default defineFacet(() => {
 								return;
 							}
 							try {
-								const resp = await fetch("/api/durable/conversations/" + encodeURIComponent(c.id), { method: "DELETE" });
-								if (!resp.ok) return;
+								await (sh && typeof sh.apiFetch === "function"
+									? sh.apiFetch("/api/durable/conversations/" + encodeURIComponent(c.id), { method: "DELETE" })
+									: fetch("/api/durable/conversations/" + encodeURIComponent(c.id), { method: "DELETE" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); }));
 								durableConvs = durableConvs.filter((x) => x.id !== c.id);
 								if (sh && typeof sh.getState === "function" && typeof sh.setState === "function") {
 									const st = sh.getState() || {};

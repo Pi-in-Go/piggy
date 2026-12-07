@@ -1066,13 +1066,20 @@ func (r *Runtime) buildCoreFacets() []chordhost.HostFacet {
 				if err := signin.ServeProvidersRegistry(h); err != nil {
 					return err
 				}
-				listeningPort := func() (int, bool) {
+				listeningOrigin := func() (string, bool) {
 					r.mu.Lock()
+					u := strings.TrimRight(strings.TrimSpace(r.url), "/")
 					p := r.port
 					r.mu.Unlock()
-					return p, p > 0
+					if u != "" {
+						return u, true
+					}
+					if p > 0 {
+						return fmt.Sprintf("http://127.0.0.1:%d", p), true
+					}
+					return "", false
 				}
-				return self.Contribute(base.EraseRegistry(base.ServerCommandsRegistry), signin.OwnerServerCommand(r.signInOwnerLink, listeningPort))
+				return self.Contribute(base.EraseRegistry(base.ServerCommandsRegistry), signin.OwnerServerCommandWithOrigin(r.signInOwnerLink, listeningOrigin))
 			}),
 		})
 	}

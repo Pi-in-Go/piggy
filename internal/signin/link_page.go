@@ -62,7 +62,8 @@ func LinkPage(path, nonce string) string {
 		"const done = (answer) => { if (answer?.token) localStorage.setItem("+string(storageJSON)+", answer.token);",
 		"  if (answer?.open) location.replace(answer.open);",
 		"  else status.textContent = "+string(linkUsedJSON)+"; };",
-		"post({ token }).then(done);",
+		"if (!token) { status.textContent = 'Sign in with a one-time owner link from the server (run: piggy owner-link).'; }",
+		"else { post({ token }).then(done); }",
 	)
 	return renderLinkPage(nonce, "<p id=status>"+EnglishMessages[MsgSigningIn]+"</p>", script)
 }

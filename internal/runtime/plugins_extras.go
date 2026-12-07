@@ -835,17 +835,10 @@ function mountWorkspaceTopBarChip(host: HTMLElement): () => void {
 			errBox.style.display = "none";
 			goBtn.disabled = true;
 			try {
-				const resp = await fetch("/api/workspace/select", {
+				const data = await sh.apiFetch<any>("/api/workspace/select", {
 					method: "POST",
-					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ path: trimmedPath }),
 				});
-				const data = await resp.json().catch(() => ({}));
-				if (!resp.ok || data.error) {
-					errBox.textContent = String(data.error || ("Failed to switch workspace (" + resp.status + ")"));
-					errBox.style.display = "block";
-					return;
-				}
 				const nextCwd = String(data.cwd || trimmedPath);
 				syncWorkspaceChip(nextCwd);
 				sh.setState({ cwd: nextCwd, workspaceFiles: [] });
@@ -898,9 +891,8 @@ function mountWorkspaceTopBarChip(host: HTMLElement): () => void {
 					rmBtn.onclick = async (ev) => {
 						ev.stopPropagation();
 						try {
-							const r = await fetch("/api/workspace/recent?path=" + encodeURIComponent(item.path), { method: "DELETE" });
-							const d = await r.json().catch(() => ({}));
-							if (r.ok) renderRecentList(String(d.cwd || activeCwd), Array.isArray(d.recent) ? d.recent : []);
+							const d = await sh.apiFetch<any>("/api/workspace/recent?path=" + encodeURIComponent(item.path), { method: "DELETE" });
+							renderRecentList(String(d?.cwd || activeCwd), Array.isArray(d?.recent) ? d.recent : []);
 						} catch {}
 					};
 					row.append(rmBtn);
@@ -1051,11 +1043,9 @@ export default defineFacet(() => {
 			const triggerExport = async (format: "md" | "json") => {
 				const durId = ctx.getDurableId();
 				if (!durId) return;
-				const url = "/api/durable/conversations/" + encodeURIComponent(durId) + "/export?format=" + format;
 				try {
-					const resp = await fetch(url);
-					if (!resp.ok) throw new Error("Export failed (" + resp.status + ")");
-					const blob = await resp.blob();
+					const text = await sh.exportSession(durId, format === "json" ? "json" : "markdown");
+					const blob = new Blob([text], { type: format === "json" ? "application/json" : "text/markdown" });
 					const dlUrl = URL.createObjectURL(blob);
 					const a = document.createElement("a");
 					a.href = dlUrl;

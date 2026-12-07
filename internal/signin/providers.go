@@ -204,14 +204,26 @@ type MachineOwnerProvider func(ctx context.Context) (personID, name string, err 
 // OwnerServerCommand builds the `owner-link` base.ServerCommand for server.sock.
 // Upstream: apps/p4/plugins/sign-in/owner.ts:61-68.
 func OwnerServerCommand(ownerLink *OwnerLink, listeningPort func() (int, bool)) base.ServerCommand {
+	return OwnerServerCommandWithOrigin(ownerLink, func() (string, bool) {
+		port, ok := listeningPort()
+		if !ok || port <= 0 {
+			return "", false
+		}
+		return fmt.Sprintf("http://127.0.0.1:%d", port), true
+	})
+}
+
+// OwnerServerCommandWithOrigin builds the `owner-link` server command using the server's
+// resolved listening origin (e.g. http://<lan-ip>:<port> when --allow-remote is set).
+func OwnerServerCommandWithOrigin(ownerLink *OwnerLink, listeningOrigin func() (string, bool)) base.ServerCommand {
 	return base.ServerCommand{
 		Name: "owner-link",
 		Run: func(_ context.Context) (any, error) {
-			port, ok := listeningPort()
-			if !ok || port <= 0 {
+			origin, ok := listeningOrigin()
+			if !ok || strings.TrimSpace(origin) == "" {
 				return nil, errors.New("p4: the server does not listen yet")
 			}
-			return ownerLink.Renew(fmt.Sprintf("http://127.0.0.1:%d", port))
+			return ownerLink.Renew(origin)
 		},
 	}
 }
@@ -671,7 +683,7 @@ func HandleSignOut(
 	return http.StatusNoContent, ""
 }
 
-// SignOutHTTPHandler returns an http.Handler for POST /_p4/sign-out using ctrl and signIns.
+// SignOutHTTPHandler returns an http.Handler for POST /_p4/sign-out using ctrl and optional signIns.
 func SignOutHTTPHandler(ctrl *SignInsController, signIns *SignInsClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -683,12 +695,32 @@ func SignOutHTTPHandler(ctrl *SignInsController, signIns *SignInsClient) http.Ha
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		status, msg := HandleSignOut(r.Context(), marked, p, signIns)
-		if status == http.StatusNoContent {
-			w.WriteHeader(http.StatusNoContent)
+		if signIns != nil {
+			status, msg := HandleSignOut(r.Context(), marked, p, signIns)
+			if status == http.StatusNoContent {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			http.Error(w, msg, status)
 			return
 		}
-		http.Error(w, msg, status)
+		if p == nil {
+			http.Error(w, "not signed in", http.StatusUnauthorized)
+			return
+		}
+		if p.Kind != "person" || p.SignIn == "" {
+			http.Error(w, "sign-in: only a signed-in person signs out", http.StatusForbidden)
+			return
+		}
+		if !IssuedHere(marked) {
+			http.Error(w, "sign-in: another authenticator's sign-in does not end here", http.StatusForbidden)
+			return
+		}
+		if _, err := ctrl.Revoke(r.Context(), string(p.Person), p.SignIn); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

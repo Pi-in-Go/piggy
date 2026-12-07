@@ -281,7 +281,7 @@ export default defineFacet(() => {
 			const expandedTools = new Set<string>();
 
 			const fetchJSON = async (path: string, init?: RequestInit) => {
-				if (!init && sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, init);
 				const res = await fetch(path, init);
 				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
 				return res.json();
@@ -768,7 +768,7 @@ export default defineFacet(() => {
 			let offlineMode = false;
 
 			const requestJSON = async (path: string, init?: RequestInit) => {
-				if (!init && sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, init);
 				const res = await fetch(path, init);
 				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
 				return res.json();

@@ -106,6 +106,16 @@ func (s *Server) requireRemoteAuth(w http.ResponseWriter, r *http.Request) bool 
 	if r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/_p4/sign-in/") || r.URL.Path == "/_p4/sign-out") {
 		return true
 	}
+	// Terminal WebSocket upgrades carry a single-use, 60s ticket minted by an already-authenticated
+	// POST /api/terminals (which also requires --allow-remote-terminal). Allow the upgrade to reach
+	// handleTerminalWS so the ticket can be atomically verified and consumed; browsers cannot set
+	// Authorization headers on WebSocket upgrades.
+	if r.Method == http.MethodGet &&
+		strings.HasPrefix(r.URL.Path, "/api/terminals/") &&
+		strings.HasSuffix(r.URL.Path, "/ws") &&
+		strings.TrimSpace(r.URL.Query().Get("ticket")) != "" {
+		return true
+	}
 	if s.cfg.Runtime != nil {
 		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
 			if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {

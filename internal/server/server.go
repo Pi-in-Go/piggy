@@ -1842,11 +1842,30 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		chordActive = st.ChordActive
 		ownerLink = strings.TrimSpace(st.OwnerLink)
 	}
+	isLoopback := r.RemoteAddr == "" || isLoopbackRemoteAddr(r.RemoteAddr)
+	signedIn := isLoopback
+	authMode := "local-owner"
+	principal := "owner"
+	if !isLoopback {
+		authMode = "remote-owner"
+		principal = ""
+		if s.cfg.Runtime != nil {
+			if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+				if _, p, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && p != nil {
+					signedIn = true
+					principal = p.Name
+					if principal == "" {
+						principal = "owner"
+					}
+				}
+			}
+		}
+	}
 	resp := map[string]any{
-		"principal":    "owner",
-		"authMode":     "local-owner",
-		"signedIn":     true,
-		"hasOwnerLink": ownerLink != "",
+		"principal":    principal,
+		"authMode":     authMode,
+		"signedIn":     signedIn,
+		"hasOwnerLink": isLoopback && ownerLink != "",
 		"chordActive":  chordActive,
 	}
 	if r.URL.Query().Get("reveal") == "1" && ownerLink != "" && isLoopbackRemoteAddr(r.RemoteAddr) {

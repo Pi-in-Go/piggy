@@ -53,3 +53,7 @@
   - `/_p4/sign-in/*` caps request bodies at 8 KiB (`413`) and rate-limits `POST /_p4/sign-in/owner/` per remote IP (`429`).
   - `POST /api/workspace/git/discard` uses `os.Root` + `cleanRelWorkspacePath`/`isDotGitSegment` + `verifyNoDotGitAfterSymlinks`; `git diff` and `git log` pass `--no-ext-diff --no-textconv`.
   - Documented `--allow-remote` semantics, signed-in owner scope vs `--allow-remote-terminal`, 400-day bearer token transport, and local reverse-proxy warning in `docs/skin-shell-api.md` §7.
+- **Remote browser sign-in client (review 3, round 3)**:
+  - `web_entry.go` attaches `localStorage["p4.sign-in"]` as `Authorization: Bearer` only to same-origin requests (`isSameOriginURL`), covers `apiFetch`, `/api/chat/stream`, `/api/attachments`, session export, and built-in plugins (`plugins_p4.go`, `plugins_extras.go`, `plugins_p4_ops.go`, `plugins_p4_workspace.go`), defers plugin facet drain until remote auth is verified, and redirects to `/_p4/sign-in/owner/` on `401` (preserving return path).
+  - Added `piggy owner-link` CLI subcommand (`internal/cli/cli.go`) and fixed `POST /_p4/sign-out` revocation via `SignInsController.Revoke`.
+  - Verified end-to-end in headless Chromium over LAN IP (`internal/server/testdata/remote_browser_e2e.mjs`).

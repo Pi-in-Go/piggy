@@ -70,6 +70,8 @@ func Run(args []string, defaultDesktop func([]string) int) int {
 		return RunList(args[1:])
 	case "stop":
 		return RunStop(args[1:])
+	case "owner-link":
+		return RunOwnerLink(args[1:])
 	case "harnesses", "fleet":
 		return RunHarnesses()
 	case "sessions":
@@ -966,6 +968,48 @@ func waitUntilGone(dataDir string, deadline time.Time) bool {
 	}
 }
 
+// RunOwnerLink asks the running server over server.sock for a fresh single-use owner link.
+func RunOwnerLink(args []string) int {
+	fs := flag.NewFlagSet("owner-link", flag.ContinueOnError)
+	var target targetFlags
+	bindTargetFlags(fs, &target)
+	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup under PATH (env: PIGGY_ISOLATED_ROOT)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "piggy owner-link: unexpected arguments: %v\n", fs.Args())
+		return 2
+	}
+	isolatedRoot := strings.TrimSpace(*isolatedRootFlag)
+	if isolatedRoot == "" {
+		isolatedRoot = strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT"))
+	}
+	piName, rawDataDir, err := target.resolve()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "piggy owner-link: %v\n", err)
+		return 2
+	}
+	if isolatedRoot != "" && strings.TrimSpace(target.dir) == "" && strings.TrimSpace(target.dataDir) == "" {
+		rawDataDir = filepath.Join(isolatedRoot, "data", piName)
+	}
+	reply, err := base.AskServer(rawDataDir, base.ServerRequest{Kind: "command", Name: "owner-link"}, base.AskTimeout)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "piggy owner-link: %v\n", err)
+		return 1
+	}
+	if reply.Kind != base.ReplyAnswered || reply.Answer.Kind != "answer" {
+		fmt.Fprintf(os.Stderr, "piggy owner-link: %s\n", describeServerReply(reply))
+		return 1
+	}
+	link, _ := reply.Answer.Value.(string)
+	if strings.TrimSpace(link) == "" {
+		fmt.Fprintln(os.Stderr, "piggy owner-link: empty link returned")
+		return 1
+	}
+	fmt.Println(link)
+	return 0
+}
 func waitUntilRunning(dataDir string, spawned *exec.Cmd) (base.ServerAnswer, error) {
 	exitedCh := make(chan struct{})
 	if spawned != nil {

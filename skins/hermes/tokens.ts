@@ -103,10 +103,10 @@ export const NOUS_LIGHT_TOKENS: Record<string, string> = {
   "--ui-blue": "#0053fd",
   "--ui-purple": "#9e94d5",
   "--ui-bg-chrome": "#fefefe",
-  "--ui-bg-sidebar": "#fefefe",
+  "--ui-bg-sidebar": "#f6f8fa",
   "--ui-bg-editor": "#f6f8fa",
   "--ui-bg-elevated": "#ffffff",
-  "--ui-sidebar-surface-background": "#fefefe",
+  "--ui-sidebar-surface-background": "#f6f8fa",
   "--ui-chat-surface-background": "#fefefe",
   "--ui-terminal-surface-background": "#fefefe",
   "--ui-widget-surface-background": "#f6f8fa",
@@ -234,8 +234,7 @@ export const NOUS_DARK_TOKENS: Record<string, string> = {
   "--dt-sidebar-bg": "#010409",
   "--dt-sidebar-border": "#30363d",
   "--dt-user-bubble": "#0f1621",
-  "--dt-user-bubble-border": "#30363d",
-
+  "--dt-user-bubble-border": "color-mix(in srgb, #4a84fe 10%, color-mix(in srgb, #e6edf3 5%, transparent))",
   // Upstream `--ui-*` semantic tokens (`styles.css:602-636`)
   "--ui-base": "#e6edf3",
   "--ui-accent": "#4a84fe",

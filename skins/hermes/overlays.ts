@@ -393,7 +393,7 @@ function renderSessionSwitcher(shell: PiggyShell, shellState: ShellState, store:
       btn.style.background = "var(--dt-accent)";
       btn.style.color = "var(--dt-accent-foreground)";
     }
-    btn.innerHTML = `<span class="hd-trunc">${escapeHtml(row.title)}</span><span class="hd-kbd">⌃${i + 1}</span>`;
+    btn.innerHTML = `<span class="hd-inline-row hd-trunc-flex"><span class="hd-session-dot"></span><span class="hd-trunc">${escapeHtml(row.title)}</span></span><span class="hd-kbd">⌃${i + 1}</span>`;
     btn.onclick = row.onSelect;
     card.appendChild(btn);
   });
@@ -1256,14 +1256,20 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
-    // Alt+N -> New session (browser-safe equivalent of Cmd+N)
-    if (e.altKey && !mod && e.key.toLowerCase() === "n") {
+    // Alt+N or Meta+Ctrl+N -> New session; Alt+T or Meta+Ctrl+T -> New tab (browser-safe upstream chords)
+    if ((e.altKey && !mod && e.key.toLowerCase() === "n") || (e.metaKey && e.ctrlKey && e.key.toLowerCase() === "n")) {
       e.preventDefault();
       const st = shell.getState();
       shell.createDurableConversation({ title: "New session", cwd: st.cwd, model: st.activeModel });
       return;
     }
-
+    if ((e.metaKey && e.ctrlKey && e.key.toLowerCase() === "t")) {
+      e.preventDefault();
+      const st = shell.getState();
+      shell.createDurableConversation({ title: "New session", cwd: st.cwd, model: st.activeModel });
+      shell.setRoute("coding");
+      return;
+    }
     // Ctrl+1..9 or Alt+1..9 -> Jump to session slot N (durable first, then sessions)
     if (((e.ctrlKey && !e.metaKey && !e.altKey) || (e.altKey && !mod)) && /^[1-9]$/.test(e.key)) {
       const idx = Number(e.key) - 1;
@@ -1327,13 +1333,16 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
         ta.focus();
       }
     }
-    // Ctrl+Tab -> MRU session switcher; Enter/Arrow navigation while switcher is open
-    if (e.ctrlKey && e.key === "Tab") {
+    // Ctrl+Tab, Meta+Ctrl+]/[ , Alt+]/[ -> MRU session switcher (matches upstream actions.ts:181-182 browser defaults)
+    const isNextSw = (e.ctrlKey && e.key === "Tab" && !e.shiftKey) || (e.metaKey && e.ctrlKey && e.key === "]") || (e.altKey && !mod && e.key === "]");
+    const isPrevSw = (e.ctrlKey && e.key === "Tab" && e.shiftKey) || (e.metaKey && e.ctrlKey && e.key === "[") || (e.altKey && !mod && e.key === "[");
+    if (isNextSw || isPrevSw) {
       e.preventDefault();
       const cur = store.get();
+      const step = isPrevSw ? -1 : 1;
       store.set({
         overlay: "switcher",
-        switcherIndex: cur.overlay === "switcher" ? Math.max(0, cur.switcherIndex + (e.shiftKey ? -1 : 1)) : 0,
+        switcherIndex: cur.overlay === "switcher" ? Math.max(0, cur.switcherIndex + step) : 0,
       });
       return;
     }

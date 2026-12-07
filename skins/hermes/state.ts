@@ -73,6 +73,9 @@ export interface HermesSkinState {
 
   // Chat & composer state
   draft: string;
+  draftUndoStack: string[];
+  draftRedoStack: string[];
+  transcriptRenderLimit: number;
   attachments: ComposerAttachment[];
   promptHistory: string[];
   historyIndex: number;
@@ -83,7 +86,6 @@ export interface HermesSkinState {
   expandedGroups: Record<string, boolean>;
   expandedThinking: Record<string, boolean>;
   previewUrl: string;
-
   // Overlays & menus
   overlay: OverlayKind;
   settingsTab: SettingsTab;
@@ -145,6 +147,9 @@ export function createHermesStore(): HermesStore {
     showToolActivity: saved.showToolActivity ?? true,
     hideCodeDiffs: saved.hideCodeDiffs ?? false,
     draft: typeof saved.draft === "string" ? saved.draft : "",
+    draftUndoStack: [],
+    draftRedoStack: [],
+    transcriptRenderLimit: 60,
     attachments: [],
     promptHistory: saved.promptHistory ?? [],
     historyIndex: -1,

@@ -121,13 +121,25 @@ function renderStatusbar(
     left.appendChild(cwdBtn);
   }
 
-  // Right statusbar items: streaming indicator + real harness version if reported by shell
+  // Right statusbar items: streaming indicator + real sessionTokens + harness version
   if (st.streaming) {
     const runItem = document.createElement("span");
     runItem.className = "hd-sb-item";
     runItem.style.color = "var(--dt-primary)";
     runItem.innerHTML = `${ICONS.clock(11)}<span>Streaming…</span>`;
     right.appendChild(runItem);
+  }
+  if (st.sessionTokens && !hidden.has("tokens")) {
+    const tin = (st.sessionTokens.input || 0) + (st.sessionTokens.cacheRead || 0);
+    const tout = st.sessionTokens.output || 0;
+    if (tin > 0 || tout > 0) {
+      const tokSpan = document.createElement("span");
+      tokSpan.className = "hd-sb-item";
+      tokSpan.setAttribute("data-hermes-sb-tokens", "1");
+      tokSpan.title = "Cumulative session tokens reported by harness";
+      tokSpan.textContent = `${(tin + tout).toLocaleString()} tok`;
+      right.appendChild(tokSpan);
+    }
   }
 
   const activeH = (st.harnesses || []).find((h) => h.id === st.activeHarness);

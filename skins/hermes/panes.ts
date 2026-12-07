@@ -339,6 +339,7 @@ export function renderLeftSidebar(
                   label: "Delete session",
                   danger: true,
                   onSelect: () => {
+                    if (!window.confirm(`Permanently delete "${r.title}"? This cannot be undone.`)) return;
                     shell
                       .deleteSession(durableId)
                       .then(() => store.notify("Deleted session"))

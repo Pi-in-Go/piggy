@@ -241,19 +241,32 @@ export function renderChatPane(
 
   const messages = shellState.messages || [];
   if (messages.length === 0) {
-    // Upstream empty new-session view is a clean open canvas above the full-width composer.
+    // Upstream Intro hero (`components/chat/intro.tsx:161-184`) using PiG's own name & honest copy.
     const empty = document.createElement("div");
+    empty.className = "hd-empty-intro";
     empty.setAttribute("data-hermes-empty", "1");
-    empty.style.cssText = "flex:1;min-height:0;";
+    empty.innerHTML = `<p class="hd-empty-wordmark">PIG AGENT</p><p class="hd-empty-sub">Search the workspace, edit files, and run commands. Send a goal or file path to begin.</p>`;
     threadCol.appendChild(empty);
   } else {
     const queryLower = s.findBarOpen && s.findQuery.trim() ? s.findQuery.trim().toLowerCase() : "";
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
-      if (queryLower && !(msg.content || "").toLowerCase().includes(queryLower)) {
-        continue;
-      }
-      threadCol.appendChild(renderMessageItem(msg, i, shell, shellState, store));
+    const matching = queryLower
+      ? messages.filter((m) => (m.content || "").toLowerCase().includes(queryLower))
+      : messages;
+    const budget = s.transcriptRenderLimit || 60;
+    const hiddenCount = Math.max(0, matching.length - budget);
+    if (hiddenCount > 0) {
+      const olderBtn = document.createElement("button");
+      olderBtn.type = "button";
+      olderBtn.className = "hd-btn";
+      olderBtn.setAttribute("data-hermes-load-older", "1");
+      olderBtn.textContent = `Show earlier (${hiddenCount} hidden)`;
+      olderBtn.onclick = () => store.set({ transcriptRenderLimit: budget + 60 });
+      threadCol.appendChild(olderBtn);
+    }
+    const visibleMsgs = hiddenCount > 0 ? matching.slice(hiddenCount) : matching;
+    for (let i = 0; i < visibleMsgs.length; i++) {
+      const msg = visibleMsgs[i];
+      threadCol.appendChild(renderMessageItem(msg, hiddenCount + i, shell, shellState, store));
     }
   }
 
@@ -1043,30 +1056,48 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     sendToCurrentSession(shell, shellState, store, fullText);
   };
 
+  let lastUndoRecordAt = 0;
   ta.oninput = () => {
-    store.set({ draft: ta.value });
+    const prev = store.get();
+    const now = Date.now();
+    const shouldCoalesce = now - lastUndoRecordAt < 600 && prev.draftUndoStack.length > 0;
+    const undoStack = shouldCoalesce
+      ? prev.draftUndoStack
+      : [...prev.draftUndoStack.slice(-199), prev.draft];
+    lastUndoRecordAt = now;
+    store.set({ draft: ta.value, draftUndoStack: undoStack, draftRedoStack: [] });
     autoResize();
-  };
-  ta.onpaste = (e) => {
-    const pasted = e.clipboardData?.getData("text/plain")?.trim() || "";
-    if (!pasted || pasted.includes("\n") || pasted.includes(" ")) return;
-    const isUrl = /^https?:\/\/\S+$/i.test(pasted);
-    const isPath = /^(?:\/[\w./-]+|\.\.?\/[\w./-]+|[a-zA-Z0-9_-]+\/[\w./-]+)$/.test(pasted);
-    if (isUrl || isPath) {
-      e.preventDefault();
-      const kind = isUrl ? "url" : "file";
-      store.set({
-        attachments: [
-          ...store.get().attachments,
-          { id: String(Date.now()), kind, label: isUrl ? pasted : `@${pasted}`, value: pasted },
-        ],
-      });
-      store.notify(`Attached ${isUrl ? "URL" : "path"} chip`);
-    }
   };
 
   ta.onkeydown = (e) => {
     if (e.isComposing) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z") {
+      const stack = store.get().draftUndoStack;
+      if (stack.length > 0) {
+        e.preventDefault();
+        const prevDraft = stack[stack.length - 1];
+        store.set({
+          draft: prevDraft,
+          draftUndoStack: stack.slice(0, -1),
+          draftRedoStack: [...store.get().draftRedoStack.slice(-199), ta.value],
+        });
+        return;
+      }
+    }
+    if (mod && !e.altKey && ((e.shiftKey && e.key.toLowerCase() === "z") || (!e.metaKey && e.ctrlKey && e.key.toLowerCase() === "y"))) {
+      const rStack = store.get().draftRedoStack;
+      if (rStack.length > 0) {
+        e.preventDefault();
+        const nextDraft = rStack[rStack.length - 1];
+        store.set({
+          draft: nextDraft,
+          draftUndoStack: [...store.get().draftUndoStack.slice(-199), ta.value],
+          draftRedoStack: rStack.slice(0, -1),
+        });
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submitCurrent();
@@ -1097,9 +1128,10 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     }
   };
 
-  // Large paste (> 2400 chars) converts to attachment chip
+  // Unified paste handler: single URL/path -> chip, large paste (> 2400 chars) -> text chip
   ta.onpaste = (e) => {
     const text = e.clipboardData?.getData("text/plain") || "";
+    const trimmed = text.trim();
     if (text.length > 2400) {
       e.preventDefault();
       store.set({
@@ -1109,6 +1141,21 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
         ],
       });
       store.notify("Large paste attached as text chip");
+      return;
+    }
+    if (!trimmed || trimmed.includes("\n") || trimmed.includes(" ")) return;
+    const isUrl = /^https?:\/\/\S+$/i.test(trimmed);
+    const isPath = /^(?:\/[\w./-]+|\.\.?\/[\w./-]+|[a-zA-Z0-9_-]+\/[\w./-]+)$/.test(trimmed);
+    if (isUrl || isPath) {
+      e.preventDefault();
+      const kind = isUrl ? "url" : "file";
+      store.set({
+        attachments: [
+          ...store.get().attachments,
+          { id: String(Date.now()), kind, label: isUrl ? trimmed : `@${trimmed}`, value: trimmed },
+        ],
+      });
+      store.notify(`Attached ${isUrl ? "URL" : "path"} chip`);
     }
   };
 
@@ -1244,6 +1291,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       { cmd: "/theme", desc: "Switch theme preset" },
       { cmd: "/settings", desc: "Open settings" },
       { cmd: "/review", desc: "Open git review pane" },
+      { cmd: "/compact", desc: "Compact active session" },
     ].filter((c) => c.cmd.startsWith(draftTail.toLowerCase()));
     if (cmds.length > 0) {
       const pop = document.createElement("div");

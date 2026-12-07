@@ -463,6 +463,7 @@ export const HERMES_SKIN_CSS = `
 [data-skin="hermes.desktop"] .hd-thread-col {
   width: 100%;
   max-width: none;
+  min-height: 100%;
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -470,29 +471,42 @@ export const HERMES_SKIN_CSS = `
 }
 
 [data-skin="hermes.desktop"] .hd-empty-intro {
+  pointer-events: none;
   display: flex;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  margin: auto;
-  padding: 48px 16px;
-  max-width: 34rem;
-  gap: 12px;
+  padding: 24px 32px 48px;
+  box-sizing: border-box;
+  color: var(--ui-text-tertiary);
 }
 
-[data-skin="hermes.desktop"] .hd-empty-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--dt-foreground);
-  margin: 0;
+[data-skin="hermes.desktop"] .hd-empty-wordmark {
+  margin: 0 auto 4px;
+  width: calc(100% - 1rem);
+  font-family: var(--dt-font-sans);
+  font-weight: 800;
+  font-size: clamp(2.75rem, 8.2vw, 7.25rem);
+  line-height: 0.9;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dt-midground);
+}
+[data-theme="dark"][data-skin="hermes.desktop"] .hd-empty-wordmark {
+  color: color-mix(in srgb, var(--dt-foreground) 90%, transparent);
 }
 
 [data-skin="hermes.desktop"] .hd-empty-sub {
-  font-size: 0.8125rem;
-  color: var(--ui-text-tertiary);
+  max-width: 34rem;
+  margin: 0 auto;
+  font-size: 0.875rem;
   line-height: 1.45;
-  margin: 0;
+  letter-spacing: -0.01em;
+  color: var(--ui-text-tertiary);
 }
 
 [data-skin="hermes.desktop"] .hd-quick-prompts {
@@ -538,7 +552,11 @@ export const HERMES_SKIN_CSS = `
   background: var(--dt-user-bubble);
   color: var(--dt-foreground);
   font-size: var(--conversation-text-font-size, 0.8125rem);
-  line-height: var(--conversation-line-height, 1.125rem);
+  line-height: 1.32;
+}
+[data-skin="hermes.desktop"] .hd-user-bubble .hd-prose {
+  font-size: calc(var(--conversation-text-font-size, 0.8125rem) * var(--chat-text-scale, 1.1));
+  line-height: 1.32;
 }
 [data-skin="hermes.desktop"] .hd-user-meta {
   display: flex;
@@ -1306,7 +1324,7 @@ export const HERMES_SKIN_CSS = `
   background: var(--ui-chat-surface-background);
   border: 1px solid var(--ui-stroke-secondary);
   border-radius: var(--radius-xl, 3.2px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dt-foreground) 7%, transparent), 0 4px 16px rgba(0, 0, 0, 0.08), 0 16px 32px -24px rgba(0, 0, 0, 0.18);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1329,7 +1347,7 @@ export const HERMES_SKIN_CSS = `
   color: var(--ui-text-tertiary);
   font-size: 12px;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dt-foreground) 5%, transparent), 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 [data-skin="hermes.desktop"] .hd-overlay-edge-pill:hover {
   color: var(--dt-foreground);
@@ -1391,9 +1409,9 @@ export const HERMES_SKIN_CSS = `
   width: min(34rem, calc(100vw - 32px));
   max-height: min(23rem, 64vh);
   background: var(--dt-user-bubble);
-  border: 1px solid var(--ui-stroke-secondary);
+  border: 1px solid color-mix(in srgb, var(--dt-foreground) 6%, transparent);
   border-radius: var(--radius-xl, 3.2px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 2px 4px -2px rgba(0, 0, 0, 0.07), 0 8px 12px -6px rgba(0, 0, 0, 0.06), 0 20px 28px -14px rgba(0, 0, 0, 0.06);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1464,9 +1482,9 @@ export const HERMES_SKIN_CSS = `
   width: min(19rem, calc(100vw - 32px));
   max-height: min(22rem, 64vh);
   background: var(--dt-user-bubble);
-  border: 1px solid var(--ui-stroke-secondary);
+  border: 1px solid color-mix(in srgb, var(--dt-foreground) 6%, transparent);
   border-radius: var(--radius-xl, 3.2px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 4px -2px rgba(0, 0, 0, 0.07), 0 8px 12px -6px rgba(0, 0, 0, 0.06), 0 20px 28px -14px rgba(0, 0, 0, 0.06);
   padding: 4px;
   overflow-y: auto;
   display: flex;
@@ -1774,6 +1792,12 @@ export const HERMES_SKIN_CSS = `
   }
   [data-skin="hermes.desktop"] .hd-transcript-scroll {
     padding: 8px 24px 24px;
+  }
+  [data-skin="hermes.desktop"] .hd-empty-intro {
+    padding: 24px 2px 48px;
+  }
+  [data-skin="hermes.desktop"] .hd-empty-wordmark {
+    font-size: clamp(2.1rem, 11vw, 2.75rem);
   }
   [data-skin="hermes.desktop"] .hd-composer-dock {
     padding: 0 17px 10px;

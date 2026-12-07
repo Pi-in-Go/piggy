@@ -562,7 +562,7 @@ function renderSettingsOverlay(
     main.appendChild(applyBtn);
   } else if (s.settingsTab === "about") {
     main.innerHTML = `<h3 style="margin:0;font-size:1rem;">About PiG · Piggy</h3>
-      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-secondary);">Unofficial Hermes Desktop look-alike skin for Piggy, bound to <code>pig-hermes</code>. Not affiliated with Nous Research.</p>`;
+      <p style="margin:0;font-size:0.78rem;color:var(--ui-text-secondary);">PiG desktop workspace skin for Piggy, bound to <code>pig-hermes</code>.</p>`;
     const resetSkin = document.createElement("button");
     resetSkin.type = "button";
     resetSkin.className = "hd-btn";

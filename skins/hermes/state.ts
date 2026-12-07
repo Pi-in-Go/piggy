@@ -179,8 +179,8 @@ export function createHermesStore() {
     expandedThinking: {},
     previewUrl: "",
     terminalLines: [
-      "$ pig-hermes --status",
-      "Piggy Hermes workspace terminal (read-only mirror; interactive PTY requires shell API)",
+      "$ pig --status",
+      "PiG workspace terminal (read-only mirror; interactive PTY requires shell API)",
     ],
 
     overlay: null,

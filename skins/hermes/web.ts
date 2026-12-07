@@ -249,21 +249,21 @@ export default defineFacet(() => {
   disposers.push(
     registerPaletteAction({
       id: "hermes.openPalette",
-      label: "Hermes: Command Palette",
+      label: "PiG Skin: Command Palette",
       category: "Skin",
       shortcut: "⌘K",
       run: () => store.set({ overlay: "palette", palettePage: "root", paletteQuery: "" }),
     }),
     registerPaletteAction({
       id: "hermes.openSettings",
-      label: "Hermes: Open Settings",
+      label: "PiG Skin: Open Settings",
       category: "Skin",
       shortcut: "⌘,",
       run: () => store.set({ overlay: "settings" }),
     }),
     registerPaletteAction({
       id: "hermes.resetLayout",
-      label: "Hermes: Reset Layout to Default",
+      label: "PiG Skin: Reset Layout to Default",
       category: "Skin",
       run: () => store.applyPreset("default"),
     })

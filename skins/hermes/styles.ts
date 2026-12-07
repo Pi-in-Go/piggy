@@ -12,12 +12,19 @@ export const HERMES_SKIN_CSS = `
 
 [data-skin="hermes.desktop"] body {
   font-family: var(--dt-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
   background: var(--dt-background);
   color: var(--dt-foreground);
   margin: 0;
   overflow: hidden;
 }
 
+[data-skin="hermes.desktop"] button,
+[data-skin="hermes.desktop"] input,
+[data-skin="hermes.desktop"] textarea {
+  font-family: var(--dt-font-sans);
+}
 /* ── Titlebar (34px desktop, 44px touch) ─────────────────────────────────── */
 [data-skin="hermes.desktop"] .hd-titlebar {
   display: flex;
@@ -188,11 +195,12 @@ export const HERMES_SKIN_CSS = `
   width: 100%;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 2px;
   background: transparent;
   color: var(--ui-text-secondary);
-  font-size: 0.8125rem;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 18.57px;
   text-align: left;
   cursor: pointer;
 }
@@ -763,10 +771,10 @@ export const HERMES_SKIN_CSS = `
 [data-skin="hermes.desktop"] .hd-composer-surface {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 5px 8px;
   border: 1px solid var(--dt-border);
-  border-radius: 6px;
+  border-radius: 4.8px;
   background: var(--dt-input);
   box-shadow: 0 1px 2px color-mix(in srgb, #000 5%, transparent);
 }
@@ -802,17 +810,17 @@ export const HERMES_SKIN_CSS = `
 
 [data-skin="hermes.desktop"] .hd-composer-textarea {
   width: 100%;
-  min-height: 26px;
+  min-height: 29px;
   max-height: 150px;
-  padding: 3px 4px;
+  padding: 4px 4px 4px 0;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
   color: var(--dt-foreground);
   font-family: var(--dt-font-sans);
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  font-size: 14.3px;
+  line-height: 21.45px;
   box-sizing: border-box;
 }
 
@@ -822,17 +830,88 @@ export const HERMES_SKIN_CSS = `
   gap: 4px;
 }
 
-[data-skin="hermes.desktop"] .hd-pill-select {
+[data-skin="hermes.desktop"] .hd-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--dt-border);
-  border-radius: 4px;
-  background: var(--dt-card);
-  color: var(--ui-text-secondary);
-  font-size: 0.6875rem;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ui-text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
   font-family: var(--dt-font-sans);
   cursor: pointer;
-  max-width: 150px;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+[data-skin="hermes.desktop"] .hd-pill-btn:hover {
+  background: var(--ui-control-hover-background);
+  color: var(--dt-foreground);
+}
+
+[data-skin="hermes.desktop"] .hd-trigger-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 45;
+  min-width: 240px;
+  max-width: 360px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: var(--dt-popover);
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+[data-skin="hermes.desktop"] .hd-changed-files-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 5px;
+  background: var(--dt-card);
+  font-size: 0.75rem;
+}
+
+[data-skin="hermes.desktop"] .hd-clarify-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: var(--ui-widget-surface-background);
+  font-size: 0.78rem;
+}
+
+[data-skin="hermes.desktop"] .hd-scroll-bottom-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 12px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dt-border);
+  border-radius: 13px;
+  background: var(--dt-popover);
+  color: var(--dt-foreground);
+  font-size: 0.72rem;
+  cursor: pointer;
+  box-shadow: 0 4px 12px color-mix(in srgb, #000 18%, transparent);
 }
 
 [data-skin="hermes.desktop"] .hd-send-btn {
@@ -996,9 +1075,10 @@ export const HERMES_SKIN_CSS = `
   min-height: var(--statusbar-height, 20px);
   padding: 0 4px;
   background: var(--ui-sidebar-surface-background);
-  border-top: 1px solid var(--sidebar-edge-border);
+  border-top: 0;
+  box-shadow: inset 0 1px 0 var(--sidebar-edge-border);
   color: var(--ui-text-tertiary);
-  font-size: 0.6875rem;
+  font-size: 13px;
   flex-shrink: 0;
   user-select: none;
 }
@@ -1019,17 +1099,17 @@ export const HERMES_SKIN_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 100%;
+  height: 20px;
   padding: 0 6px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--ui-text-tertiary);
-  font-size: 0.6875rem;
+  font-size: 11px;
+  line-height: 16.5px;
   cursor: pointer;
   white-space: nowrap;
 }
-
 [data-skin="hermes.desktop"] .hd-sb-item:hover {
   background: var(--ui-control-hover-background);
   color: var(--dt-foreground);
@@ -1174,8 +1254,9 @@ export const HERMES_SKIN_CSS = `
     z-index: 40;
     box-shadow: 0 8px 28px color-mix(in srgb, #000 32%, transparent);
   }
-  [data-skin="hermes.desktop"] .hd-composer-row {
-    grid-template-columns: minmax(0, 1fr);
+  [data-skin="hermes.desktop"] .hd-pill-btn {
+    font-weight: 500;
+    padding: 0 6px;
   }
   [data-skin="hermes.desktop"] .hd-sash-v {
     display: none;

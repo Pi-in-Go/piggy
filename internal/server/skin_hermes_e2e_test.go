@@ -183,6 +183,11 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-chat",
 		"data-hermes-transcript",
 		"data-hermes-composer",
+		"data-hermes-model-pill",
+		"data-hermes-reasoning-pill",
+		"data-hermes-changed-files",
+		"data-hermes-clarify-card",
+		"data-hermes-scroll-bottom",
 		"data-hermes-right-rail",
 		"data-hermes-terminal",
 		"data-hermes-statusbar",
@@ -191,6 +196,7 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-switcher",
 		"data-hermes-approval-stack",
 		"data-hermes-tool-group",
+		"Give PiG a task",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {

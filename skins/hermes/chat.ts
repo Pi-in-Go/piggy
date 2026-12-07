@@ -184,8 +184,8 @@ export function renderChatPane(
     intro.className = "hd-empty-intro";
     intro.setAttribute("data-hermes-empty", "1");
     intro.innerHTML = `
-      <h2 class="hd-empty-title">PiG · Hermes Workspace</h2>
-      <p class="hd-empty-sub">Start a conversation, attach files with <code>@</code>, or run a command with <code>/</code>. Press <code>⌘K</code> for the command palette.</p>
+      <h2 class="hd-empty-title">What are we building?</h2>
+      <p class="hd-empty-sub">Give PiG a task, attach files with <code>@</code>, or run a command with <code>/</code>. Press <code>⌘K</code> for the command palette.</p>
     `;
     const quickWrap = document.createElement("div");
     quickWrap.className = "hd-quick-prompts";
@@ -233,6 +233,23 @@ export function renderChatPane(
 
   scroll.appendChild(threadCol);
   container.appendChild(scroll);
+
+  // Scroll-to-bottom floating pill when scrolled up
+  const scrollBtn = document.createElement("button");
+  scrollBtn.type = "button";
+  scrollBtn.className = "hd-scroll-bottom-btn";
+  scrollBtn.setAttribute("data-hermes-scroll-bottom", "1");
+  scrollBtn.style.display = "none";
+  scrollBtn.innerHTML = `${ICONS.arrowDown(12)}<span>Scroll to bottom</span>`;
+  scrollBtn.onclick = () => {
+    scroll.scrollTop = scroll.scrollHeight;
+    scrollBtn.style.display = "none";
+  };
+  scroll.onscroll = () => {
+    const dist = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+    scrollBtn.style.display = dist > 80 ? "inline-flex" : "none";
+  };
+  container.appendChild(scrollBtn);
 
   // Pending Approval Stack (transcript-level persistent host)
   if (s.pendingApprovals.length > 0) {
@@ -462,6 +479,37 @@ function renderMessageItem(
     turn.appendChild(prose);
   }
 
+  // 3b. ChangedFilesCard summary at bottom of settled turn when edit tools ran
+  const editedFiles = (msg.toolCalls || [])
+    .filter((tc) => toolVariant(tc.name) === "edit")
+    .map((tc) => {
+      let p = tc.name;
+      if (tc.input) {
+        try {
+          const parsed = JSON.parse(tc.input);
+          p = parsed.path || parsed.file_path || p;
+        } catch {}
+      }
+      const lines = (tc.output || "").split("\n");
+      const adds = lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+      const dels = lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+      return { path: String(p), adds, dels };
+    });
+  if (!msg.streaming && editedFiles.length > 0) {
+    const cf = document.createElement("div");
+    cf.className = "hd-changed-files-card";
+    cf.setAttribute("data-hermes-changed-files", "1");
+    cf.innerHTML = `<div style="font-weight:600;color:var(--ui-text-secondary);">Changed files (${editedFiles.length})</div>`;
+    for (const f of editedFiles) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "hd-file-row";
+      row.innerHTML = `${ICONS.file(12)}<span style="flex:1;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(f.path)}</span><span style="color:var(--ui-green);font-family:var(--dt-font-mono);">+${f.adds}</span><span style="color:var(--ui-red);font-family:var(--dt-font-mono);">-${f.dels}</span>`;
+      row.onclick = () => store.set({ rightOpen: true, rightTab: "review" });
+      cf.appendChild(row);
+    }
+    turn.appendChild(cf);
+  }
   // 4. Assistant message action bar (Copy, Regenerate, Fork)
   if (!msg.streaming) {
     const actions = document.createElement("div");
@@ -513,6 +561,45 @@ function renderSingleToolCard(
   store: HermesStore
 ): HTMLElement {
   const s = store.get();
+  const lower = tc.name.toLowerCase();
+
+  // Suppress inline todo tool calls (hoisted to status stack)
+  if (lower === "todo" || lower === "todo_write") {
+    const span = document.createElement("div");
+    span.style.display = "none";
+    span.setAttribute("data-hermes-todo-hoisted", "1");
+    return span;
+  }
+
+  // Interactive ClarifyTool card
+  if (lower === "clarify" || lower === "ask_user") {
+    const card = document.createElement("div");
+    card.className = "hd-clarify-card";
+    card.setAttribute("data-hermes-clarify-card", "1");
+    let question = tc.input || "Clarification requested";
+    let choices: string[] = [];
+    try {
+      const parsed = JSON.parse(tc.input || "{}");
+      if (parsed.question) question = String(parsed.question);
+      if (Array.isArray(parsed.choices)) choices = parsed.choices.map(String);
+    } catch {}
+    card.innerHTML = `<div style="font-weight:600;">${escapeHtml(question)}</div>`;
+    if (choices.length > 0) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+      for (const c of choices) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "hd-btn";
+        b.textContent = c;
+        b.onclick = () => store.set({ draft: c });
+        row.appendChild(b);
+      }
+      card.appendChild(row);
+    }
+    return card;
+  }
+
   const variant = toolVariant(tc.name);
   const open = Boolean(s.expandedTools[key]);
   const isErr = tc.status === "err" || tc.status === "error";
@@ -709,14 +796,13 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     e.stopPropagation();
   };
 
-  // Textarea
+  // Textarea (upstream wording with PiG's name, never upstream product name)
   const ta = document.createElement("textarea");
   ta.className = "hd-composer-textarea";
   ta.setAttribute("data-hermes-composer-input", "1");
-  ta.placeholder = shellState.streaming ? "Queue a follow-up or press Esc to cancel…" : "Message PiG Hermes… (@ files, / commands)";
+  ta.placeholder = shellState.streaming ? "Send follow-up" : "Give PiG a task";
   ta.rows = 1;
   ta.value = s.draft;
-
   const autoResize = () => {
     ta.style.height = "auto";
     ta.style.height = Math.min(150, Math.max(26, ta.scrollHeight)) + "px";
@@ -803,51 +889,74 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     }
   };
 
-  // Right controls: Model pill, Reasoning pill, Send/Stop button
+  // Right controls: Upstream-style ghost ModelPill, ghost ReasoningPill, Send/Stop button
   const controls = document.createElement("div");
   controls.className = "hd-composer-controls";
 
-  const modelSel = document.createElement("select");
-  modelSel.className = "hd-pill-select";
-  modelSel.setAttribute("aria-label", "Model");
-  modelSel.setAttribute("data-hermes-model-pill", "1");
   const models = shellState.models || [];
-  if (models.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = shellState.activeModel || "";
-    opt.textContent = shellState.activeModel || "default model";
-    modelSel.appendChild(opt);
-  } else {
-    for (const m of models) {
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      opt.textContent = m.model || m.id;
-      if (m.id === shellState.activeModel) opt.selected = true;
-      modelSel.appendChild(opt);
-    }
-  }
-  modelSel.onchange = () => shell.setModel(modelSel.value);
-  controls.appendChild(modelSel);
+  const activeModelObj = models.find((m) => m.id === shellState.activeModel);
+  const activeModelLabel = activeModelObj?.model || shellState.activeModel || "Default model";
 
-  const reasonSel = document.createElement("select");
-  reasonSel.className = "hd-pill-select";
-  reasonSel.style.maxWidth = "86px";
-  reasonSel.setAttribute("aria-label", "Reasoning effort");
-  reasonSel.setAttribute("data-hermes-reasoning-pill", "1");
-  for (const lvl of ["off", "low", "medium", "high", "xhigh"] as const) {
-    const opt = document.createElement("option");
-    opt.value = lvl;
-    opt.textContent = `think:${lvl}`;
-    if (lvl === s.reasoningEffort) opt.selected = true;
-    reasonSel.appendChild(opt);
-  }
-  reasonSel.onchange = () => {
-    const v = reasonSel.value;
-    if (v === "off" || v === "low" || v === "medium" || v === "high" || v === "xhigh") {
-      store.set({ reasoningEffort: v });
-    }
+  const modelPill = document.createElement("button");
+  modelPill.type = "button";
+  modelPill.className = "hd-pill-btn";
+  modelPill.setAttribute("aria-label", `Model: ${activeModelLabel}`);
+  modelPill.setAttribute("data-hermes-model-pill", "1");
+  modelPill.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(activeModelLabel)}</span>${ICONS.chevronDown(10)}`;
+  modelPill.onclick = (e) => {
+    const rect = modelPill.getBoundingClientRect();
+    const items =
+      models.length > 0
+        ? models.map((m) => ({
+            id: `mod:${m.id}`,
+            label: m.model || m.id,
+            shortcut: m.provider || "",
+            checked: m.id === shellState.activeModel,
+            onSelect: () => shell.setModel(m.id),
+          }))
+        : [{ id: "mod:none", label: "Open model picker…", onSelect: () => store.set({ overlay: "model-picker" }) }];
+    store.set({
+      contextMenu: {
+        x: Math.max(8, rect.left - 40),
+        y: Math.max(12, rect.top - Math.min(240, items.length * 28 + 16)),
+        items,
+      },
+    });
+    e.stopPropagation();
   };
-  controls.appendChild(reasonSel);
+  controls.appendChild(modelPill);
+
+  const effortLabels: Record<string, string> = {
+    off: "Off",
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "Max",
+  };
+  const reasonPill = document.createElement("button");
+  reasonPill.type = "button";
+  reasonPill.className = "hd-pill-btn";
+  reasonPill.setAttribute("aria-label", `Effort: ${effortLabels[s.reasoningEffort] || s.reasoningEffort}`);
+  reasonPill.setAttribute("data-hermes-reasoning-pill", "1");
+  reasonPill.innerHTML = `<span>${escapeHtml(effortLabels[s.reasoningEffort] || s.reasoningEffort)}</span>${ICONS.chevronDown(10)}`;
+  reasonPill.onclick = (e) => {
+    const rect = reasonPill.getBoundingClientRect();
+    const levels = ["off", "low", "medium", "high", "xhigh"] as const;
+    store.set({
+      contextMenu: {
+        x: Math.max(8, rect.left - 20),
+        y: Math.max(12, rect.top - 160),
+        items: levels.map((lvl) => ({
+          id: `eff:${lvl}`,
+          label: effortLabels[lvl],
+          checked: s.reasoningEffort === lvl,
+          onSelect: () => store.set({ reasoningEffort: lvl }),
+        })),
+      },
+    });
+    e.stopPropagation();
+  };
+  controls.appendChild(reasonPill);
 
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
@@ -861,6 +970,63 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     else submitCurrent();
   };
   controls.appendChild(sendBtn);
+
+  // Inline @file and /command completion popover
+  surface.style.position = "relative";
+  const draftTail = s.draft.split(/\s+/).pop() || "";
+  if (draftTail.startsWith("@") && (shellState.workspaceFiles || []).length > 0) {
+    const needle = draftTail.slice(1).toLowerCase();
+    const matches = (shellState.workspaceFiles || []).filter((f) => f.toLowerCase().includes(needle)).slice(0, 8);
+    if (matches.length > 0) {
+      const pop = document.createElement("div");
+      pop.className = "hd-trigger-popover";
+      pop.setAttribute("data-hermes-at-popover", "1");
+      for (const f of matches) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "hd-ctx-item";
+        b.textContent = `@${f}`;
+        b.onclick = () => {
+          const trimmed = s.draft.slice(0, s.draft.length - draftTail.length);
+          store.set({
+            draft: trimmed,
+            attachments: [...store.get().attachments, { id: String(Date.now()), kind: "file", label: `@${f}`, value: f }],
+          });
+        };
+        pop.appendChild(b);
+      }
+      surface.appendChild(pop);
+    }
+  } else if (draftTail.startsWith("/") && draftTail.length >= 1) {
+    const cmds = [
+      { cmd: "/new", desc: "Start a new session" },
+      { cmd: "/theme", desc: "Switch theme preset" },
+      { cmd: "/settings", desc: "Open settings" },
+      { cmd: "/review", desc: "Open git review pane" },
+      { cmd: "/terminal", desc: "Toggle bottom terminal" },
+    ].filter((c) => c.cmd.startsWith(draftTail.toLowerCase()));
+    if (cmds.length > 0) {
+      const pop = document.createElement("div");
+      pop.className = "hd-trigger-popover";
+      pop.setAttribute("data-hermes-slash-popover", "1");
+      for (const c of cmds) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "hd-ctx-item";
+        b.innerHTML = `<span>${escapeHtml(c.cmd)}</span><span class="hd-kbd">${escapeHtml(c.desc)}</span>`;
+        b.onclick = () => {
+          store.set({ draft: "" });
+          if (c.cmd === "/new") shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
+          else if (c.cmd === "/theme") store.set({ overlay: "palette", palettePage: "theme", paletteQuery: "" });
+          else if (c.cmd === "/settings") store.set({ overlay: "settings" });
+          else if (c.cmd === "/review") store.set({ rightOpen: true, rightTab: "review" });
+          else if (c.cmd === "/terminal") store.set({ terminalOpen: !store.get().terminalOpen });
+        };
+        pop.appendChild(b);
+      }
+      surface.appendChild(pop);
+    }
+  }
 
   row.append(plusBtn, ta, controls);
   surface.appendChild(row);

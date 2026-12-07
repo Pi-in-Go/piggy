@@ -1,22 +1,31 @@
 package runtime
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/piggy/internal/backup"
+	"github.com/Pi-in-Go/piggy/internal/harness/environments"
+	"github.com/Pi-in-Go/piggy/internal/harness/tools"
+	"github.com/Pi-in-Go/piggy/internal/notes"
+	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
 const (
-	thingsFileName      = "things.json"
+	thingsDBFileName    = "things.db"
+	legacyThingsFile    = "things.json"
 	toolsPolicyFileName = "tools_policy.json"
+	markPinned          = "pinned"
 )
 
-// WorkspaceThing represents a registered workspace surface or bookmark persisted in things.json.
+// WorkspaceThing represents a workspace surface or bookmark exposed by /api/things,
+// backed by *things.World (<dataDir>/things.db).
 type WorkspaceThing struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -35,7 +44,7 @@ type ToolsPolicy struct {
 	MCP   bool `json:"mcp"`
 }
 
-type thingsFilePayload struct {
+type legacyThingsFilePayload struct {
 	Things []WorkspaceThing `json:"things"`
 }
 
@@ -98,11 +107,146 @@ func defaultToolsPolicy() ToolsPolicy {
 	}
 }
 
-func (r *Runtime) thingsFilePath() (string, error) {
-	if r == nil || strings.TrimSpace(r.dataDir) == "" {
-		return "", errors.New("runtime data directory is unavailable")
+func registerGenericThingKind(w *things.World, kindName string) {
+	if w == nil || kindName == "" {
+		return
 	}
-	return filepath.Join(r.dataDir, thingsFileName), nil
+	if _, exists := w.KindsView().Kinds[kindName]; exists {
+		return
+	}
+	lbl := things.Message(things.MsgTickPresent)
+	editLbl := things.Message(things.MsgTickRename)
+	k, err := things.DefineThing(kindName, things.ThingDeclaration{
+		Version: 1,
+		Ticks: map[string]things.TickDeclaration{
+			"use":  {Label: &lbl, For: things.TickForAll},
+			"edit": {Label: &editLbl, For: things.TickForAll, Gives: []string{"use"}},
+		},
+		DefaultTicks: things.DefaultTicks{
+			Everyone: []string{"use"},
+			Agents:   []string{"use"},
+		},
+		Makers:     things.MakersAnyone,
+		Workspaces: things.WorkspacesMany,
+		Stacking:   things.StackingAll,
+	})
+	if err == nil {
+		w.RegisterKind(k)
+	}
+}
+
+// initThingsWorld opens <dataDir>/things.db, registers default marks & kinds,
+// imports an existing <dataDir>/things.json once (leaving it untouched), or seeds
+// the default surface things on first start.
+func (r *Runtime) initThingsWorld() error {
+	dbPath := filepath.Join(r.dataDir, thingsDBFileName)
+	w, err := things.OpenWorld(dbPath)
+	if err != nil {
+		return fmt.Errorf("open things world: %w", err)
+	}
+	w.RegisterMark(&things.MarkSpec{
+		Name:     markPinned,
+		Fallback: false,
+	})
+	for _, d := range defaultWorkspaceThings() {
+		registerGenericThingKind(w, d.Kind)
+	}
+	_ = tools.RegisterServer(w)
+	_ = environments.RegisterServer(w)
+	(&backup.Service{}).RegisterWithWorld(w)
+	notes.NewService(nil, nil, w).RegisterWithWorld(w)
+
+	r.thingsWorld = w
+	r.thingsRunner = things.NewJobRunner(w, nil)
+
+	// Import existing things.json once if the World currently has no things in Pi,
+	// leaving things.json untouched on disk.
+	owner := things.PersonCaller(w.MachineOwner())
+	existing, err := w.ThingsList(owner, w.Pi(), things.NoKind, "")
+	if err == nil && len(existing) == 0 {
+		var seed []WorkspaceThing
+		legacyPath := filepath.Join(r.dataDir, legacyThingsFile)
+		if raw, readErr := os.ReadFile(legacyPath); readErr == nil {
+			var payload legacyThingsFilePayload
+			if json.Unmarshal(raw, &payload) == nil && len(payload.Things) > 0 {
+				seed = payload.Things
+			}
+		}
+		if len(seed) == 0 {
+			seed = defaultWorkspaceThings()
+		}
+		for _, item := range seed {
+			_, _ = r.importWorkspaceThingIntoWorld(w, item)
+		}
+	}
+
+	// Ensure any kinds declaring `One` are seeded fixed in Pi.
+	seeder := things.NewOneSeeding(w, nil)
+	seeder.All()
+	_ = r.thingsRunner.RunPending(context.Background())
+	return nil
+}
+
+func (r *Runtime) importWorkspaceThingIntoWorld(w *things.World, item WorkspaceThing) (WorkspaceThing, error) {
+	kind := strings.TrimSpace(item.Kind)
+	if kind == "" {
+		kind = "custom.thing"
+	}
+	registerGenericThingKind(w, kind)
+	name := strings.TrimSpace(item.Name)
+	if name == "" {
+		return WorkspaceThing{}, errors.New("thing name is required")
+	}
+	route := strings.TrimSpace(item.Route)
+	if route == "" {
+		route = "home"
+	}
+	desc := strings.TrimSpace(item.Description)
+
+	owner := things.PersonCaller(w.MachineOwner())
+	pi := w.Pi()
+	id, err := w.MakeThing(owner, pi, kind, name, nil, things.Without{}, false)
+	if err != nil {
+		return WorkspaceThing{}, err
+	}
+	_ = w.SetView(owner, pi, id, route)
+	if desc != "" {
+		_ = w.SetFacts(id, 0, things.AttentionNone, map[string]any{"description": desc}, 1)
+	}
+	if item.Pinned {
+		_ = w.SetMark(owner, pi, id, markPinned, true)
+	}
+	if r.thingsRunner != nil {
+		_ = r.thingsRunner.RunPending(context.Background())
+	}
+	return WorkspaceThing{
+		ID:          id,
+		Name:        name,
+		Kind:        kind,
+		Route:       route,
+		Description: desc,
+		Pinned:      item.Pinned,
+	}, nil
+}
+
+// ThingsWorld returns the live *things.World backing this runtime.
+func (r *Runtime) ThingsWorld() *things.World {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.thingsWorld
+}
+
+// ThingsJobRunner returns the *things.JobRunner for this runtime's World.
+func (r *Runtime) ThingsJobRunner() *things.JobRunner {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.thingsRunner
 }
 
 func (r *Runtime) toolsPolicyFilePath() (string, error) {
@@ -112,120 +256,71 @@ func (r *Runtime) toolsPolicyFilePath() (string, error) {
 	return filepath.Join(r.dataDir, toolsPolicyFileName), nil
 }
 
-func (r *Runtime) writeThingsLocked(path string, things []WorkspaceThing) error {
-	if things == nil {
-		things = []WorkspaceThing{}
-	}
-	raw, err := json.MarshalIndent(thingsFilePayload{Things: things}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode things: %w", err)
-	}
-	raw = append(raw, '\n')
-	if err := writeFileAtomic0600(path, raw); err != nil {
-		return fmt.Errorf("write things: %w", err)
-	}
-	return nil
-}
-
-func (r *Runtime) readOrSeedThingsLocked() ([]WorkspaceThing, string, error) {
-	path, err := r.thingsFilePath()
-	if err != nil {
-		return nil, "", err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			defaults := defaultWorkspaceThings()
-			if werr := r.writeThingsLocked(path, defaults); werr != nil {
-				return nil, "", werr
-			}
-			return defaults, path, nil
+func (r *Runtime) workspaceThingFromRow(w *things.World, owner things.Caller, row things.ThingListRow) WorkspaceThing {
+	desc := ""
+	if m, ok := row.Summary.(map[string]any); ok {
+		if s, ok := m["description"].(string); ok {
+			desc = s
 		}
-		return nil, "", fmt.Errorf("read things: %w", err)
 	}
-	var payload thingsFilePayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, "", fmt.Errorf("decode things: %w", err)
+	pinned := false
+	// Check owner's pinned mark via a quick DB read or World summary.
+	if mRow, err := w.DB().Get(
+		`SELECT "value" FROM "p4.things.marks" WHERE "person" = ? AND "row" = ? AND "mark" = ? AND "archivedAt" = 0`,
+		owner.Person, row.Thing, markPinned,
+	); err == nil && mRow != nil {
+		if raw, ok := mRow["value"].(string); ok {
+			var b bool
+			if json.Unmarshal([]byte(raw), &b) == nil {
+				pinned = b
+			}
+		}
 	}
-	if payload.Things == nil {
-		payload.Things = []WorkspaceThing{}
+	route := row.View
+	if route == "" {
+		route = "home"
 	}
-	return payload.Things, path, nil
+	return WorkspaceThing{
+		ID:          row.Thing,
+		Name:        row.Name,
+		Kind:        row.Kind,
+		Route:       route,
+		Description: desc,
+		Pinned:      pinned,
+	}
 }
 
-func newThingID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err == nil {
-		return "thing-" + hex.EncodeToString(b[:])
-	}
-	return "thing-custom"
-}
-
-// ListThings returns all persisted workspace things, seeding the 5 defaults on first read.
+// ListThings returns all persisted workspace things in Pi from *things.World.
 func (r *Runtime) ListThings() ([]WorkspaceThing, error) {
 	if r == nil {
 		return defaultWorkspaceThings(), nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	things, _, err := r.readOrSeedThingsLocked()
+	w := r.ThingsWorld()
+	if w == nil {
+		return nil, errors.New("things world not initialized")
+	}
+	owner := things.PersonCaller(w.MachineOwner())
+	rows, err := w.ThingsList(owner, w.Pi(), things.NoKind, "")
 	if err != nil {
 		return nil, err
 	}
-	out := make([]WorkspaceThing, len(things))
-	copy(out, things)
+	out := make([]WorkspaceThing, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, r.workspaceThingFromRow(w, owner, row))
+	}
 	return out, nil
 }
 
-// CreateThing validates and appends a new workspace thing to <dataDir>/things.json.
+// CreateThing validates and creates a new thing in Pi inside *things.World.
 func (r *Runtime) CreateThing(in WorkspaceThing) (WorkspaceThing, error) {
 	if r == nil {
 		return WorkspaceThing{}, errors.New("runtime not initialized")
 	}
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		return WorkspaceThing{}, errors.New("thing name is required")
+	w := r.ThingsWorld()
+	if w == nil {
+		return WorkspaceThing{}, errors.New("things world not initialized")
 	}
-	kind := strings.TrimSpace(in.Kind)
-	if kind == "" {
-		kind = "custom.thing"
-	}
-	route := strings.TrimSpace(in.Route)
-	if route == "" {
-		route = "home"
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	things, path, err := r.readOrSeedThingsLocked()
-	if err != nil {
-		return WorkspaceThing{}, err
-	}
-
-	id := strings.TrimSpace(in.ID)
-	if id == "" {
-		id = newThingID()
-	}
-	for _, existing := range things {
-		if existing.ID == id {
-			return WorkspaceThing{}, fmt.Errorf("thing with id %q already exists", id)
-		}
-	}
-
-	created := WorkspaceThing{
-		ID:          id,
-		Name:        name,
-		Kind:        kind,
-		Route:       route,
-		Description: strings.TrimSpace(in.Description),
-		Pinned:      in.Pinned,
-	}
-	things = append(things, created)
-	if err := r.writeThingsLocked(path, things); err != nil {
-		return WorkspaceThing{}, err
-	}
-	return created, nil
+	return r.importWorkspaceThingIntoWorld(w, in)
 }
 
 // ThingPatch describes partial updates for an existing workspace thing.
@@ -237,7 +332,7 @@ type ThingPatch struct {
 	Pinned      *bool   `json:"pinned,omitempty"`
 }
 
-// UpdateThing updates an existing workspace thing by ID and persists <dataDir>/things.json.
+// UpdateThing updates an existing thing in Pi inside *things.World.
 func (r *Runtime) UpdateThing(id string, patch ThingPatch) (WorkspaceThing, error) {
 	if r == nil {
 		return WorkspaceThing{}, errors.New("runtime not initialized")
@@ -246,61 +341,72 @@ func (r *Runtime) UpdateThing(id string, patch ThingPatch) (WorkspaceThing, erro
 	if id == "" {
 		return WorkspaceThing{}, errors.New("thing id is required")
 	}
+	w := r.ThingsWorld()
+	if w == nil {
+		return WorkspaceThing{}, errors.New("things world not initialized")
+	}
+	owner := things.PersonCaller(w.MachineOwner())
+	pi := w.Pi()
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	things, path, err := r.readOrSeedThingsLocked()
+	// Verify existence in Pi.
+	rows, err := w.ThingsList(owner, pi, things.NoKind, "")
 	if err != nil {
 		return WorkspaceThing{}, err
 	}
-
-	idx := -1
-	for i := range things {
-		if things[i].ID == id {
-			idx = i
+	var current *things.ThingListRow
+	for i := range rows {
+		if rows[i].Thing == id {
+			current = &rows[i]
 			break
 		}
 	}
-	if idx < 0 {
+	if current == nil {
 		return WorkspaceThing{}, fmt.Errorf("thing %q not found", id)
 	}
 
-	item := things[idx]
 	if patch.Name != nil {
 		name := strings.TrimSpace(*patch.Name)
 		if name == "" {
 			return WorkspaceThing{}, errors.New("thing name cannot be empty")
 		}
-		item.Name = name
-	}
-	if patch.Kind != nil {
-		kind := strings.TrimSpace(*patch.Kind)
-		if kind != "" {
-			item.Kind = kind
+		if err := w.RenameThing(owner, pi, id, name); err != nil {
+			return WorkspaceThing{}, err
 		}
 	}
 	if patch.Route != nil {
 		route := strings.TrimSpace(*patch.Route)
 		if route != "" {
-			item.Route = route
+			if err := w.SetView(owner, pi, id, route); err != nil {
+				return WorkspaceThing{}, err
+			}
 		}
 	}
 	if patch.Description != nil {
-		item.Description = strings.TrimSpace(*patch.Description)
+		desc := strings.TrimSpace(*patch.Description)
+		if err := w.SetFacts(id, current.TouchedAt, current.Attention, map[string]any{"description": desc}, 1); err != nil {
+			return WorkspaceThing{}, err
+		}
 	}
 	if patch.Pinned != nil {
-		item.Pinned = *patch.Pinned
+		if err := w.SetMark(owner, pi, id, markPinned, *patch.Pinned); err != nil {
+			return WorkspaceThing{}, err
+		}
 	}
 
-	things[idx] = item
-	if err := r.writeThingsLocked(path, things); err != nil {
+	// Re-read updated row.
+	updatedRows, err := w.ThingsList(owner, pi, things.NoKind, "")
+	if err != nil {
 		return WorkspaceThing{}, err
 	}
-	return item, nil
+	for _, row := range updatedRows {
+		if row.Thing == id {
+			return r.workspaceThingFromRow(w, owner, row), nil
+		}
+	}
+	return WorkspaceThing{}, fmt.Errorf("thing %q not found", id)
 }
 
-// DeleteThing removes a workspace thing by ID from <dataDir>/things.json.
+// DeleteThing unlinks/deletes a thing by ID from Pi inside *things.World.
 func (r *Runtime) DeleteThing(id string) error {
 	if r == nil {
 		return errors.New("runtime not initialized")
@@ -309,28 +415,22 @@ func (r *Runtime) DeleteThing(id string) error {
 	if id == "" {
 		return errors.New("thing id is required")
 	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	things, path, err := r.readOrSeedThingsLocked()
-	if err != nil {
+	w := r.ThingsWorld()
+	if w == nil {
+		return errors.New("things world not initialized")
+	}
+	owner := things.PersonCaller(w.MachineOwner())
+	pi := w.Pi()
+	if _, err := w.UnlinkThing(owner, pi, id, ""); err != nil {
+		if strings.Contains(err.Error(), "not linked") {
+			return fmt.Errorf("thing %q not found", id)
+		}
 		return err
 	}
-
-	idx := -1
-	for i := range things {
-		if things[i].ID == id {
-			idx = i
-			break
-		}
+	if r.thingsRunner != nil {
+		_ = r.thingsRunner.RunPending(context.Background())
 	}
-	if idx < 0 {
-		return fmt.Errorf("thing %q not found", id)
-	}
-
-	things = append(things[:idx], things[idx+1:]...)
-	return r.writeThingsLocked(path, things)
+	return nil
 }
 
 // GetToolsPolicy returns the persisted agent tool-tick policy from <dataDir>/tools_policy.json,
@@ -376,3 +476,5 @@ func (r *Runtime) UpdateToolsPolicy(policy ToolsPolicy) (ToolsPolicy, error) {
 	}
 	return policy, nil
 }
+
+var _ contracts.MessageData

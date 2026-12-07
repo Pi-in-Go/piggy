@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +22,18 @@ import (
 	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
 	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
 	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+	"github.com/Pi-in-Go/piggy/internal/backup"
 	"github.com/Pi-in-Go/piggy/internal/base"
+	"github.com/Pi-in-Go/piggy/internal/harness/control"
+	"github.com/Pi-in-Go/piggy/internal/harness/environments"
+	"github.com/Pi-in-Go/piggy/internal/notes"
+	"github.com/Pi-in-Go/piggy/internal/providers"
+	"github.com/Pi-in-Go/piggy/internal/runner"
+	"github.com/Pi-in-Go/piggy/internal/secrets"
+	"github.com/Pi-in-Go/piggy/internal/sessions"
+	"github.com/Pi-in-Go/piggy/internal/signin"
+	"github.com/Pi-in-Go/piggy/internal/things"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -236,17 +249,25 @@ type Runtime struct {
 	lastApplyError string
 	failedPlugins  map[string]string
 
-	applyRecords   *base.ApplyRecords
-	pluginFailures *base.PluginFailures
-	signInLinks    *base.SignInLinks
-	currentWorkers *base.CurrentWorkers
-	serverRuntime  *base.ServerRuntime
-	serverSocket   base.HeldSocket
-	extraFacets    []chordhost.HostFacet
-	sessionAccess  SessionAccessChecker
-	version        string
-	onStop         func()
-	port           int
+	applyRecords    *base.ApplyRecords
+	pluginFailures  *base.PluginFailures
+	signInLinks     *base.SignInLinks
+	currentWorkers  *base.CurrentWorkers
+	serverRuntime   *base.ServerRuntime
+	serverSocket    base.HeldSocket
+	thingsWorld     *things.World
+	thingsRunner    *things.JobRunner
+	localRunner     *runner.LocalRunner
+	signInProviders *signin.ProviderRegistry
+	signInOwnerLink *signin.OwnerLink
+	signInCtrl      *signin.SignInsController
+	extraFacets     []chordhost.HostFacet
+	sessionAccess   SessionAccessChecker
+	version         string
+	onStop          func()
+	port            int
+	pluginDigests   map[string]string
+	applyMu         sync.Mutex
 
 	minimal bool
 	closed  bool
@@ -424,6 +445,12 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 
 	rt.initServerRuntime()
 
+	if err := rt.initThingsWorld(); err != nil {
+		if rt.serverSocket != nil {
+			_ = rt.serverSocket.Release()
+		}
+		return nil, err
+	}
 	// One Harness owns the SQLite session line and recovers persisted work before serving.
 	storage, err := durablenode.OpenNodeSqliteStorage(durablePath, durablenode.NodeSqliteStorageOptions{})
 	if err != nil {
@@ -542,8 +569,8 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 				},
 			}},
 		},
-		Workers: buildWorkerKinds(apiModulePath, webFiles.APIPath, r.sessionAccess),
 		Facets:  r.buildCoreFacets(),
+		Workers: buildWorkerKinds(apiModulePath, webFiles.APIPath, r.sessionAccess),
 		Web: &chordapp.AppWeb{
 			Entry:  webFiles.EntryPath,
 			Paths:  []string{"/", "/*"},
@@ -597,6 +624,10 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 	r.ownerLink = app.OwnerLink()
 	r.chordURL = originFromLink(r.ownerLink)
 	r.chordError = ""
+	r.pluginDigests = snapshotPluginDiskDigests(r.builtinPluginsDir, r.userPluginsDir)
+	if r.thingsWorld != nil && app.Host != nil {
+		sessions.BindWorldHooks(r.thingsWorld, app.Host)
+	}
 
 	if r.chordURL != "" {
 		waitChordHTTPReady(startCtx, r.chordURL)
@@ -697,6 +728,33 @@ func (r *Runtime) PluginFailures() *base.PluginFailures {
 	return r.pluginFailures
 }
 
+// SignInProviders returns the registered sign-in providers registry for /_p4/sign-in/*.
+func (r *Runtime) SignInProviders() *signin.ProviderRegistry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.signInProviders == nil {
+		r.signInProviders = signin.NewProviderRegistry()
+	}
+	return r.signInProviders
+}
+
+// SignInController returns the SignInsController serving p4.sign-in.sign-ins (nil if Chord disabled).
+func (r *Runtime) SignInController() *signin.SignInsController {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.signInCtrl
+}
+
+// SignInOwnerLink returns the OwnerLink manager for /_p4/sign-in/owner.
+func (r *Runtime) SignInOwnerLink() *signin.OwnerLink {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.signInOwnerLink == nil {
+		r.signInOwnerLink = signin.NewOwnerLink(nil)
+	}
+	return r.signInOwnerLink
+}
+
 func (r *Runtime) initServerRuntime() {
 	username := ""
 	if u, err := user.Current(); err == nil {
@@ -783,9 +841,112 @@ func (r *Runtime) initServerRuntime() {
 }
 
 func (r *Runtime) buildCoreFacets() []chordhost.HostFacet {
+	if r.localRunner == nil {
+		r.localRunner = runner.NewLocalRunner(func() runner.RunnerRuntime {
+			rt := r.serverRuntime
+			if rt == nil {
+				return runner.RunnerRuntime{DataDir: r.dataDir, WorkerIdleMs: DefaultWorkerIdleTimeout.Milliseconds()}
+			}
+			return runner.RunnerRuntime{
+				DataDir:        rt.DataDir,
+				Worker:         rt.Worker,
+				WorkerIdleMs:   rt.WorkerIdleMs,
+				WorkerReported: rt.WorkerReported,
+			}
+		})
+	}
 	facets := []chordhost.HostFacet{
 		{Name: "p4.server", Facet: base.ServerCoreFacet(r.serverRuntime, nil)},
 		{Name: "p4.signed-in", Facet: base.SignedInFacet()},
+		{Name: "p4.control.stop", Facet: chordhost.DefineFacet(func(_ chordhost.FacetHost, self chordhost.FacetSelf) error {
+			return self.Contribute(base.EraseRegistry(base.ServerCommandsRegistry), control.StopCommand(func() *base.ServerRuntime { return r.serverRuntime }))
+		})},
+		{Name: "p4.control.apply", Facet: chordhost.DefineFacet(func(_ chordhost.FacetHost, self chordhost.FacetSelf) error {
+			return self.Contribute(base.EraseRegistry(base.ServerCommandsRegistry), control.ApplyCommand(func() *base.ServerRuntime { return r.serverRuntime }))
+		})},
+		{Name: "p4.environments", Facet: environments.ServerFacet(func() string { return r.dataDir })},
+		{Name: "p4.runner", Facet: runner.ServerFacet(r.localRunner)},
+	}
+	if r.thingsWorld != nil {
+		facets = append(facets, chordhost.HostFacet{
+			Name:  "p4.things",
+			Facet: things.ServerFacet(r.thingsWorld, r.thingsRunner),
+		})
+		facets = append(facets, chordhost.HostFacet{
+			Name: "p4.secrets",
+			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, _ chordhost.FacetSelf) error {
+				return secrets.ServeServerFacet(h, secrets.ServerFacetOptions{
+					DataDir: func() string { return r.dataDir },
+					FileVaultID: func() secrets.ThingID {
+						return secrets.ThingID(r.thingsWorld.OneThingID("p4.secrets.file-vault"))
+					},
+				})
+			}),
+		})
+		facets = append(facets, chordhost.HostFacet{
+			Name: "p4.providers",
+			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, self chordhost.FacetSelf) error {
+				return providers.ServeServerFacet(h, self, providers.ServerFacetOptions{
+					World: r.thingsWorld,
+				})
+			}),
+		})
+		sessFacets, sessAccess := sessions.ServerSetup(sessions.ServerOptions{
+			World: r.thingsWorld,
+		})
+		if r.sessionAccess == nil {
+			r.sessionAccess = sessAccess
+		}
+		facets = append(facets, sessFacets...)
+		facets = append(facets, chordhost.HostFacet{
+			Name: "p4.backup",
+			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, _ chordhost.FacetSelf) error {
+				if err := backup.ServeDevice(h, r.dataDir); err != nil {
+					return err
+				}
+				if err := backup.ServeBackupStore(h, backup.StoreOptions{}); err != nil {
+					return err
+				}
+				return backup.ServeCatchUp(h, nil, nil)
+			}),
+		})
+		facets = append(facets, chordhost.HostFacet{
+			Name:  "p4.notes",
+			Facet: notes.ServerFacet(),
+		})
+		if r.signInOwnerLink == nil {
+			r.signInOwnerLink = signin.NewOwnerLink(nil)
+		}
+		if r.signInProviders == nil {
+			r.signInProviders = signin.NewProviderRegistry()
+		}
+		facets = append(facets, chordhost.HostFacet{
+			Name: "p4.sign-in",
+			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, self chordhost.FacetSelf) error {
+				ctrl, err := signin.ServeSignIns(h, signin.SignInsOptions{
+					Links: r.signInLinks,
+				})
+				if err != nil {
+					return err
+				}
+				r.mu.Lock()
+				r.signInCtrl = ctrl
+				r.mu.Unlock()
+				if err := signin.ServeFlow(h, signin.WorldFlowStore{World: r.thingsWorld}); err != nil {
+					return err
+				}
+				if err := signin.ServeProvidersRegistry(h); err != nil {
+					return err
+				}
+				listeningPort := func() (int, bool) {
+					r.mu.Lock()
+					p := r.port
+					r.mu.Unlock()
+					return p, p > 0
+				}
+				return self.Contribute(base.EraseRegistry(base.ServerCommandsRegistry), signin.OwnerServerCommand(r.signInOwnerLink, listeningPort))
+			}),
+		})
 	}
 	facets = append(facets, r.extraFacets...)
 	return facets
@@ -1035,10 +1196,42 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 		r.recordApplyOutcome(res, errors.New(res.Error))
 		return res, errors.New(res.Error)
 	}
+	// Serialize Apply calls so on-disk digest snapshots and rollout updates do not race.
+	r.applyMu.Lock()
+	defer r.applyMu.Unlock()
 
-	rollout, err := chordApp.ApplyChanges(ctx)
+	// Scan plugins on disk against the last loaded snapshot so additions, edits, and removals
+	// on disk are never silently skipped if the OS filesystem watcher has not delivered events yet.
+	curDigests := snapshotPluginDiskDigests(r.builtinPluginsDir, r.userPluginsDir)
+	r.mu.Lock()
+	prevDigests := r.pluginDigests
+	r.mu.Unlock()
+	changedOnDisk := diffPluginDigests(prevDigests, curDigests)
+
+	var rollout plugins.RolloutResult
+	var err error
+	if len(changedOnDisk) > 0 && chordApp.Plugins.Component != nil {
+		marks := chordApp.Plugins.Component.Marks()
+		dirtySet := make(map[string]bool, len(marks.Dirty)+len(changedOnDisk))
+		for _, name := range marks.Dirty {
+			dirtySet[name] = true
+		}
+		allDirty := append([]string(nil), marks.Dirty...)
+		for _, name := range changedOnDisk {
+			if !dirtySet[name] {
+				dirtySet[name] = true
+				allDirty = append(allDirty, name)
+			}
+		}
+		if len(allDirty) > len(marks.Dirty) {
+			rollout, err = applyExplicitPlugins(ctx, chordApp, allDirty)
+		} else {
+			rollout, err = chordApp.ApplyChanges(ctx)
+		}
+	} else {
+		rollout, err = chordApp.ApplyChanges(ctx)
+	}
 	res.DurationMs = time.Since(start).Milliseconds()
-
 	failedMap := map[string]string{}
 	reloadedSet := map[string]bool{}
 	var errMsgs []string
@@ -1147,7 +1340,11 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 		})
 	}
 	r.recordApplyOutcomeWithFailures(res, failedMap, returnErr)
-
+	if returnErr == nil {
+		r.mu.Lock()
+		r.pluginDigests = curDigests
+		r.mu.Unlock()
+	}
 	r.mu.Lock()
 	res.ApplyCount = r.applyCount
 	r.mu.Unlock()
@@ -1194,11 +1391,12 @@ func (r *Runtime) Close(ctx context.Context) error {
 	chordApp := r.chordApp
 	durSess := r.durableSession
 	durStore := r.durableStorage
+	thingsW := r.thingsWorld
+	localRun := r.localRunner
 	instanceFile := r.instanceFile
 	applyRecs := r.applyRecords
 	serverSock := r.serverSocket
 	r.mu.Unlock()
-
 	var errs []error
 
 	if chordApp != nil {
@@ -1223,10 +1421,17 @@ func (r *Runtime) Close(ctx context.Context) error {
 		}
 	}
 
+	if localRun != nil {
+		localRun.Close()
+	}
+	if thingsW != nil {
+		if err := thingsW.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close things world: %w", err))
+		}
+	}
 	if err := r.CloseSecretsVault(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("close secrets vault: %w", err))
 	}
-
 	if applyRecs != nil {
 		applyRecs.Written()
 	}
@@ -1449,4 +1654,173 @@ func readWebScriptsSnapshot(chordApp *chordapp.App) *WebScriptsSnapshot {
 		snap.Plugins = append(snap.Plugins, item)
 	}
 	return snap
+}
+
+// applyExplicitPlugins builds and rolls out an explicit list of changed plugin names
+// when on-disk additions, edits, or removals have not yet been delivered by the OS filesystem watcher.
+// It ships the server, worker, and web kinds into Plugins.current, then runs app.ApplyChanges so
+// AppWeb's internal PublishedScripts publishes and serves the updated web bundle and WebScripts set.
+func applyExplicitPlugins(ctx context.Context, app *chordapp.App, names []string) (plugins.RolloutResult, error) {
+	server, err := app.Plugins.Component.Step("server", app.Node)
+	if err != nil {
+		return plugins.RolloutResult{}, err
+	}
+	steps := []plugins.RolloutStep{server}
+	if w, ok := app.Workers[SessionHostKind.Kind]; ok && w != nil {
+		steps = append(steps, w.Step(SessionHostKind.Kind))
+	}
+	if app.Web != nil {
+		// Include a "web" step so Plugins.Rollout calls ship(sets["web"], "web", built),
+		// updating Plugins.current["web"] with the newly built/added/removed web facets.
+		// The follow-up app.ApplyChanges(ctx) then invokes AppWeb's internal WebSurface.Step,
+		// which publishes and serves that updated Plugins.current["web"] set over HTTP and WebScripts.
+		steps = append(steps, plugins.RolloutStep{
+			Name:  "web",
+			Kinds: []string{"web"},
+			Reload: func(_ *plugins.Built, _ map[string][]plugins.PluginScript, _ context.Context) (plugins.StepResult, error) {
+				return plugins.StepResult{}, nil
+			},
+		})
+	}
+	res, err := app.Plugins.Component.ApplyWith(
+		steps,
+		ctx,
+		func(watcherDirty []string, bctx context.Context) (*plugins.Built, error) {
+			seen := make(map[string]bool, len(watcherDirty)+len(names))
+			merged := make([]string, 0, len(watcherDirty)+len(names))
+			for _, n := range watcherDirty {
+				if !seen[n] {
+					seen[n] = true
+					merged = append(merged, n)
+				}
+			}
+			for _, n := range names {
+				if !seen[n] {
+					seen[n] = true
+					merged = append(merged, n)
+				}
+			}
+			return app.Plugins.Component.Build(merged, bctx)
+		},
+		nil,
+	)
+	if err != nil || res.Stopped != nil {
+		return res, err
+	}
+	if app.Web != nil {
+		surfRollout, serr := app.ApplyChanges(ctx)
+		if serr != nil {
+			return res, serr
+		}
+		if surfRollout.Stopped != nil {
+			res.Stopped = surfRollout.Stopped
+			return res, nil
+		}
+		// Replace the placeholder "web" step result with AppWeb's real published step result.
+		res = mergeRolloutSteps(res, surfRollout)
+	}
+	return res, nil
+}
+
+func mergeRolloutSteps(a, b plugins.RolloutResult) plugins.RolloutResult {
+	idx := make(map[string]int, len(a.Steps))
+	out := a
+	out.Steps = append([]plugins.RolloutStepResult(nil), a.Steps...)
+	for i, s := range out.Steps {
+		idx[s.Name] = i
+	}
+	for _, s := range b.Steps {
+		if i, ok := idx[s.Name]; ok {
+			if len(s.Hosts) > 0 {
+				out.Steps[i] = s
+			}
+		} else {
+			idx[s.Name] = len(out.Steps)
+			out.Steps = append(out.Steps, s)
+		}
+	}
+	return out
+}
+
+// snapshotPluginDiskDigests computes a deterministic content digest per plugin package
+// across builtinDir and userDir so Apply() can detect on-disk edits without waiting on fsnotify.
+func snapshotPluginDiskDigests(builtinDir, userDir string) map[string]string {
+	out := map[string]string{}
+	scanRoot := func(root string) {
+		if strings.TrimSpace(root) == "" {
+			return
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || name == "node_modules" {
+				continue
+			}
+			dir := filepath.Join(root, name)
+			info, err := os.Stat(dir)
+			if err != nil || !info.IsDir() {
+				continue
+			}
+			pkgPath := filepath.Join(dir, "package.json")
+			if _, err := os.Stat(pkgPath); err != nil {
+				continue
+			}
+			pkgName := readPluginPackageName(dir, name)
+			out[pkgName] = hashPluginDir(dir)
+		}
+	}
+	scanRoot(builtinDir)
+	scanRoot(userDir)
+	return out
+}
+
+func hashPluginDir(dir string) string {
+	var files []string
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			baseName := d.Name()
+			if baseName == "node_modules" || baseName == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, path)
+		if rerr == nil {
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	sort.Strings(files)
+	h := sha256.New()
+	for _, rel := range files {
+		_, _ = h.Write([]byte(rel))
+		_, _ = h.Write([]byte{0})
+		if raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+			_, _ = h.Write(raw)
+		}
+		_, _ = h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func diffPluginDigests(prev, cur map[string]string) []string {
+	var changed []string
+	for name, digest := range cur {
+		if prev == nil || prev[name] != digest {
+			changed = append(changed, name)
+		}
+	}
+	for name := range prev {
+		if _, ok := cur[name]; !ok {
+			changed = append(changed, name)
+		}
+	}
+	sort.Strings(changed)
+	return changed
 }

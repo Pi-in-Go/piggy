@@ -9,6 +9,7 @@ import (
 	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"github.com/Pi-in-Go/piggy/internal/signin"
 	"io"
 	"net"
 	"net/http"
@@ -231,6 +232,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
 	s.mux.HandleFunc("/api/backup/import", s.handleBackupImport)
 	s.mux.HandleFunc("/api/signin", s.handleSignIn)
+	s.mux.HandleFunc("/_p4/sign-in/", s.handleP4SignIn)
+	s.mux.HandleFunc("/_p4/sign-out", s.handleP4SignOut)
 }
 
 func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
@@ -1531,11 +1534,46 @@ func (s *Server) handleSignedInProbe(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+			if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
+	}
 	if proxy, _ := s.getChordProxy(); proxy != nil {
 		proxy.ServeHTTP(w, r)
 		return
 	}
 	writeJSONError(w, http.StatusUnauthorized, "not signed in")
+}
+
+// handleP4SignIn dispatches public GET/POST /_p4/sign-in/<provider>/* via the SignIn ProviderRegistry.
+func (s *Server) handleP4SignIn(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	s.cfg.Runtime.SignInProviders().ServeHTTP(w, r)
+}
+
+// handleP4SignOut handles authenticated POST /_p4/sign-out via SignInsController.
+func (s *Server) handleP4SignOut(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.cfg.Runtime == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
+		return
+	}
+	ctrl := s.cfg.Runtime.SignInController()
+	if ctrl == nil {
+		http.Error(w, "not signed in", http.StatusUnauthorized)
+		return
+	}
+	signin.SignOutHTTPHandler(ctrl, nil)(w, r)
 }
 
 func isLoopbackRemoteAddr(remoteAddr string) bool {

@@ -6,11 +6,16 @@ import (
 	"github.com/MichaelKinsy/PiG/chord/delta"
 	"github.com/MichaelKinsy/PiG/chord/next/contracts"
 	"github.com/MichaelKinsy/PiG/chord/next/data"
+	chordhost "github.com/MichaelKinsy/PiG/chord/next/host"
 	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
 	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
 	"github.com/Pi-in-Go/piggy/internal/base"
+	"github.com/Pi-in-Go/piggy/internal/harness"
+	"github.com/Pi-in-Go/piggy/internal/harness/environments"
+	"github.com/Pi-in-Go/piggy/internal/harness/tools"
+	"github.com/Pi-in-Go/piggy/internal/providers"
 	"os"
 	"sort"
 	"strings"
@@ -92,6 +97,39 @@ func buildWorkerKinds(apiModulePath, webAPIModulePath string, checkAccess Sessio
 				}
 			},
 			IdleMs: func() time.Duration { return DefaultWorkerIdleTimeout },
+		},
+	}
+}
+
+// BuildWorkerFacets returns the Go Chord worker host facets for a session worker:
+// harness registries, Things harness-parts registries, environments worker facet,
+// and the CodingTools harness part contribution.
+func BuildWorkerFacets(envsGetter func() map[base.KindName]environments.MachineEnvironment) []chordhost.HostFacet {
+	if envsGetter == nil {
+		envsGetter = func() map[base.KindName]environments.MachineEnvironment {
+			return map[base.KindName]environments.MachineEnvironment{
+				base.KindName(environments.ThisDevice.Name): environments.ThisDeviceWorkerEnv(),
+			}
+		}
+	}
+	return []chordhost.HostFacet{
+		{Name: "p4.harness", Facet: harness.HarnessWorkerFacet()},
+		{Name: "p4.things.harness", Facet: harness.ThingsHarnessRegistriesFacet()},
+		{Name: "p4.environments.worker", Facet: environments.WorkerFacet(envsGetter)},
+		{
+			Name: "p4.tools.worker",
+			Facet: chordhost.DefineFacet(func(_ chordhost.FacetHost, self chordhost.FacetSelf) error {
+				return self.Contribute(
+					base.EraseRegistry(harness.ThingHarnessPartsRegistry),
+					[]harness.ThingHarness{tools.CodingPart(nil)},
+				)
+			}),
+		},
+		{
+			Name: "p4.providers.worker",
+			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, self chordhost.FacetSelf) error {
+				return providers.ServeWorkerFacet(h, self)
+			}),
 		},
 	}
 }

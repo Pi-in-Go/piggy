@@ -167,7 +167,7 @@ type InterfaceStepData struct {
 
 // serverHostAddress is the placeholder HostAddress for server-hosted thing/interface contracts.
 func serverHostAddress(_ *delta.JsonObject) (contracts.Address, error) {
-	return contracts.Address{Kind: "server"}, nil
+	return contracts.Address{Kind: "server", Params: delta.NewJsonObject(0), Key: "server"}, nil
 }
 
 // buildRemoteContract creates the underlying Chord remote contract for a kind or interface.

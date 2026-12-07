@@ -312,6 +312,7 @@ type Caller struct {
 func PersonCaller(person string) Caller { return Caller{Kind: "person", Person: person} }
 func AgentCaller(session string) Caller { return Caller{Kind: "agent", Session: session} }
 func ServerCaller() Caller              { return Caller{Kind: "server"} }
+func AgentsCaller() Caller              { return Caller{Kind: "agents"} }
 
 // CallerKeyOf returns the canonical caller key: "person:<id>", "worker:<session>", or "server"
 // (apps/p4/plugins/things/contract.ts:168).

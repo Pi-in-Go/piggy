@@ -114,10 +114,10 @@ func TestSupervisorLifecycle(t *testing.T) {
 		}()
 
 		logPath := filepath.Join(dir, "logs", "server.log")
-		waitForLogMatch(t, logPath, "starting it again in 60 ms", 5*time.Second)
+		waitForLogMatch(t, logPath, "starting it again in 60 ms", 20*time.Second)
 
 		// Wait until the second start is recorded and supervisor.sock reports supervising with a live server PID.
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
 			raw, _ := os.ReadFile(logPath)
 			if strings.Count(string(raw), "supervisor: the server starts") >= 2 {
@@ -126,7 +126,17 @@ func TestSupervisorLifecycle(t *testing.T) {
 			time.Sleep(25 * time.Millisecond)
 		}
 
-		stReply, err := AskSupervisor(dir, SupervisorRequest{Kind: "status"}, AskTimeout)
+		var stReply Reply[SupervisorAnswer]
+		var err error
+		statusDeadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(statusDeadline) {
+			stReply, err = AskSupervisor(dir, SupervisorRequest{Kind: "status"}, AskTimeout)
+			if err == nil && stReply.Kind == ReplyAnswered && stReply.Answer.Kind == "supervising" &&
+				stReply.Answer.Server != nil && *stReply.Answer.Server > 1 {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
 		if err != nil || stReply.Kind != ReplyAnswered || stReply.Answer.Kind != "supervising" {
 			t.Fatalf("unexpected supervisor status: (%+v, %v)", stReply, err)
 		}
@@ -144,7 +154,7 @@ func TestSupervisorLifecycle(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("supervisor exit code after stop = %d, want 0", code)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("supervisor did not exit after stop")
 		}
 

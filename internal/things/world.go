@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/MichaelKinsy/PiG/chord/sqlite"
 	"github.com/google/uuid"
@@ -40,15 +39,20 @@ type KindHookSet struct {
 // SelectionSpec describes a registered Selection query (apps/p4/plugins/things/selection-spec.ts).
 type SelectionSpec struct {
 	Name       string
-	ThingKinds []string // empty means all kinds
-	Interface  string   // optional interface filter
+	Rows       *SelectionRowsSelector
+	ThingKinds []string // legacy/shorthand: empty means all kinds
+	Interface  string   // legacy/shorthand: optional interface filter
 	Depth      string   // "here", "below", "everything"
+	Where      *SelectionWhere
+	Sort       []SelectionSortKey
+	Group      string // "" | "where" | "kind"
 	OwnersOnly bool
 }
 
 // StoreConfig configures a new World/Store instance.
 type StoreConfig struct {
-	Now func() int64 // epoch ms clock; defaults to time.Now().UnixMilli()
+	Now   func() int64 // epoch ms clock; defaults to time.Now().UnixMilli()
+	Clock *WorldClock  // optional WorldClock for SelectionView time-window expiries
 }
 
 // World owns the SQLite database, registered kinds/marks/hooks/selections, and in-memory live caches + access memos.
@@ -66,6 +70,7 @@ type World struct {
 	hooks          map[string]*KindHookSet
 	selections     map[string]*SelectionSpec
 	signOutHooks   []func(personID string) error
+	refReporters   []ReferenceReporter
 
 	// Derived catalog & lookup.
 	lookup  *RegistryKindsLookup
@@ -88,6 +93,9 @@ type World struct {
 
 	// Access memos (workspace -> *WorkspaceAccess). Cleared on commit.
 	accessMemo map[string]*WorkspaceAccess
+	// Open Selection views & expiry heap.
+	openViews map[string]*SelectionView
+	expiries  *Expiries[string, ViewCandidate]
 
 	// Background job callbacks / queue.
 	pendingJobs []JobRecord
@@ -129,9 +137,14 @@ func NewWorldFromDB(db sqlite.SqliteDatabase, cfg ...StoreConfig) (*World, error
 	if err := ApplyMigrations(db); err != nil {
 		return nil, err
 	}
-	nowFn := func() int64 { return time.Now().UnixMilli() }
+	clock := SystemClock()
+	if len(cfg) > 0 && cfg[0].Clock != nil {
+		clock = *cfg[0].Clock
+	}
+	nowFn := clock.Now
 	if len(cfg) > 0 && cfg[0].Now != nil {
 		nowFn = cfg[0].Now
+		clock.Now = nowFn
 	}
 
 	w := &World{
@@ -154,7 +167,9 @@ func NewWorldFromDB(db sqlite.SqliteDatabase, cfg ...StoreConfig) (*World, error
 		ticks:            make(map[string][]*TickRow),
 		markRows:         make(map[string]map[string]map[string]*MarkRow),
 		accessMemo:       make(map[string]*WorkspaceAccess),
+		openViews:        make(map[string]*SelectionView),
 	}
+	w.expiries = NewExpiries[string, ViewCandidate](clock, w.handleExpiredCandidates, nil)
 	w.rebuildCatalogLocked()
 
 	if err := w.ensureFirstStart(); err != nil {
@@ -170,6 +185,9 @@ func NewWorldFromDB(db sqlite.SqliteDatabase, cfg ...StoreConfig) (*World, error
 func (w *World) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.expiries != nil {
+		w.expiries.Close()
+	}
 	return w.db.Close()
 }
 
@@ -188,6 +206,14 @@ func (w *World) MachineOwner() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.ownerID
+}
+
+// IsOwner reports whether personID is an active owner in the World.
+func (w *World) IsOwner(personID string) bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	p := w.persons[personID]
+	return p != nil && p.Owner
 }
 
 // DrainJobs returns and clears the list of background jobs enqueued by commits.
@@ -583,6 +609,7 @@ func (w *World) reloadLiveLocked() error {
 	} else {
 		w.homeApp = ""
 	}
+	w.refreshOpenViewsLocked()
 	return nil
 }
 
@@ -818,6 +845,24 @@ func (w *World) answersLocked(workspace string, caller Caller) map[string]*Answe
 			if ownAns != nil {
 				ownAns.Makes = MakesOf(acc.Own.Make, counted, MakerAgent, ws.Kind, w.catalog, wsGuests)
 				ownAns.Above = w.abovePresentLocked(workspace, caller)
+				out[workspace] = ownAns
+			}
+		}
+		for thingID, th := range acc.Things {
+			thingRow := w.things[thingID]
+			if thingRow == nil {
+				continue
+			}
+			if ans := AnswerOf(th, counted, w.lookup, w.depthOfLocked(workspace, th.At), thingRow.Name); ans != nil {
+				out[thingID] = ans
+			}
+		}
+	case "agents":
+		counted := Counted{Parties: []string{AgentsKey}, Plain: []string{AgentsKey}, Agent: true}
+		if acc.Own != nil {
+			ownAns := OwnAnswerOf(acc.Own, counted, w.lookup, wsGuests, ws.Name)
+			if ownAns != nil {
+				ownAns.Makes = MakesOf(acc.Own.Make, counted, MakerAgent, ws.Kind, w.catalog, wsGuests)
 				out[workspace] = ownAns
 			}
 		}

@@ -318,16 +318,16 @@ func TestThingsCRUDAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListThings: %v", err)
 	}
-	if len(initial) != 5 {
-		t.Fatalf("expected 5 default things, got %d", len(initial))
+	// 5 default workspace surfaces + 2 OneThing singletons ("This device", "Backup").
+	if len(initial) != 7 {
+		t.Fatalf("expected 7 seeded things (5 defaults + This device + Backup), got %d", len(initial))
 	}
-	thingsPath := filepath.Join(dataDir, thingsFileName)
-	info, err := os.Stat(thingsPath)
-	if err != nil {
-		t.Fatalf("expected things.json to be seeded: %v", err)
+	thingsDBPath := filepath.Join(dataDir, thingsDBFileName)
+	if _, err := os.Stat(thingsDBPath); err != nil {
+		t.Fatalf("expected things.db to be created: %v", err)
 	}
-	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Fatalf("expected things.json mode 0600, got %o", info.Mode().Perm())
+	if _, err := os.Stat(filepath.Join(dataDir, legacyThingsFile)); !os.IsNotExist(err) {
+		t.Fatalf("expected flat things.json not to be created on fresh start, got err=%v", err)
 	}
 
 	created, err := rt.CreateThing(WorkspaceThing{
@@ -364,8 +364,8 @@ func TestThingsCRUDAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListThings after delete: %v", err)
 	}
-	if len(afterDelete) != 5 {
-		t.Fatalf("expected 5 things after delete, got %d", len(afterDelete))
+	if len(afterDelete) != 7 {
+		t.Fatalf("expected 7 things after delete, got %d", len(afterDelete))
 	}
 }
 

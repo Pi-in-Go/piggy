@@ -24,27 +24,37 @@ import { renderLeftSidebar, renderRightRail, renderTerminalDeck } from "./panes"
 import { createHermesStore, type HermesStore } from "./state";
 import { HERMES_SKIN_CSS } from "./styles";
 import { HARNESS_ID, NOUS_DARK_TOKENS, NOUS_LIGHT_TOKENS, SKIN_ID, THEME_PRESETS } from "./tokens";
-let adoptedHermesSheet: CSSStyleSheet | null = null;
-
-function ensureAdoptedStylesheet() {
-  if (typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) return;
-  if (!adoptedHermesSheet) {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(HERMES_SKIN_CSS);
-    adoptedHermesSheet = sheet;
-  }
-  if (!document.adoptedStyleSheets.includes(adoptedHermesSheet)) {
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, adoptedHermesSheet];
-  }
+function buildFontFaceCss(shell: PiggyShell): string {
+  if (typeof shell.pluginAssetUrl !== "function") return "";
+  const reg = shell.pluginAssetUrl("@piggy/skin-hermes", "JetBrainsMono-Regular.woff2");
+  const bold = shell.pluginAssetUrl("@piggy/skin-hermes", "JetBrainsMono-Bold.woff2");
+  const ital = shell.pluginAssetUrl("@piggy/skin-hermes", "JetBrainsMono-Italic.woff2");
+  return `
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('${reg}') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
 }
-
-function removeAdoptedStylesheet() {
-  if (!adoptedHermesSheet || !("adoptedStyleSheets" in document)) return;
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== adoptedHermesSheet);
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('${bold}') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('${ital}') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+`;
 }
 
 function applyPresetTokens(presetId: string, theme: "dark" | "light") {
-  ensureAdoptedStylesheet();
   const preset = THEME_PRESETS.find((p) => p.id === presetId) || THEME_PRESETS[0];
   const map = theme === "light" ? preset.light : preset.dark;
   const rootStyle = document.documentElement.style;
@@ -189,10 +199,10 @@ function renderWorkspaceSubpage(
   el.appendChild(wrap);
 }
 
-export default defineFacet(() => {
+export default defineFacet((host) => {
   const store = createHermesStore();
   const disposers: Array<() => void> = [];
-
+  const fullCss = buildFontFaceCss(host.shell) + HERMES_SKIN_CSS;
   for (const kb of WEB_KEYBINDS) {
     disposers.push(registerShortcutHelp(kb.group, kb.keys, kb.label));
   }
@@ -229,7 +239,7 @@ export default defineFacet(() => {
       dark: NOUS_DARK_TOKENS,
       light: NOUS_LIGHT_TOKENS,
     },
-    css: HERMES_SKIN_CSS,
+    css: fullCss,
     slots: {
       chrome(el: HTMLElement, ctx: ViewContext) {
         const { shell } = ctx;
@@ -455,11 +465,15 @@ export default defineFacet(() => {
         const unsubShell = shell.subscribe(render);
         const unsubStore = store.subscribe(render);
         const unsubKeys = attachKeybinds(shell, store);
+        const onInteractive = () => render();
+        window.addEventListener("piggy:interactive-request", onInteractive);
+        window.addEventListener("piggy:interactive-resolved", onInteractive);
         return () => {
           unsubShell();
           unsubStore();
           unsubKeys();
-          removeAdoptedStylesheet();
+          window.removeEventListener("piggy:interactive-request", onInteractive);
+          window.removeEventListener("piggy:interactive-resolved", onInteractive);
         };
       },
     },
@@ -490,7 +504,6 @@ export default defineFacet(() => {
 
   disposers.push(disposeSkin);
   return () => {
-    removeAdoptedStylesheet();
     for (const d of disposers) {
       try {
         d();

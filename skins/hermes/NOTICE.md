@@ -16,4 +16,4 @@ Design tokens, geometry constants, and interaction patterns were ported from the
 ## Fonts
 
 - **UI Sans**: Uses the upstream system font stack (`Segoe WPC`, `Segoe UI`, `-apple-system`, `BlinkMacSystemFont`, `SF Pro Text`, `system-ui`, `sans-serif`) — no proprietary fonts bundled.
-- **Monospace**: References `'JetBrains Mono'` (Apache-2.0 when installed locally) with upstream's system monospace fallback chain (`Cascadia Code`, `DejaVu Sans Mono`, `Liberation Mono`, `SF Mono`, `Menlo`, `Consolas`, `monospace`). Upstream's proprietary `Collapse-Bold.woff2` display face is intentionally not bundled; system UI sans is used instead.
+- **Monospace**: Bundles `JetBrainsMono-{Regular,Bold,Italic}.woff2` in `assets/` (JetBrains Mono 2.305, the files upstream ships in `apps/desktop/src/fonts/`; SIL Open Font License 1.1, full text in `assets/LICENSE-JetBrainsMono.txt`), served via `shell.pluginAssetUrl("@piggy/skin-hermes", ...)` with upstream's system monospace fallback chain. Upstream's proprietary `Collapse-Bold.woff2` display face is intentionally not bundled; system UI sans is used instead.

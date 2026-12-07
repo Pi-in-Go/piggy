@@ -272,30 +272,71 @@ export function renderLeftSidebar(
       btn.oncontextmenu = (e) => {
         e.preventDefault();
         const isPinned = pinnedSet.has(r.id);
+        const durableId = r.kind === "durable" ? r.id.replace(/^durable:/, "") : null;
+        const items = [
+          {
+            id: "pin",
+            label: isPinned ? "Unpin session" : "Pin session",
+            onSelect: () => {
+              const next = isPinned
+                ? store.get().pinnedIds.filter((id) => id !== r.id)
+                : [...store.get().pinnedIds, r.id];
+              store.set({ pinnedIds: next });
+            },
+          },
+          ...(durableId
+            ? [
+                {
+                  id: "rename",
+                  label: "Rename session…",
+                  onSelect: () => {
+                    const nextTitle = window.prompt("Rename session:", r.title);
+                    if (nextTitle && nextTitle.trim()) {
+                      void shell.renameSession(durableId, nextTitle.trim());
+                    }
+                  },
+                },
+                {
+                  id: "compact",
+                  label: "Compact session",
+                  onSelect: () => {
+                    void shell.compactSession(durableId);
+                    store.notify("Compacted session");
+                  },
+                },
+                {
+                  id: "archive",
+                  label: "Archive session",
+                  onSelect: () => {
+                    void shell.archiveSession(durableId, true);
+                    store.notify("Archived session");
+                  },
+                },
+                {
+                  id: "delete",
+                  label: "Delete session",
+                  danger: true,
+                  onSelect: () => {
+                    void shell.deleteSession(durableId);
+                    store.notify("Deleted session");
+                  },
+                },
+              ]
+            : []),
+          {
+            id: "copy-id",
+            label: "Copy session ID",
+            onSelect: () => {
+              navigator.clipboard?.writeText(r.id).catch(() => {});
+              store.notify("Copied session ID");
+            },
+          },
+        ];
         store.set({
           contextMenu: {
             x: e.clientX,
             y: e.clientY,
-            items: [
-              {
-                id: "pin",
-                label: isPinned ? "Unpin session" : "Pin session",
-                onSelect: () => {
-                  const next = isPinned
-                    ? store.get().pinnedIds.filter((id) => id !== r.id)
-                    : [...store.get().pinnedIds, r.id];
-                  store.set({ pinnedIds: next });
-                },
-              },
-              {
-                id: "copy-id",
-                label: "Copy session ID",
-                onSelect: () => {
-                  navigator.clipboard?.writeText(r.id).catch(() => {});
-                  store.notify("Copied session ID");
-                },
-              },
-            ],
+            items,
           },
         });
       };
@@ -495,6 +536,74 @@ export function renderRightRail(
     if (!diff.trim()) {
       body.innerHTML = `<div style="padding:16px 8px;color:var(--ui-text-tertiary);">Working tree is clean.</div>`;
     } else {
+      const changedFiles = Array.from(
+        new Set(
+          diff
+            .split("\n")
+            .filter((l) => l.startsWith("diff --git "))
+            .map((l) => l.split(" b/")[1]?.trim() || "")
+            .filter(Boolean)
+        )
+      );
+      const shipBar = document.createElement("div");
+      shipBar.setAttribute("data-hermes-review-ship-bar", "1");
+      shipBar.style.cssText =
+        "display:flex;flex-direction:column;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--ui-stroke-tertiary);";
+      const btnRow = document.createElement("div");
+      btnRow.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;";
+      const mkGitBtn = (label: string, onClick: () => void, cls = "hd-btn") => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = cls;
+        b.style.height = "22px";
+        b.style.padding = "0 7px";
+        b.textContent = label;
+        b.onclick = onClick;
+        return b;
+      };
+      btnRow.append(
+        mkGitBtn("Stage all", () => {
+          void shell.gitStage(changedFiles.length > 0 ? changedFiles : ".");
+          store.notify("Staged changes");
+        }),
+        mkGitBtn("Unstage all", () => {
+          void shell.gitUnstage(changedFiles.length > 0 ? changedFiles : ".");
+          store.notify("Unstaged changes");
+        }),
+        mkGitBtn(
+          "Discard",
+          () => {
+            if (changedFiles.length > 0 && window.confirm(`Discard changes in ${changedFiles.length} file(s)?`)) {
+              void shell.gitDiscard(changedFiles);
+              store.notify("Discarded changes");
+            }
+          },
+          "hd-btn hd-btn-danger"
+        )
+      );
+      const commitRow = document.createElement("div");
+      commitRow.style.cssText = "display:flex;gap:4px;";
+      const commitInput = document.createElement("input");
+      commitInput.type = "text";
+      commitInput.className = "hd-search-input";
+      commitInput.style.cssText =
+        "border:1px solid var(--dt-border);border-radius:3px;padding:3px 6px;background:var(--dt-input);flex:1;min-width:0;";
+      commitInput.placeholder = "Commit message…";
+      const commitBtn = mkGitBtn(
+        "Commit",
+        () => {
+          const msg = commitInput.value.trim();
+          if (!msg) return;
+          void shell.gitCommit(msg, { stageAll: true });
+          commitInput.value = "";
+          store.notify("Committed changes");
+        },
+        "hd-btn hd-btn-primary"
+      );
+      commitRow.append(commitInput, commitBtn);
+      shipBar.append(btnRow, commitRow);
+      body.appendChild(shipBar);
+
       const pre = document.createElement("div");
       pre.style.cssText = "font-family:var(--dt-font-mono);font-size:0.6875rem;line-height:1.45;white-space:pre-wrap;";
       pre.innerHTML = diff

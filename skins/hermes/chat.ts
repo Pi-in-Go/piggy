@@ -225,11 +225,132 @@ export function renderChatPane(
   };
   container.appendChild(scrollBtn);
 
-  // Pending Approval Stack (transcript-level persistent host)
-  if (s.pendingApprovals.length > 0) {
+  // Pending Approval / Clarify / Form Stack wired to live PiggyShell interactive API
+  const shellPending =
+    typeof shell.getPendingRequests === "function"
+      ? shell.getPendingRequests()
+      : shellState.pendingRequests || [];
+  if (shellPending.length > 0 || s.pendingApprovals.length > 0) {
     const stack = document.createElement("section");
     stack.className = "hd-approval-stack";
     stack.setAttribute("data-hermes-approval-stack", "1");
+
+    for (const req of shellPending) {
+      const card = document.createElement("div");
+      card.className = req.kind === "approval" ? "hd-approval-card" : "hd-clarify-card";
+      card.setAttribute("data-request-id", req.id);
+      card.setAttribute("data-request-kind", req.kind);
+
+      const titleText = req.title || (req.kind === "approval" ? `Approve ${req.toolName || "action"}` : "Input requested");
+      const detailText = req.prompt || req.toolArgs || "";
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:600;">
+          ${req.kind === "approval" ? ICONS.shield(14) : ICONS.message(14)}
+          <span>${escapeHtml(titleText)}</span>
+        </div>
+        ${
+          detailText
+            ? `<pre style="margin:0;padding:6px 8px;border-radius:4px;background:var(--dt-card);border:1px solid var(--dt-border);font-family:var(--dt-font-mono);font-size:0.72rem;overflow-x:auto;">${escapeHtml(
+                detailText
+              )}</pre>`
+            : ""
+        }
+      `;
+
+      if (req.kind === "approval") {
+        const reasonInput = document.createElement("input");
+        reasonInput.type = "text";
+        reasonInput.className = "hd-search-input";
+        reasonInput.style.cssText =
+          "border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);font-size:0.72rem;";
+        reasonInput.placeholder = "Optional deny reason (max 500 chars)…";
+        reasonInput.maxLength = 500;
+
+        const actions = document.createElement("div");
+        actions.className = "hd-approval-actions";
+        for (const [label, choice, cls] of [
+          ["Allow once", "once", "hd-btn hd-btn-primary"],
+          ["Allow session", "session", "hd-btn"],
+          ["Always", "always", "hd-btn"],
+          ["Deny", "deny", "hd-btn hd-btn-danger"],
+        ] as const) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = cls;
+          b.textContent = label;
+          b.onclick = () => {
+            void shell.respondApproval(req.id, choice, choice === "deny" ? reasonInput.value.trim() || undefined : undefined);
+          };
+          actions.appendChild(b);
+        }
+        card.append(reasonInput, actions);
+      } else if (req.kind === "clarify" || req.kind === "question") {
+        const actions = document.createElement("div");
+        actions.className = "hd-approval-actions";
+        for (const opt of req.options || []) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "hd-btn";
+          b.textContent = opt.label;
+          b.onclick = () => void shell.respondClarify(req.id, opt.id || opt.label);
+          actions.appendChild(b);
+        }
+        const freeInput = document.createElement("input");
+        freeInput.type = "text";
+        freeInput.className = "hd-search-input";
+        freeInput.style.cssText =
+          "border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);font-size:0.72rem;flex:1;";
+        freeInput.placeholder = "Type your answer…";
+        freeInput.onkeydown = (e) => {
+          if (e.key === "Enter" && freeInput.value.trim()) {
+            void shell.respondClarify(req.id, freeInput.value.trim());
+          }
+        };
+        const sendAns = document.createElement("button");
+        sendAns.type = "button";
+        sendAns.className = "hd-btn hd-btn-primary";
+        sendAns.textContent = "Submit";
+        sendAns.onclick = () => void shell.respondClarify(req.id, freeInput.value.trim());
+        const skipBtn = document.createElement("button");
+        skipBtn.type = "button";
+        skipBtn.className = "hd-btn";
+        skipBtn.textContent = "Skip";
+        skipBtn.onclick = () => void shell.cancelRequest(req.id);
+        actions.append(freeInput, sendAns, skipBtn);
+        card.appendChild(actions);
+      } else {
+        // Form / elicitation request
+        const formInput = document.createElement("input");
+        formInput.type = "text";
+        formInput.className = "hd-search-input";
+        formInput.style.cssText =
+          "border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);font-size:0.72rem;";
+        formInput.placeholder = "Enter JSON or value…";
+        const actions = document.createElement("div");
+        actions.className = "hd-approval-actions";
+        const submitForm = document.createElement("button");
+        submitForm.type = "button";
+        submitForm.className = "hd-btn hd-btn-primary";
+        submitForm.textContent = "Submit Form";
+        submitForm.onclick = () => {
+          let vals: Record<string, unknown> = { value: formInput.value };
+          try {
+            const parsed = JSON.parse(formInput.value);
+            if (parsed && typeof parsed === "object") vals = parsed as Record<string, unknown>;
+          } catch {}
+          void shell.respondForm(req.id, vals);
+        };
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "hd-btn";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.onclick = () => void shell.cancelRequest(req.id);
+        actions.append(submitForm, cancelBtn);
+        card.append(formInput, actions);
+      }
+      stack.appendChild(card);
+    }
+
     for (const req of s.pendingApprovals) {
       const card = document.createElement("div");
       card.className = "hd-approval-card";
@@ -264,7 +385,6 @@ export function renderChatPane(
     }
     container.appendChild(stack);
   }
-
   // Composer Dock
   container.appendChild(renderComposerDock(shell, shellState, store));
 
@@ -283,9 +403,9 @@ function renderMessageItem(
 ): HTMLElement {
   const s = store.get();
 
-  // System messages (slash output, steer note, content refused, error)
-  if (msg.role === "system") {
-    const isErr = /error|failed|exception|rate.?limit/i.test(msg.content);
+  // System, error, retry, compaction, notice messages
+  if (msg.role === "system" || msg.kind === "error" || msg.kind === "retry" || msg.kind === "compaction" || msg.kind === "notice") {
+    const isErr = msg.kind === "error" || /error|failed|exception|rate.?limit/i.test(msg.content);
     if (isErr) {
       const card = document.createElement("div");
       card.className = "hd-error-card";
@@ -465,8 +585,8 @@ function renderMessageItem(
         } catch {}
       }
       const lines = (tc.output || "").split("\n");
-      const adds = lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
-      const dels = lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+      const adds = tc.diffStats?.additions ?? lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+      const dels = tc.diffStats?.deletions ?? lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
       return { path: String(p), adds, dels };
     });
   if (!msg.streaming && editedFiles.length > 0) {
@@ -518,9 +638,28 @@ function renderMessageItem(
       forkBtn.title = "Branch in new chat";
       forkBtn.innerHTML = `${ICONS.gitBranch(12)}<span>Branch</span>`;
       forkBtn.onclick = () => {
-        shell.forkDurableConversation(shellState.activeDurableId!, msg.entryId!);
+        void shell.revertTurn(shellState.activeDurableId!, msg.entryId!);
       };
       actions.appendChild(forkBtn);
+    }
+
+    // Transcript detail metadata (tokens & cost from new ShellState ChatMessage fields)
+    if (msg.tokens || typeof msg.cost === "number") {
+      const metaParts: string[] = [];
+      if (msg.tokens) {
+        const totalTok = (msg.tokens.input || 0) + (msg.tokens.output || 0);
+        if (totalTok > 0) metaParts.push(`${totalTok.toLocaleString()} tok`);
+      }
+      if (typeof msg.cost === "number" && msg.cost > 0) {
+        metaParts.push(`$${msg.cost.toFixed(4)}`);
+      }
+      if (metaParts.length > 0) {
+        const metaSpan = document.createElement("span");
+        metaSpan.setAttribute("data-hermes-msg-usage", "1");
+        metaSpan.style.cssText = "margin-left:auto;font-size:0.6875rem;color:var(--ui-text-quaternary);font-family:var(--dt-font-mono);";
+        metaSpan.textContent = metaParts.join(" · ");
+        actions.appendChild(metaSpan);
+      }
     }
 
     turn.appendChild(actions);
@@ -793,6 +932,12 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     const fullText = prefix ? `${prefix}\n${raw}`.trim() : raw;
 
     if (shellState.streaming) {
+      if (shellState.activeRunId && typeof shell.steerRun === "function") {
+        void shell.steerRun(shellState.activeRunId, fullText, "steer");
+        store.set({ draft: "", attachments: [] });
+        store.notify("Steered active run");
+        return;
+      }
       store.set({
         queue: [...store.get().queue, { id: String(Date.now()), text: fullText, createdAt: Date.now() }],
         draft: "",
@@ -804,11 +949,12 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
 
     const hist = [...store.get().promptHistory, raw].slice(-40);
     store.set({ draft: "", attachments: [], promptHistory: hist, historyIndex: -1 });
-    shell.sendPrompt(fullText, {
+    void shell.sendPrompt(fullText, {
       harness: shellState.activeHarness,
       model: shellState.activeModel,
       cwd: shellState.cwd,
       durableConversationId: shellState.activeDurableId || undefined,
+      interactive: true,
     });
   };
 

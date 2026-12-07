@@ -195,12 +195,44 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-settings",
 		"data-hermes-switcher",
 		"data-hermes-approval-stack",
+		"data-hermes-review-ship-bar",
+		"data-hermes-msg-usage",
 		"data-hermes-tool-group",
+		"getPendingRequests",
+		"respondApproval",
+		"respondClarify",
+		"respondForm",
+		"renameSession",
+		"archiveSession",
+		"deleteSession",
+		"steerRun",
+		"gitStage",
+		"gitUnstage",
+		"gitDiscard",
+		"gitCommit",
+		"pluginAssetUrl",
+		"JetBrainsMono-Regular.woff2",
 		"Give PiG a task",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {
 			t.Fatalf("expected %q in served @piggy/skin-hermes bundle %s", want, skinScriptURL)
+		}
+	}
+
+	// 4b. Verify bundled JetBrains Mono font asset and its licence text are served via /plugins/<name>/assets/*.
+	for _, assetPath := range []string{
+		"/plugins/@piggy/skin-hermes/assets/JetBrainsMono-Regular.woff2",
+		"/plugins/@piggy/skin-hermes/assets/LICENSE-JetBrainsMono.txt",
+	} {
+		respAsset, err := http.Get(ts.URL + assetPath)
+		if err != nil {
+			t.Fatalf("GET %s: %v", assetPath, err)
+		}
+		bodyAsset, _ := io.ReadAll(respAsset.Body)
+		_ = respAsset.Body.Close()
+		if respAsset.StatusCode != http.StatusOK || len(bodyAsset) == 0 {
+			t.Fatalf("GET %s = %d (len=%d)", assetPath, respAsset.StatusCode, len(bodyAsset))
 		}
 	}
 
@@ -228,5 +260,121 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 				t.Fatalf("expected @piggy/skin-hermes removed from WebScripts after removal")
 			}
 		}
+	}
+}
+
+func TestSkinHermesInteractiveApprovalAndClarifyFlow(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script fake harness runs on Unix")
+	}
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(isoRoot, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+
+	// Fake pig-hermes harness that emits an approval_request, then a clarify_request, then structured usage.
+	fakeBin := filepath.Join(binDir, "pig-hermes")
+	script := `#!/bin/sh
+printf '%s\n' '{"type":"approval_request","id":"hermes-appr-1","title":"Run tests","toolName":"bash","toolArgs":{"cmd":"go test"}}'
+IFS= read -r line1 || exit 0
+case "$line1" in
+  *'"choice":"once"'*)
+    printf '%s\n' '{"type":"clarify_request","id":"hermes-clar-1","title":"Format code?","options":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}'
+    IFS= read -r line2 || exit 0
+    printf '%s\n' '{"type":"tool_execution_end","toolCallId":"tc-1","toolName":"edit_file","result":{"content":[{"type":"text","text":"edited"}]},"diffStats":{"additions":3,"deletions":1}}'
+    printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"HERMES_INTERACTIVE_OK"}}'
+    printf '%s\n' '{"type":"message_end","usage":{"input":42,"output":18,"cost":{"total":0.0025}}}'
+    ;;
+  *)
+    printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"HERMES_DENIED"}}'
+    ;;
+esac
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig-hermes: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "hermes-interactive",
+		IsolatedRoot: isoRoot,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// Start interactive stream against pig-hermes in background
+	streamDone := make(chan string, 1)
+	go func() {
+		reqBody := `{"harness":"pig-hermes","prompt":"run interactive","interactive":true}`
+		resp, err := http.Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewBufferString(reqBody))
+		if err != nil {
+			streamDone <- "ERR:" + err.Error()
+			return
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		streamDone <- string(b)
+	}()
+
+	waitPending := func(wantID string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			resp, err := http.Get(ts.URL + "/api/chat/pending")
+			if err == nil {
+				raw, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if strings.Contains(string(raw), wantID) {
+					return
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for pending request %q", wantID)
+	}
+
+	waitPending("hermes-appr-1")
+	r1, err := http.Post(ts.URL+"/api/chat/respond", "application/json", bytes.NewBufferString(`{"id":"hermes-appr-1","choice":"once"}`))
+	if err != nil || r1.StatusCode != http.StatusOK {
+		t.Fatalf("respond approval failed: err=%v status=%v", err, r1)
+	}
+	_ = r1.Body.Close()
+
+	waitPending("hermes-clar-1")
+	r2, err := http.Post(ts.URL+"/api/chat/respond", "application/json", bytes.NewBufferString(`{"id":"hermes-clar-1","answer":"yes"}`))
+	if err != nil || r2.StatusCode != http.StatusOK {
+		t.Fatalf("respond clarify failed: err=%v status=%v", err, r2)
+	}
+	_ = r2.Body.Close()
+
+	select {
+	case streamBody := <-streamDone:
+		for _, want := range []string{"HERMES_INTERACTIVE_OK", `"additions":3`, `"input":42`} {
+			if !strings.Contains(streamBody, want) {
+				t.Fatalf("expected %q in interactive SSE stream, got: %s", want, streamBody)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for interactive stream completion")
 	}
 }

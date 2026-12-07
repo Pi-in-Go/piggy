@@ -234,7 +234,7 @@ export const NOUS_DARK_TOKENS: Record<string, string> = {
   "--dt-destructive-foreground": "#ffffff",
   "--dt-sidebar-bg": "#010409",
   "--dt-sidebar-border": "#30363d",
-  "--dt-user-bubble": "#07162c",
+  "--dt-user-bubble": "#0f1621",
   "--dt-user-bubble-border": "#30363d",
 
   // Upstream `--ui-*` semantic tokens (`styles.css:602-636`)

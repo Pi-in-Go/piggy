@@ -1,9 +1,18 @@
 // Persistent skin UI state (layout, sidebar, composer draft/history, overlays).
 // Rule: no invented metrics, no inert local-only harness controls.
 
-export type LayoutPreset = "default" | "focus" | "code" | "full" | "basic";
+export type LayoutPreset = "default" | "focus" | "code" | "terminal" | "full" | "basic";
 export type RightPaneTab = "files" | "review" | "preview";
-export type SettingsTab = "model" | "chat" | "appearance" | "keybinds" | "plugins" | "about";
+export type SettingsTab =
+  | "model"
+  | "chat"
+  | "appearance"
+  | "workspace"
+  | "providers"
+  | "sessions"
+  | "keybinds"
+  | "plugins"
+  | "about";
 
 export type OverlayKind =
   | null
@@ -11,8 +20,8 @@ export type OverlayKind =
   | "command-center"
   | "palette"
   | "switcher"
+  | "session-picker"
   | "model-picker";
-
 export interface ComposerAttachment {
   id: string;
   kind: "file" | "url" | "text";
@@ -52,6 +61,7 @@ export interface HermesSkinState {
   pinnedIds: string[];
   collapsedSections: Record<string, boolean>;
   activeProjectFilter: string | null;
+  sidebarVisibleLimit: number;
 
   // Theme & display preferences (UI-only display toggles)
   presetId: string;
@@ -125,14 +135,14 @@ export function createHermesStore(): HermesStore {
     sidebarSort: saved.sidebarSort ?? "recent",
     pinnedIds: saved.pinnedIds ?? [],
     collapsedSections: saved.collapsedSections ?? {},
+    sidebarVisibleLimit: 30,
     activeProjectFilter: null,
 
     presetId: saved.presetId ?? "nous",
     showReasoning: saved.showReasoning ?? true,
     showToolActivity: saved.showToolActivity ?? true,
     hideCodeDiffs: saved.hideCodeDiffs ?? false,
-
-    draft: "",
+    draft: typeof saved.draft === "string" ? saved.draft : "",
     attachments: [],
     promptHistory: saved.promptHistory ?? [],
     historyIndex: -1,
@@ -178,6 +188,7 @@ export function createHermesStore(): HermesStore {
         collapsedSections: state.collapsedSections,
         presetId: state.presetId,
         showReasoning: state.showReasoning,
+        draft: state.draft.slice(0, 4000),
         showToolActivity: state.showToolActivity,
         hideCodeDiffs: state.hideCodeDiffs,
         promptHistory: state.promptHistory.slice(-40),
@@ -238,6 +249,14 @@ export function createHermesStore(): HermesStore {
         leftOpen: true,
         rightOpen: true,
         rightTab: "files",
+        terminalOpen: state.terminalSupported,
+        simpleMode: false,
+      });
+    } else if (preset === "terminal") {
+      set({
+        layoutPreset: "terminal",
+        leftOpen: true,
+        rightOpen: false,
         terminalOpen: state.terminalSupported,
         simpleMode: false,
       });

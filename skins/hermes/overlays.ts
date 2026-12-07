@@ -45,11 +45,13 @@ const SETTINGS_NAV: Array<{ id: SettingsTab; label: string; group: string }> = [
   { id: "model", label: "Model", group: "General" },
   { id: "chat", label: "Chat", group: "General" },
   { id: "appearance", label: "Appearance", group: "General" },
+  { id: "workspace", label: "Workspace", group: "General" },
+  { id: "providers", label: "Providers", group: "Connections" },
+  { id: "sessions", label: "Sessions", group: "System" },
   { id: "keybinds", label: "Keybinds", group: "System" },
   { id: "plugins", label: "Plugins", group: "System" },
   { id: "about", label: "About", group: "System" },
 ];
-
 export function renderOverlays(
   host: HTMLElement,
   shell: PiggyShell,
@@ -108,7 +110,7 @@ export function renderOverlays(
   const backdrop = document.createElement("div");
   backdrop.className = "hd-overlay-backdrop";
   backdrop.setAttribute("data-hermes-overlay", s.overlay);
-  if (s.overlay === "palette" || s.overlay === "switcher" || s.overlay === "model-picker") {
+  if (s.overlay === "palette" || s.overlay === "switcher" || s.overlay === "model-picker" || s.overlay === "session-picker") {
     backdrop.setAttribute("data-hud", "true");
   }
   backdrop.onmousedown = (e) => {
@@ -117,7 +119,7 @@ export function renderOverlays(
 
   if (s.overlay === "palette") {
     backdrop.appendChild(renderCommandPalette(shell, shellState, store, applyPresetTheme));
-  } else if (s.overlay === "switcher") {
+  } else if (s.overlay === "switcher" || s.overlay === "session-picker") {
     backdrop.appendChild(renderSessionSwitcher(shell, shellState, store));
   } else if (s.overlay === "settings") {
     backdrop.appendChild(renderSettingsOverlay(shell, shellState, store, applyPresetTheme));
@@ -278,7 +280,7 @@ function renderCommandPalette(
       },
     ];
     const presets: LayoutPreset[] = s.terminalSupported
-      ? ["default", "focus", "code", "full", "basic"]
+      ? ["default", "focus", "code", "terminal", "full", "basic"]
       : ["default", "focus", "basic"];
     for (const preset of presets) {
       baseActions.push({
@@ -560,6 +562,38 @@ function renderSettingsOverlay(
       mkToggle("Show tool activity rows", s.showToolActivity, () => store.set({ showToolActivity: !s.showToolActivity })),
       mkToggle("Hide inline code diffs", s.hideCodeDiffs, () => store.set({ hideCodeDiffs: !s.hideCodeDiffs }))
     );
+  } else if (s.settingsTab === "workspace") {
+    main.innerHTML = `<h3 class="hd-settings-h3">Workspace</h3>
+      <p class="hd-settings-p">Current directory: <code>${escapeHtml(shellState.cwd || ".")}</code> · Indexed files: ${(shellState.workspaceFiles || []).length}</p>`;
+    const refreshWs = document.createElement("button");
+    refreshWs.type = "button";
+    refreshWs.className = "hd-btn";
+    refreshWs.style.alignSelf = "flex-start";
+    refreshWs.textContent = "Refresh Workspace Files & Git Diff";
+    refreshWs.onclick = () => shell.refreshData();
+    main.appendChild(refreshWs);
+  } else if (s.settingsTab === "providers") {
+    const providers = Array.from(new Set((shellState.models || []).map((m) => m.provider).filter(Boolean)));
+    main.innerHTML = `<h3 class="hd-settings-h3">Providers &amp; Harnesses</h3>
+      <p class="hd-settings-p">Discovered providers (${providers.length}): ${providers.map((p) => `<code>${escapeHtml(String(p))}</code>`).join(", ") || "none"}</p>
+      <ul class="hd-settings-ul">${(shellState.harnesses || [])
+        .map((h) => `<li><code>${escapeHtml(h.id)}</code> — ${h.available ? "available" : "unavailable"}${h.version ? ` (${escapeHtml(h.version)})` : ""}</li>`)
+        .join("")}</ul>`;
+  } else if (s.settingsTab === "sessions") {
+    const durable = shellState.durableConversations || [];
+    const hist = shellState.sessions || [];
+    main.innerHTML = `<h3 class="hd-settings-h3">Sessions</h3>
+      <p class="hd-settings-p">Durable conversations: ${durable.length} · Discovered sessions: ${hist.length}</p>`;
+    const newBtn = document.createElement("button");
+    newBtn.type = "button";
+    newBtn.className = "hd-btn";
+    newBtn.style.alignSelf = "flex-start";
+    newBtn.textContent = "Create New Durable Conversation";
+    newBtn.onclick = () => {
+      shell.createDurableConversation({ title: "New session", cwd: shellState.cwd, model: shellState.activeModel });
+      store.set({ overlay: null });
+    };
+    main.appendChild(newBtn);
   } else if (s.settingsTab === "keybinds") {
     main.innerHTML = `<h3 class="hd-settings-h3">Keybinds</h3>`;
     const table = document.createElement("table");
@@ -788,6 +822,61 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
+    // Alt+1..9 -> Jump to session slot N
+    if (e.altKey && !mod && /^[1-9]$/.test(e.key)) {
+      const idx = Number(e.key) - 1;
+      const st = shell.getState();
+      const targetSess = (st.sessions || [])[idx];
+      if (targetSess) {
+        e.preventDefault();
+        shell.selectSession(targetSess);
+        shell.setRoute("coding");
+      }
+      return;
+    }
+
+    // Alt+T -> Cycle reasoning / thinking level when supported by active harness
+    if (e.altKey && !mod && e.key.toLowerCase() === "t") {
+      const st = shell.getState();
+      const levels = Array.isArray(st.thinkingLevels) ? st.thinkingLevels : [];
+      if (levels.length > 0 && typeof shell.setThinkingLevel === "function") {
+        e.preventDefault();
+        const curIdx = levels.indexOf(st.thinkingLevel || "");
+        const next = levels[(curIdx + 1) % levels.length];
+        shell.setThinkingLevel(next).then(() => store.notify(`Thinking: ${next}`)).catch(() => {});
+      }
+      return;
+    }
+
+    // PageUp / PageDown outside inputs -> scroll transcript page
+    if (!isEditable && !mod && (e.key === "PageUp" || e.key === "PageDown")) {
+      const scroller = document.querySelector<HTMLElement>('[data-hermes-transcript="1"]');
+      if (scroller) {
+        e.preventDefault();
+        const delta = Math.max(160, scroller.clientHeight * 0.8);
+        scroller.scrollBy({ top: e.key === "PageDown" ? delta : -delta, behavior: "smooth" });
+      }
+      return;
+    }
+
+    // Inline approval keyboard shortcuts (y = Allow once, n = Deny) when approval pending and not typing
+    if (!isEditable && !mod && !e.altKey && (e.key === "y" || e.key === "n")) {
+      const pending = typeof shell.getPendingRequests === "function" ? shell.getPendingRequests() : shell.getState().pendingRequests || [];
+      const appr = pending.find((r) => r.kind === "approval");
+      if (appr && typeof shell.respondApproval === "function") {
+        e.preventDefault();
+        shell.respondApproval(appr.id, e.key === "y" ? "once" : "deny").catch(() => {});
+        return;
+      }
+    }
+
+    // Type-to-focus composer when typing a printable character outside inputs & overlays
+    if (!isEditable && !mod && !e.altKey && !store.get().overlay && e.key.length === 1 && e.key !== " ") {
+      const ta = document.querySelector<HTMLTextAreaElement>('[data-hermes-composer-input="1"]');
+      if (ta) {
+        ta.focus();
+      }
+    }
     // Ctrl+Tab -> MRU session switcher
     if (e.ctrlKey && e.key === "Tab") {
       e.preventDefault();

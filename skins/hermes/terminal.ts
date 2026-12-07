@@ -364,6 +364,30 @@ export function createTerminalDeckController(shell: PiggyShell, store: HermesSto
     hostEl = document.createElement("div");
     hostEl.className = "hd-terminal-host";
     hostEl.setAttribute("data-hermes-terminal-host", "1");
+    hostEl.oncontextmenu = (e) => {
+      e.preventDefault();
+      const active = sessions.find((x) => x.id === activeId);
+      if (!active) return;
+      store.set({
+        contextMenu: {
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            { id: "term-new", label: "New terminal", onSelect: () => { openNew(); } },
+            {
+              id: "term-clear",
+              label: "Clear terminal",
+              onSelect: () => {
+                if (active.ws.readyState === WebSocket.OPEN) {
+                  active.ws.send(new TextEncoder().encode("clear\n"));
+                }
+              },
+            },
+            { id: "term-close", label: "Close terminal", danger: true, onSelect: () => closeSession(active.id) },
+          ],
+        },
+      });
+    };
 
     deckEl.append(hdr, hostEl);
   }

@@ -48,6 +48,12 @@ export const HERMES_SKIN_CSS = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  [data-skin="hermes.desktop"] .hd-transcript-scroll {
+    padding: 6px 12px 24px;
+  }
+  [data-skin="hermes.desktop"] .hd-composer-dock {
+    padding: 4px 12px 10px;
+  }
   [data-skin="hermes.desktop"] .hd-composer-textarea {
     font-size: 13px;
     line-height: 20px;
@@ -1322,14 +1328,54 @@ export const HERMES_SKIN_CSS = `
 [data-skin="hermes.desktop"] .hd-palette-card {
   z-index: 210;
   width: min(36rem, calc(100vw - 32px));
-  max-height: min(28rem, 72vh);
-  background: var(--dt-popover);
+  max-height: min(23rem, 64vh);
+  background: var(--dt-user-bubble);
   border: 1px solid var(--dt-border);
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+[data-skin="hermes.desktop"] .hd-timeline-rail {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+[data-skin="hermes.desktop"] .hd-timeline-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-text-quaternary);
+  cursor: pointer;
+}
+[data-skin="hermes.desktop"] .hd-timeline-dot:hover {
+  background: var(--dt-primary);
+}
+[data-skin="hermes.desktop"] .hd-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 40;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--dt-primary);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dt-background) 85%, transparent);
+  color: var(--dt-foreground);
+  font-size: 0.85rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+[data-skin="hermes.desktop"] .hd-drop-overlay[data-active="true"] {
+  display: flex;
 }
 
 [data-skin="hermes.desktop"] .hd-switcher-card {

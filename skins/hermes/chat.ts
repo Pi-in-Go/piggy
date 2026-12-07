@@ -145,6 +145,23 @@ function renderToolOutputBody(tc: { name: string; input?: string; output?: strin
   return escapeHtml(parts.join("\n\n") || "(no output)");
 }
 
+function sendToCurrentSession(
+  shell: PiggyShell,
+  shellState: ShellState,
+  store: HermesStore,
+  text: string
+): void {
+  shell
+    .sendPrompt(text, {
+      harness: shellState.activeHarness,
+      model: shellState.activeModel,
+      cwd: shellState.cwd,
+      durableConversationId: shellState.activeDurableId || undefined,
+      interactive: true,
+    })
+    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+}
+
 export function renderChatPane(
   container: HTMLElement,
   shell: PiggyShell,
@@ -243,6 +260,56 @@ export function renderChatPane(
     scrollBtn.style.display = dist > 80 ? "inline-flex" : "none";
   };
   container.appendChild(scrollBtn);
+  // Timeline navigation rail (one dot per user turn when >= 2 user turns)
+  const userTurns = Array.from(threadCol.querySelectorAll<HTMLElement>('.hd-user-turn[data-role="user"]'));
+  if (userTurns.length >= 2) {
+    const rail = document.createElement("nav");
+    rail.className = "hd-timeline-rail";
+    rail.setAttribute("data-hermes-timeline-rail", "1");
+    rail.setAttribute("aria-label", "Conversation timeline");
+    userTurns.forEach((turnEl, idx) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "hd-timeline-dot";
+      dot.title = `Turn ${idx + 1}`;
+      dot.onclick = () => turnEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      rail.appendChild(dot);
+    });
+    container.appendChild(rail);
+  }
+
+  // Drag-and-drop file/text overlay onto chat pane
+  const dropOverlay = document.createElement("div");
+  dropOverlay.className = "hd-drop-overlay";
+  dropOverlay.setAttribute("data-hermes-drop-overlay", "1");
+  dropOverlay.textContent = "Drop file path or text to attach";
+  container.appendChild(dropOverlay);
+  container.ondragover = (e) => {
+    e.preventDefault();
+    dropOverlay.setAttribute("data-active", "true");
+  };
+  container.ondragleave = (e) => {
+    if (!container.contains(e.relatedTarget as Node | null)) {
+      dropOverlay.setAttribute("data-active", "false");
+    }
+  };
+  container.ondrop = (e) => {
+    e.preventDefault();
+    dropOverlay.setAttribute("data-active", "false");
+    const droppedText = e.dataTransfer?.getData("text/plain")?.trim();
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      const added = Array.from(files).map((f, i) => ({
+        id: `${Date.now()}-${i}`,
+        kind: "file" as const,
+        label: `@${f.name}`,
+        value: f.name,
+      }));
+      store.set({ attachments: [...store.get().attachments, ...added] });
+    } else if (droppedText) {
+      store.set({ draft: store.get().draft ? `${store.get().draft}\n${droppedText}` : droppedText });
+    }
+  };
 
   // Pending Approval / Clarify / Form Stack wired strictly to live PiggyShell interactive API
   const shellPending =
@@ -428,9 +495,10 @@ function renderMessageItem(
       retryBtn.type = "button";
       retryBtn.className = "hd-btn";
       retryBtn.textContent = "Retry";
+      retryBtn.setAttribute("data-hermes-error-retry", "1");
       retryBtn.onclick = () => {
         const lastUser = [...shellState.messages].reverse().find((m) => m.role === "user");
-        if (lastUser) shell.sendPrompt(lastUser.content);
+        if (lastUser) sendToCurrentSession(shell, shellState, store, lastUser.content);
       };
       const switchModelBtn = document.createElement("button");
       switchModelBtn.type = "button";
@@ -936,15 +1004,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
 
     const hist = [...store.get().promptHistory, raw].slice(-40);
     store.set({ draft: "", attachments: [], promptHistory: hist, historyIndex: -1 });
-    shell
-      .sendPrompt(fullText, {
-        harness: shellState.activeHarness,
-        model: shellState.activeModel,
-        cwd: shellState.cwd,
-        durableConversationId: shellState.activeDurableId || undefined,
-        interactive: true,
-      })
-      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    sendToCurrentSession(shell, shellState, store, fullText);
   };
 
   ta.oninput = () => {

@@ -376,7 +376,17 @@ export function renderLeftSidebar(
         scroll.appendChild(renderCollapsibleSection("pinned", "Pinned", pinnedRows.map(renderRow), store));
       }
       if (regularRows.length > 0 || pinnedRows.length === 0) {
-        scroll.appendChild(renderCollapsibleSection("recents", "Sessions", regularRows.map(renderRow), store));
+        const shown = regularRows.slice(0, s.sidebarVisibleLimit);
+        const rowEls = shown.map(renderRow);
+        if (regularRows.length > s.sidebarVisibleLimit) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "hd-session-row";
+          moreBtn.textContent = `Load more (${regularRows.length - s.sidebarVisibleLimit} remaining)…`;
+          moreBtn.onclick = () => store.set({ sidebarVisibleLimit: store.get().sidebarVisibleLimit + 30 });
+          rowEls.push(moreBtn);
+        }
+        scroll.appendChild(renderCollapsibleSection("recents", "Sessions", rowEls, store));
       }
     }
     el.appendChild(scroll);

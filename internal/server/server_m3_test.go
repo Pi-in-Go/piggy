@@ -26,7 +26,7 @@ func startM3TestServer(t *testing.T, name string, disableChord bool) (*httptest.
 	t.Cleanup(cancel)
 
 	workDir := t.TempDir()
-	homeDir := t.TempDir()
+	isolatedRoot := t.TempDir()
 	binDir := t.TempDir()
 
 	for _, harness := range []string{"pig-codex", "pig-dsh"} {
@@ -42,7 +42,7 @@ func startM3TestServer(t *testing.T, name string, disableChord bool) (*httptest.
 	rt, err := runtime.Start(ctx, runtime.Options{
 		Name:         name,
 		DataDir:      filepath.Join(t.TempDir(), "instance"),
-		HomeDir:      homeDir,
+		IsolatedRoot: isolatedRoot,
 		CWD:          workDir,
 		DisableChord: disableChord,
 	})
@@ -54,17 +54,16 @@ func startM3TestServer(t *testing.T, name string, disableChord bool) (*httptest.
 	})
 
 	srv, err := New(Config{
-		Host:    "127.0.0.1",
-		Port:    0,
-		CWD:     workDir,
-		HomeDir: homeDir,
-		BinDirs: []string{binDir},
-		Runtime: rt,
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
 	})
 	if err != nil {
 		t.Fatalf("server.New: %v", err)
 	}
-
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts, rt, workDir

@@ -66,7 +66,7 @@ func TestServerEndpoints(t *testing.T) {
 
 	// GET /
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/", nil))
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || !strings.Contains(body, "<title>Piggy</title>") || !strings.Contains(body, "#101c1a") || !strings.Contains(body, "#25c99b") {
 		t.Fatalf("GET / = %d, expected embedded Piggy HTML with official PiG brand tokens", rec.Code)
@@ -74,13 +74,13 @@ func TestServerEndpoints(t *testing.T) {
 
 	// GET /logo.png
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/logo.png", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/logo.png", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.Len() == 0 {
 		t.Fatalf("GET /logo.png = %d (%s, %d bytes)", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
 	}
 	// GET /api/health
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/health", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/health = %d", rec.Code)
 	}
@@ -91,42 +91,42 @@ func TestServerEndpoints(t *testing.T) {
 
 	// GET /api/fleet
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/fleet", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/fleet", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "pig-codex") {
 		t.Fatalf("GET /api/fleet = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// GET /api/sessions
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/sessions", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/sessions", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"s1"`) {
 		t.Fatalf("GET /api/sessions = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// GET /api/workspace/files
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workspace/files", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/workspace/files", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "main.go") {
 		t.Fatalf("GET /api/workspace/files = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// GET /api/workspace/file traversal blocked
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workspace/file?path=../etc/passwd", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/workspace/file?path=../etc/passwd", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for traversal, got %d", rec.Code)
 	}
 
 	// GET /api/workspace/file valid
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workspace/file?path=main.go", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/workspace/file?path=main.go", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "package main") {
 		t.Fatalf("GET /api/workspace/file?path=main.go = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// POST /api/chat/stop
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chat/stop", strings.NewReader(`{"runId":"run-999"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/chat/stop", strings.NewReader(`{"runId":"run-999"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/chat/stop = %d", rec.Code)
 	}
@@ -162,7 +162,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// GET /api/workers
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workers", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/workers", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/workers = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -176,7 +176,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// POST /api/durable/conversations
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations", strings.NewReader(`{"title":"API Design"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/durable/conversations", strings.NewReader(`{"title":"API Design"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /api/durable/conversations = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -193,7 +193,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// POST /api/durable/conversations/{id}/entries (user + assistant)
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"user","text":"Hello durable world"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"user","text":"Hello durable world"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST entries user = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -209,14 +209,14 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"assistant","text":"Hi there!"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/entries", strings.NewReader(`{"role":"assistant","text":"Hi there!"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST entries assistant = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// GET /api/durable/conversations/{id}/entries
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations/"+convID+"/entries", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/durable/conversations/"+convID+"/entries", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET entries = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -234,7 +234,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// POST /api/durable/conversations/{id}/fork
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/fork", strings.NewReader(`{"entryId":"`+userEntryResp.Entry.ID+`"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/fork", strings.NewReader(`{"entryId":"`+userEntryResp.Entry.ID+`"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST fork = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -252,7 +252,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// GET /api/durable/conversations/{forkId}/entries inherits only up to fork entry
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations/"+forkResp.Conversation.ID+"/entries", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/durable/conversations/"+forkResp.Conversation.ID+"/entries", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET fork entries = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -269,7 +269,7 @@ func TestDurableConversationsAndWorkersEndpoints(t *testing.T) {
 
 	// GET /api/durable/conversations lists both original and forked conversations
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/durable/conversations", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/durable/conversations", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/durable/conversations = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -317,7 +317,7 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 	// 1. /api/secrets POST -> GET (verify plaintext absent) -> DELETE
 	const secretVal = "sk-live-http-secret-value-7788"
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/secrets", strings.NewReader(`{"key":"TEST_HTTP_KEY","value":"`+secretVal+`"}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/secrets", strings.NewReader(`{"key":"TEST_HTTP_KEY","value":"`+secretVal+`"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -326,7 +326,7 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/secrets", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/secrets", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -355,19 +355,19 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/secrets?key=TEST_HTTP_KEY", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodDelete, "/api/secrets?key=TEST_HTTP_KEY", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE /api/secrets = %d, body=%s", rec.Code, rec.Body.String())
 	}
 
 	// 2. /api/providers GET -> PUT -> GET
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/providers", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/providers", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/providers = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/providers", strings.NewReader(`{"defaultModel":"claude-sonnet-4-5","defaultHarness":"pi","defaultThinking":"high","slots":[{"role":"coding","provider":"anthropic","model":"claude-sonnet-4-5","thinking":"high"}]}`)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPut, "/api/providers", strings.NewReader(`{"defaultModel":"claude-sonnet-4-5","defaultHarness":"pi","defaultThinking":"high","slots":[{"role":"coding","provider":"anthropic","model":"claude-sonnet-4-5","thinking":"high"}]}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT /api/providers = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -387,7 +387,7 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 
 	// 3. /api/backup/export -> /api/backup/import
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/backup/export", nil))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, "/api/backup/export", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/backup/export = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -400,7 +400,7 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(exportedBody)))
+	h.ServeHTTP(rec, newLoopbackRequest(http.MethodPost, "/api/backup/import", strings.NewReader(exportedBody)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/backup/import = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -414,8 +414,7 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 
 	// 4. /api/signin
 	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/signin", nil)
-	req.RemoteAddr = "127.0.0.1:54321"
+	req := newLoopbackRequest(http.MethodGet, "/api/signin", nil)
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/signin = %d, body=%s", rec.Code, rec.Body.String())

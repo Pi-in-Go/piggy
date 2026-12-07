@@ -521,16 +521,80 @@ export interface DurableConversation {
   active?: boolean;
 }
 
+export interface TokenUsage {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+export interface RetryInfo {
+  attempt: number;
+  nextAt?: string;
+  message?: string;
+}
+
+export interface DiffStats {
+  additions: number;
+  deletions: number;
+  files?: number;
+}
+
+export interface ToolDiagnostic {
+  file?: string;
+  line?: number;
+  message: string;
+  severity?: string;
+}
+
+export interface ToolCallItem {
+  id?: string;
+  name: string;
+  input?: string;
+  inputParts?: any[];
+  output?: string;
+  outputParts?: any[];
+  status?: string;
+  metadata?: Record<string, any>;
+  diffStats?: DiffStats;
+  diagnostics?: ToolDiagnostic[];
+  childSessionId?: string;
+}
+
+export interface InteractiveOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface PendingRequest {
+  id: string;
+  runId: string;
+  kind: "approval" | "clarify" | "question" | "form" | "elicitation";
+  title?: string;
+  prompt?: string;
+  toolName?: string;
+  toolArgs?: string;
+  options?: InteractiveOption[];
+  schema?: Record<string, any>;
+  allowCustom?: boolean;
+  createdAt?: string;
+}
+
 export interface ChatMessage {
   id: string;
   entryId?: string;
+  kind?: "user" | "assistant" | "shell" | "notice" | "compaction" | "error" | "retry";
   role: "user" | "assistant" | "system";
   content: string;
   harness?: string;
   timestamp: string;
   streaming?: boolean;
   thinking?: string;
-  toolCalls?: Array<{ id?: string; name: string; input?: string; output?: string; status?: string }>;
+  tokens?: TokenUsage;
+  cost?: number;
+  retry?: RetryInfo;
+  toolCalls?: ToolCallItem[];
 }
 
 export interface ShellState {
@@ -550,6 +614,7 @@ export interface ShellState {
   messages: ChatMessage[];
   streaming: boolean;
   activeRunId: string | null;
+  pendingRequests: PendingRequest[];
   runtime: any | null;
   workspaceFiles: string[];
   selectedFile: string | null;
@@ -758,8 +823,24 @@ export interface PiggyShell {
   selectDurableConversation(conv: DurableConversation | string): Promise<void>;
   createDurableConversation(opts?: { title?: string; model?: string; cwd?: string }): Promise<DurableConversation | null>;
   forkDurableConversation(conversationId: string, entryId: string): Promise<DurableConversation | null>;
-  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string }): Promise<void>;
+  renameSession(id: string, title: string): Promise<DurableConversation | null>;
+  archiveSession(id: string, archived?: boolean): Promise<DurableConversation | null>;
+  deleteSession(id: string): Promise<void>;
+  compactSession(id: string, summary?: string): Promise<any>;
+  revertTurn(id: string, entryId: string): Promise<DurableConversation | null>;
+  sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; durableConversationId?: string; interactive?: boolean }): Promise<void>;
+  steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
   stopRun(runId?: string): Promise<void>;
+  getPendingRequests(): PendingRequest[];
+  respondApproval(id: string, choice: "once" | "session" | "always" | "deny" | "reject", reason?: string): Promise<void>;
+  respondClarify(id: string, answer: unknown): Promise<void>;
+  respondForm(id: string, values: Record<string, unknown>): Promise<void>;
+  cancelRequest(id: string): Promise<void>;
+  gitStage(paths: string | string[]): Promise<any>;
+  gitUnstage(paths: string | string[]): Promise<any>;
+  gitDiscard(paths: string | string[]): Promise<any>;
+  gitCommit(message: string, opts?: { stageAll?: boolean }): Promise<any>;
+  pluginAssetUrl(pluginName: string, assetPath: string): string;
   selectSession(session: SessionInfo): Promise<void>;
   selectFile(relPath: string): Promise<void>;
   toggleTheme(): void;
@@ -979,8 +1060,8 @@ function createPiggyShell(): PiggyShell & {
     messages: [],
     streaming: false,
     activeRunId: null,
+    pendingRequests: [],
     runtime: null,
-    workspaceFiles: [],
     selectedFile: null,
     selectedFileContent: null,
     gitDiff: "",
@@ -1009,6 +1090,7 @@ function createPiggyShell(): PiggyShell & {
   const skins = new Map<string, RegisteredSkin>();
   let appliedSkinTokenBackup: Map<string, string> | null = null;
   let activeSkinStyleEl: HTMLStyleElement | null = null;
+  let activeSkinSheet: CSSStyleSheet | null = null;
   let skinRouteCleanup: (() => void) | null = null;
   const renderCleanups = new Map<string, () => void>();
   let currentPluginName = "core";
@@ -1036,6 +1118,12 @@ function createPiggyShell(): PiggyShell & {
       activeSkinStyleEl.remove();
       activeSkinStyleEl = null;
     }
+    if (activeSkinSheet && "adoptedStyleSheets" in document) {
+      try {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== activeSkinSheet);
+      } catch {}
+      activeSkinSheet = null;
+    }
     const skin = state.activeSkin ? skins.get(state.activeSkin) : undefined;
     if (!skin) {
       document.documentElement.removeAttribute("data-skin");
@@ -1055,12 +1143,31 @@ function createPiggyShell(): PiggyShell & {
       appliedSkinTokenBackup = backup;
     }
     if (skin.css && skin.css.trim()) {
-      const styleEl = document.createElement("style");
-      styleEl.id = "piggy-skin-stylesheet";
-      styleEl.dataset.skinId = skin.id;
-      styleEl.textContent = skin.css;
-      document.head.appendChild(styleEl);
-      activeSkinStyleEl = styleEl;
+      // Prefer constructable CSSStyleSheet (adoptedStyleSheets) which works under strict style-src CSP
+      // without inline <style> tags; fall back to <style nonce=...> copying the page script nonce.
+      let adopted = false;
+      if (typeof CSSStyleSheet !== "undefined" && "adoptedStyleSheets" in document) {
+        try {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(skin.css);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+          activeSkinSheet = sheet;
+          adopted = true;
+        } catch {}
+      }
+      if (!adopted) {
+        const styleEl = document.createElement("style");
+        styleEl.id = "piggy-skin-stylesheet";
+        styleEl.dataset.skinId = skin.id;
+        const pageNonce =
+          (document.querySelector("script[nonce]") as HTMLScriptElement | null)?.nonce ||
+          document.querySelector("script[nonce]")?.getAttribute("nonce") ||
+          "";
+        if (pageNonce) styleEl.nonce = pageNonce;
+        styleEl.textContent = skin.css;
+        document.head.appendChild(styleEl);
+        activeSkinStyleEl = styleEl;
+      }
     }
   }
 
@@ -1741,6 +1848,7 @@ function createPiggyShell(): PiggyShell & {
           sessionPath: opts?.sessionPath || state.activeSessionPath || "",
           model: model || "",
           durableConversationId: durableConversationId || "",
+          interactive: Boolean(opts?.interactive),
         }),
       });
       const runId = res.headers.get("X-Piggy-Run-ID");
@@ -1762,11 +1870,117 @@ function createPiggyShell(): PiggyShell & {
           if (!dataLine) continue;
           try {
             const ev = JSON.parse(dataLine.slice(5).trim());
+            if (ev.type === "interactive_request" && ev.request && ev.request.id) {
+              const reqItem: PendingRequest = ev.request;
+              setState((prev) => ({
+                pendingRequests: [...prev.pendingRequests.filter((p) => p.id !== reqItem.id), reqItem],
+              }));
+              window.dispatchEvent(new CustomEvent("piggy:interactive-request", { detail: reqItem }));
+              continue;
+            }
+            if (ev.type === "interactive_resolved" && ev.requestId) {
+              const rid = String(ev.requestId);
+              setState((prev) => ({
+                pendingRequests: prev.pendingRequests.filter((p) => p.id !== rid),
+              }));
+              window.dispatchEvent(new CustomEvent("piggy:interactive-resolved", { detail: { id: rid } }));
+              continue;
+            }
+            if (ev.type === "thinking_delta" && ev.text) {
+              setState((prev) => ({
+                messages: prev.messages.map((m) =>
+                  m.id === asstId ? { ...m, thinking: (m.thinking || "") + String(ev.text) } : m
+                ),
+              }));
+              continue;
+            }
+            if (ev.type === "tool_start") {
+              const tc: ToolCallItem = {
+                id: ev.toolId || undefined,
+                name: String(ev.toolName || "tool"),
+                input: ev.args ? String(ev.args) : "",
+                inputParts: Array.isArray(ev.inputParts) ? ev.inputParts : undefined,
+                status: "running",
+                metadata: ev.metadata || undefined,
+                childSessionId: ev.childSessionId || undefined,
+              };
+              setState((prev) => ({
+                messages: prev.messages.map((m) =>
+                  m.id === asstId ? { ...m, toolCalls: [...(m.toolCalls || []), tc] } : m
+                ),
+              }));
+              continue;
+            }
+            if (ev.type === "tool_end") {
+              setState((prev) => ({
+                messages: prev.messages.map((m) => {
+                  if (m.id !== asstId) return m;
+                  const list = [...(m.toolCalls || [])];
+                  const idx = ev.toolId ? list.findIndex((t) => t.id === ev.toolId) : list.length - 1;
+                  const updated: ToolCallItem = {
+                    ...(idx >= 0 ? list[idx] : { name: String(ev.toolName || "tool") }),
+                    id: ev.toolId || (idx >= 0 ? list[idx].id : undefined),
+                    output: ev.result ? String(ev.result) : "",
+                    outputParts: Array.isArray(ev.outputParts) ? ev.outputParts : undefined,
+                    status: ev.isError ? "error" : "done",
+                    metadata: ev.metadata || (idx >= 0 ? list[idx].metadata : undefined),
+                    diffStats: ev.diffStats || undefined,
+                    diagnostics: Array.isArray(ev.diagnostics) ? ev.diagnostics : undefined,
+                    childSessionId: ev.childSessionId || (idx >= 0 ? list[idx].childSessionId : undefined),
+                  };
+                  if (idx >= 0) list[idx] = updated;
+                  else list.push(updated);
+                  return { ...m, toolCalls: list };
+                }),
+              }));
+              continue;
+            }
+            if (ev.type === "message_end") {
+              setState((prev) => ({
+                messages: prev.messages.map((m) =>
+                  m.id === asstId
+                    ? {
+                        ...m,
+                        kind: ev.entryKind || m.kind || "assistant",
+                        tokens: ev.tokens || m.tokens,
+                        cost: typeof ev.cost === "number" ? ev.cost : m.cost,
+                      }
+                    : m
+                ),
+              }));
+              continue;
+            }
+            if (ev.type === "retry" && ev.retry) {
+              setState((prev) => ({
+                messages: prev.messages.map((m) =>
+                  m.id === asstId ? { ...m, kind: "retry", retry: ev.retry } : m
+                ),
+              }));
+              continue;
+            }
+            if (ev.type === "compaction" || ev.type === "notice") {
+              const noticeMsg: ChatMessage = {
+                id: ev.type + "-" + Date.now(),
+                kind: ev.type,
+                role: "system",
+                content: String(ev.text || ""),
+                harness,
+                timestamp: new Date().toISOString(),
+              };
+              setState((prev) => ({ messages: [...prev.messages, noticeMsg] }));
+              continue;
+            }
             const deltaText = ev.text ?? ev.delta ?? ev.content ?? ev.error ?? "";
             if (deltaText) {
               setState((prev) => ({
                 messages: prev.messages.map((m) =>
-                  m.id === asstId ? { ...m, content: m.content + String(deltaText) } : m
+                  m.id === asstId
+                    ? {
+                        ...m,
+                        kind: ev.type === "error" ? "error" : m.kind,
+                        content: m.content + String(deltaText),
+                      }
+                    : m
                 ),
               }));
             }
@@ -1777,7 +1991,7 @@ function createPiggyShell(): PiggyShell & {
       if (err?.name !== "AbortError") {
         setState((prev) => ({
           messages: prev.messages.map((m) =>
-            m.id === asstId ? { ...m, content: m.content || ("Error: " + (err?.message || err)) } : m
+            m.id === asstId ? { ...m, kind: "error", content: m.content || ("Error: " + (err?.message || err)) } : m
           ),
         }));
       }
@@ -1786,9 +2000,19 @@ function createPiggyShell(): PiggyShell & {
       setState((prev) => ({
         streaming: false,
         activeRunId: null,
+        pendingRequests: [],
         messages: prev.messages.map((m) => (m.id === asstId ? { ...m, streaming: false } : m)),
       }));
     }
+  }
+
+  async function steerRun(runId: string, text: string, mode: "steer" | "queue" | "interrupt" = "steer") {
+    const id = runId || state.activeRunId || "";
+    if (!id) throw new Error("No active run to steer");
+    await apiFetch("/api/chat/steer", {
+      method: "POST",
+      body: JSON.stringify({ runId: id, text, mode }),
+    });
   }
 
   async function stopRun(runId?: string) {
@@ -1800,7 +2024,151 @@ function createPiggyShell(): PiggyShell & {
     try {
       await apiFetch("/api/chat/stop", { method: "POST", body: JSON.stringify({ runId: id }) });
     } catch (_) {}
-    setState({ streaming: false, activeRunId: null });
+    setState({ streaming: false, activeRunId: null, pendingRequests: [] });
+  }
+
+  function getPendingRequests(): PendingRequest[] {
+    return state.pendingRequests;
+  }
+
+  async function respondInteractive(id: string, payload: Record<string, any>) {
+    const req = state.pendingRequests.find((p) => p.id === id);
+    const runId = req?.runId || state.activeRunId || "";
+    await apiFetch("/api/chat/respond", {
+      method: "POST",
+      body: JSON.stringify({ runId, id, ...payload }),
+    });
+    setState((prev) => ({
+      pendingRequests: prev.pendingRequests.filter((p) => p.id !== id),
+    }));
+  }
+
+  async function respondApproval(id: string, choice: "once" | "session" | "always" | "deny" | "reject", reason?: string) {
+    await respondInteractive(id, { choice, reason: reason || "" });
+  }
+
+  async function respondClarify(id: string, answer: unknown) {
+    await respondInteractive(id, { answer });
+  }
+
+  async function respondForm(id: string, values: Record<string, unknown>) {
+    await respondInteractive(id, { values });
+  }
+
+  async function cancelRequest(id: string) {
+    await respondInteractive(id, { choice: "cancel", cancel: true });
+  }
+
+  async function renameSession(id: string, title: string): Promise<DurableConversation | null> {
+    if (!id || !title.trim()) return null;
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id), {
+      method: "PATCH",
+      body: JSON.stringify({ title: title.trim() }),
+    });
+    await refreshDurableConversations();
+    if (state.activeDurableId === id) {
+      setState({ activeSessionTitle: title.trim() });
+    }
+    return res?.conversation || null;
+  }
+
+  async function archiveSession(id: string, archived = true): Promise<DurableConversation | null> {
+    if (!id) return null;
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id) + "/archive", {
+      method: "POST",
+      body: JSON.stringify({ archived }),
+    });
+    await refreshDurableConversations();
+    return res?.conversation || null;
+  }
+
+  async function deleteSession(id: string): Promise<void> {
+    if (!id) return;
+    await apiFetch("/api/durable/conversations/" + encodeURIComponent(id), { method: "DELETE" });
+    if (state.activeDurableId === id) {
+      setState({ activeDurableId: null, activeSessionId: null, activeSessionTitle: null, messages: [] });
+    }
+    await refreshDurableConversations();
+  }
+
+  async function compactSession(id: string, summary?: string): Promise<any> {
+    if (!id) return null;
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(id) + "/compact", {
+      method: "POST",
+      body: JSON.stringify({ summary: summary || "" }),
+    });
+    if (state.activeDurableId === id) {
+      await selectDurableConversation(id);
+    }
+    return res?.entry || null;
+  }
+
+  async function revertTurn(id: string, entryId: string): Promise<DurableConversation | null> {
+    return forkDurableConversation(id, entryId);
+  }
+
+  async function refreshGitDiff() {
+    try {
+      const cwd = state.cwd || "";
+      const diffRes = await apiFetch<any>("/api/workspace/diff" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : ""));
+      if (typeof diffRes?.diff === "string") {
+        setState({ gitDiff: diffRes.diff });
+      }
+    } catch (_) {}
+  }
+
+  async function gitStage(paths: string | string[]) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    let last: any = null;
+    for (const p of list) {
+      last = await apiFetch("/api/workspace/git/stage", {
+        method: "POST",
+        body: JSON.stringify({ path: p, cwd: state.cwd }),
+      });
+    }
+    await refreshGitDiff();
+    return last;
+  }
+
+  async function gitUnstage(paths: string | string[]) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    let last: any = null;
+    for (const p of list) {
+      last = await apiFetch("/api/workspace/git/unstage", {
+        method: "POST",
+        body: JSON.stringify({ path: p, cwd: state.cwd }),
+      });
+    }
+    await refreshGitDiff();
+    return last;
+  }
+
+  async function gitDiscard(paths: string | string[]) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    let last: any = null;
+    for (const p of list) {
+      last = await apiFetch("/api/workspace/git/discard", {
+        method: "POST",
+        body: JSON.stringify({ path: p, cwd: state.cwd }),
+      });
+    }
+    await refreshGitDiff();
+    return last;
+  }
+
+  async function gitCommit(message: string, opts?: { stageAll?: boolean }) {
+    const res = await apiFetch("/api/workspace/git/commit", {
+      method: "POST",
+      body: JSON.stringify({ message, stageAll: Boolean(opts?.stageAll), cwd: state.cwd }),
+    });
+    await refreshGitDiff();
+    return res;
+  }
+
+  function pluginAssetUrl(pluginName: string, assetPath: string): string {
+    const cleanName = String(pluginName || "").trim().replace(/^\/+|\/+$/g, "");
+    const cleanRel = String(assetPath || "").trim().replace(/^\/+/, "");
+    return "/plugins/" + cleanName + "/assets/" + cleanRel;
   }
 
   async function selectDurableConversation(convOrId: DurableConversation | string) {
@@ -1909,11 +2277,14 @@ function createPiggyShell(): PiggyShell & {
     }
     const normalized: ChatMessage[] = loadedMsgs.map((m: any, idx: number) => ({
       id: String(m.id || ("m-" + idx)),
+      kind: m.kind || undefined,
       role: (m.role === "user" || m.role === "system" ? m.role : "assistant"),
       content: String(m.text ?? m.content ?? ""),
       harness: session.harness || state.activeHarness,
       timestamp: String(m.timestamp || ""),
       thinking: m.thinking ? String(m.thinking) : "",
+      tokens: m.tokens || undefined,
+      cost: typeof m.cost === "number" ? m.cost : undefined,
       toolCalls: Array.isArray(m.tools)
         ? m.tools.map((t: any) => ({
             id: t.id ? String(t.id) : undefined,
@@ -1921,6 +2292,8 @@ function createPiggyShell(): PiggyShell & {
             input: t.args ? String(t.args) : "",
             output: t.result ? String(t.result) : "",
             status: t.status ? String(t.status) : "done",
+            metadata: t.metadata || undefined,
+            childSessionId: t.childSessionId || undefined,
           }))
         : [],
     }));
@@ -3150,8 +3523,24 @@ function createPiggyShell(): PiggyShell & {
     selectDurableConversation,
     createDurableConversation,
     forkDurableConversation,
+    renameSession,
+    archiveSession,
+    deleteSession,
+    compactSession,
+    revertTurn,
     sendPrompt,
+    steerRun,
     stopRun,
+    getPendingRequests,
+    respondApproval,
+    respondClarify,
+    respondForm,
+    cancelRequest,
+    gitStage,
+    gitUnstage,
+    gitDiscard,
+    gitCommit,
+    pluginAssetUrl,
     selectSession,
     selectFile,
     toggleTheme,

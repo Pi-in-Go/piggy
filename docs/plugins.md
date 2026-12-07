@@ -15,8 +15,8 @@ my-plugin/
   web.ts         # Optional browser UI facet (imports "@piggy/app/v1/web")
   server.ts      # Optional server facet (imports "@piggy/app/v1")
   harness.json   # Optional harness manifest (binds a local CLI binary)
+  assets/        # Optional static files served at /plugins/<pluginName>/assets/*
 ```
-
 ## Browser Plugin API (`@piggy/app/v1/web`)
 
 A `web.ts` file exports `default defineFacet((host) => { ... })`. Returning a cleanup function disposes registrations on hot reload or removal.
@@ -29,12 +29,14 @@ Common helpers:
 - `registerSkin(spec)` — register a replaceable UI skin:
   - `id`, `label`, `description?`, `harnessId?`
   - `tokens?: { dark?: Record<string, string>; light?: Record<string, string> }`
-  - `css?: string`
+  - `css?: string` (adopted via constructable `CSSStyleSheet` with CSP nonce fallback)
   - `slots?: Partial<Record<SlotName, (el, ctx) => void | (() => void)>>`
   - `routes?: Array<{ id, label, render }>`
 - `listSkins()`, `getActiveSkin()`, `setActiveSkin(id | null)` — inspect or switch the active skin (persisted in `localStorage`).
 - `renderBrandMark(container?, opts?)` — render PiG's brand mark. If a skin replaces `chrome` without calling `renderBrandMark`, Piggy keeps the brand mark visible automatically.
+- `shell.pluginAssetUrl(pluginName, assetPath)` — build `/plugins/<pluginName>/assets/<assetPath>` URLs for fonts, images, and licence files shipped under `<pluginDir>/assets/`.
 
+For the full skin shell state, interactive approval/clarify/form actions, structured transcript fields, session mutation actions, and `--isolated-root` usage, see [docs/skin-shell-api.md](./skin-shell-api.md).
 ## Harness Manifest (`harness.json`)
 
 A plugin directory may include `harness.json` to expose an installed CLI binary to `/api/fleet` and `/api/chat/stream`:

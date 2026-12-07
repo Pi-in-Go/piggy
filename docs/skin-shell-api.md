@@ -1,0 +1,185 @@
+# Piggy Skin Shell API Reference
+
+This document describes the shell state fields, actions, events, HTTP endpoints, and isolation flags added for Piggy UI skins (`@piggy/app/v1/web`).
+
+## 1. Data Isolation (`--isolated-root` / `PIGGY_ISOLATED_ROOT`)
+
+- `--dir <path>` scopes only the PiG instance data directory (`durable.sqlite`, `plugins/`, `chord/`, `instance.json`). For normal users, session and harness discovery still reads `$HOME`.
+- `--isolated-root <path>` (or env `PIGGY_ISOLATED_ROOT=<path>`) roots **every** lookup under `<path>`:
+  - Instance data: `<path>/data/<pi>` (unless `--dir` is also passed)
+  - Home root for session discovery and `/api/sessions/messages`: `<path>/home`
+  - Harness binary discovery: `<path>/home/.local/bin`
+  - Agent dir env (`PIG_CODING_AGENT_DIR`, `PI_CODING_AGENT_DIR`): `<path>/home/.pig/agent`
+
+Example:
+```sh
+piggy server --isolated-root /tmp/piggy-iso --cwd /tmp/workspace --port 0
+```
+
+## 2. Interactive Approvals, Clarify Prompts, and Forms
+
+### State & Types
+```ts
+export interface InteractiveOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface PendingRequest {
+  id: string;
+  runId: string;
+  kind: "approval" | "clarify" | "question" | "form" | "elicitation";
+  title?: string;
+  prompt?: string;
+  toolName?: string;
+  toolArgs?: string;
+  options?: InteractiveOption[];
+  schema?: Record<string, any>;
+  allowCustom?: boolean;
+  createdAt?: string;
+}
+
+// On ShellState:
+pendingRequests: PendingRequest[];
+```
+
+### Shell Actions
+```ts
+shell.sendPrompt(prompt: string, opts?: {
+  harness?: string;
+  cwd?: string;
+  sessionPath?: string;
+  model?: string;
+  durableConversationId?: string;
+  interactive?: boolean; // keep harness stdin open for approvals/steer
+}): Promise<void>;
+
+shell.getPendingRequests(): PendingRequest[];
+shell.respondApproval(id: string, choice: "once" | "session" | "always" | "deny" | "reject", reason?: string): Promise<void>;
+shell.respondClarify(id: string, answer: unknown): Promise<void>;
+shell.respondForm(id: string, values: Record<string, unknown>): Promise<void>;
+shell.cancelRequest(id: string): Promise<void>;
+```
+
+### Events & Endpoints
+- Window `CustomEvent`s: `piggy:interactive-request` (`detail: PendingRequest`), `piggy:interactive-resolved` (`detail: { id: string }`).
+- SSE frames on `POST /api/chat/stream`: `interactive_request`, `interactive_resolved`.
+- `GET /api/chat/pending[?runId=<id>]` — list open interactive requests.
+- `POST /api/chat/respond` — body `{ runId?, id, choice?, reason?, answer?, values?, cancel? }` (loopback/same-origin/auth guarded).
+
+Example:
+```ts
+const pending = shell.getPendingRequests();
+if (pending[0]?.kind === "approval") {
+  await shell.respondApproval(pending[0].id, "once");
+}
+```
+
+## 3. Structured Transcript Detail
+
+### Types
+```ts
+export interface TokenUsage { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; }
+export interface RetryInfo { attempt: number; nextAt?: string; message?: string; }
+export interface DiffStats { additions: number; deletions: number; files?: number; }
+export interface ToolDiagnostic { file?: string; line?: number; message: string; severity?: string; }
+
+export interface ToolCallItem {
+  id?: string;
+  name: string;
+  input?: string;
+  inputParts?: any[];
+  output?: string;
+  outputParts?: any[];
+  status?: string;
+  metadata?: Record<string, any>;
+  diffStats?: DiffStats;
+  diagnostics?: ToolDiagnostic[];
+  childSessionId?: string;
+}
+
+// Added optional fields on ChatMessage:
+kind?: "user" | "assistant" | "shell" | "notice" | "compaction" | "error" | "retry";
+tokens?: TokenUsage;
+cost?: number;
+retry?: RetryInfo;
+toolCalls?: ToolCallItem[];
+```
+
+### Source Coverage by Harness
+| Field | Live NDJSON Stream (`pig*`) | Saved PiG v3 JSONL | Codex Rollout JSONL | DSH v4 JSONL |
+| --- | --- | --- | --- | --- |
+| `kind` | Yes (`message_end`, `retry`, `compaction`, `notice`, `error`) | Yes (`user`, `assistant`, `compaction`) | Partial (`user`, `assistant`) | Partial (`user`, `assistant`) |
+| `tokens`, `cost` | Yes (`message_end.usage` / `cost`) | Yes (`message.usage` / `usage.cost.total`) | Absent at source | Absent at source |
+| `retry` | Yes (`retry` / `session_retry`) | Absent at source | Absent at source | Absent at source |
+| `toolCalls[].inputParts` / `outputParts` | Yes (`tool_execution_start` / `end`) | Absent (flattened to text) | Absent | Absent |
+| `toolCalls[].diffStats` / `diagnostics` / `metadata` | Yes when emitted by harness | Absent at source | Absent at source | Absent at source |
+| `toolCalls[].childSessionId` | Yes when emitted by harness | Absent at source | Absent at source | Absent at source |
+
+## 4. Session Mutation Actions & Workspace Git Helpers
+
+```ts
+shell.renameSession(id: string, title: string): Promise<DurableConversation | null>;
+shell.archiveSession(id: string, archived?: boolean): Promise<DurableConversation | null>;
+shell.deleteSession(id: string): Promise<void>;
+shell.compactSession(id: string, summary?: string): Promise<any>;
+shell.revertTurn(id: string, entryId: string): Promise<DurableConversation | null>; // forks at entryId
+shell.steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
+shell.stopRun(runId?: string): Promise<void>;
+
+// Workspace git helpers (wrap /api/workspace/git/* and refresh state.gitDiff):
+shell.gitStage(paths: string | string[]): Promise<any>;
+shell.gitUnstage(paths: string | string[]): Promise<any>;
+shell.gitDiscard(paths: string | string[]): Promise<any>;
+shell.gitCommit(message: string, opts?: { stageAll?: boolean }): Promise<any>;
+```
+
+Endpoints (all new mutating endpoints enforce same-origin + loopback/auth guard):
+- `PATCH /api/durable/conversations/<id>` (`{ title }`)
+- `POST /api/durable/conversations/<id>/archive` (`{ archived?: boolean }`)
+- `DELETE /api/durable/conversations/<id>`
+- `POST /api/durable/conversations/<id>/compact` (`{ summary?: string }`)
+- `POST /api/durable/conversations/<id>/fork` (`{ entryId }`)
+- `POST /api/chat/steer` (`{ runId, text, mode: "steer" | "queue" | "interrupt" }`)
+- `POST /api/chat/stop` (`{ runId? }`)
+
+Example:
+```ts
+await shell.archiveSession(conv.id, true);
+await shell.steerRun(state.activeRunId!, "Skip tests for now", "steer");
+```
+
+## 5. Static Plugin Assets & CSP-Safe Skin Stylesheets
+
+- Place static files (fonts, images, licence texts) under `<pluginDir>/assets/`.
+- Served at `GET /plugins/<pluginName>/assets/<relPath>` (matches either `package.json` `name` or plugin directory name) with content types (`font/woff2`, `font/ttf`, `image/svg+xml`, `text/plain`, etc.), `Cache-Control: public, max-age=3600`, and `X-Content-Type-Options: nosniff`. Path traversal and symlink escapes outside `assets/` are refused.
+- Helper: `shell.pluginAssetUrl(pluginName: string, assetPath: string): string`.
+- `registerSkin({ css })` applies stylesheets via `new CSSStyleSheet()` + `document.adoptedStyleSheets` (falling back to `<style nonce="...">` copying the page script nonce), so skin CSS works under Chord's strict `style-src` CSP without loosening the policy.
+
+Example:
+```ts
+const fontUrl = shell.pluginAssetUrl("@piggy/skin-opencode", "Inter.woff2");
+registerSkin({
+  id: "opencode",
+  label: "OpenCode",
+  css: `@font-face { font-family: "Inter"; src: url("${fontUrl}") format("woff2"); }`,
+});
+```
+
+## 6. Integrated PTY Terminal (Deferred)
+
+Not yet shipped in this milestone. Planned design:
+- `POST /api/terminal` (`{ cwd? }`) confined to `currentCWD()` and guarded by `requireMutationGuard`, returning `{ id, wsUrl }`.
+- `GET /api/terminal/<id>/ws` WebSocket (via `github.com/gorilla/websocket`, same-origin `CheckOrigin`) backed by Unix PTY (`github.com/creack/pty` or OS-specific build tags `pty_unix.go`) and explicit `{ supported: false, reason: "PTY unsupported on Windows" }` on `pty_windows.go` (until ConPTY is added).
+- `DELETE /api/terminal/<id>` to terminate the PTY session; shell actions `shell.openTerminal(opts?)` and `shell.closeTerminal(id)`.
+
+## 7. Security
+
+All mutating `/api/*` endpoints (`/api/runtime/stop`, `/api/plugins/apply`, `/api/chat/stream`, `/api/chat/stop`, `/api/chat/respond`, `/api/chat/steer`, `/api/durable/conversations*`, `/api/workspace/select`, `/api/workspace/recent`, `/api/workspace/git/*`, `/api/secrets`, `/api/providers`, `/api/things*`, `/api/tools`, `/api/backup/import`) are wrapped in `guardMutation` (`requireMutationGuard`):
+
+1. **Host check (DNS rebinding):** Applied at the server mux level (`wrapAPIHostGuard`) to **every** `/api/*` and `/plugins/*` route by default. Unless started with `--allow-remote`, the `Host` header hostname must be loopback (`localhost`, `127.0.0.1`, `[::1]`) or match the configured bind host; otherwise `403`.
+2. **Origin check (CSRF):** When an `Origin` header is present, it must not be `null`, must use `http` or `https`, and its `host:port` must match the request `Host`; otherwise `403`. Requests without `Origin` (e.g. CLI tools) remain allowed on loopback.
+3. **Remote authentication:** Requests from non-loopback `RemoteAddr` (when `--allow-remote` is enabled) must present a valid `SignInController.AuthenticateHTTP` session; otherwise `401`.
+
+Embedded cross-origin portals (such as MainstAI hosting Piggy from a different origin) should reverse-proxy Piggy under the same origin or use a future explicit `--allow-origin` allow-list rather than weakening the default same-origin rule.

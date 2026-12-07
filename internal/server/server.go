@@ -31,14 +31,15 @@ var staticFS embed.FS
 
 // Config configures the Piggy HTTP server.
 type Config struct {
-	Host        string
-	Port        int
-	AllowRemote bool
-	CWD         string
-	HomeDir     string
-	BinDirs     []string
-	Runtime     *runtime.Runtime
-	OnStop      func()
+	Host         string
+	Port         int
+	AllowRemote  bool
+	CWD          string
+	HomeDir      string
+	IsolatedRoot string
+	BinDirs      []string
+	Runtime      *runtime.Runtime
+	OnStop       func()
 }
 
 // Server serves the Piggy multi-harness web UI and REST/SSE API.
@@ -87,6 +88,26 @@ func New(cfg Config) (*Server, error) {
 	if err := ValidateBind(cfg.Host, cfg.AllowRemote); err != nil {
 		return nil, err
 	}
+	if cfg.IsolatedRoot == "" {
+		if cfg.Runtime != nil && cfg.Runtime.IsolatedRoot() != "" {
+			cfg.IsolatedRoot = cfg.Runtime.IsolatedRoot()
+		} else if env := strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT")); env != "" {
+			cfg.IsolatedRoot = env
+		}
+	}
+	if cfg.IsolatedRoot != "" {
+		if abs, err := filepath.Abs(cfg.IsolatedRoot); err == nil {
+			cfg.IsolatedRoot = filepath.Clean(abs)
+		}
+		if cfg.HomeDir == "" {
+			cfg.HomeDir = filepath.Join(cfg.IsolatedRoot, "home")
+		}
+		if len(cfg.BinDirs) == 0 {
+			cfg.BinDirs = []string{filepath.Join(cfg.HomeDir, ".local", "bin")}
+		}
+	} else if cfg.HomeDir == "" && cfg.Runtime != nil && cfg.Runtime.HomeDir() != "" {
+		cfg.HomeDir = cfg.Runtime.HomeDir()
+	}
 	if cfg.CWD == "" {
 		if wd, err := os.Getwd(); err == nil {
 			cfg.CWD = wd
@@ -94,7 +115,6 @@ func New(cfg Config) (*Server, error) {
 	} else if abs, err := filepath.Abs(cfg.CWD); err == nil {
 		cfg.CWD = abs
 	}
-
 	s := &Server{
 		cfg:       cfg,
 		activeCWD: cfg.CWD,
@@ -103,7 +123,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.registerRoutes()
 	s.http = &http.Server{
-		Handler:           s.mux,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return s, nil
@@ -111,9 +131,8 @@ func New(cfg Config) (*Server, error) {
 
 // Handler returns the HTTP handler for testing or embedding.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.wrapAPIHostGuard(s.mux)
 }
-
 func (s *Server) currentCWD() string {
 	s.cwdMu.RLock()
 	cwd := s.activeCWD
@@ -198,9 +217,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/logo.png", s.handleLogo)
 	s.mux.HandleFunc("/api/health", s.handleHealth)
 	s.mux.HandleFunc("/api/runtime", s.handleRuntime)
-	s.mux.HandleFunc("/api/runtime/stop", s.handleRuntimeStop)
+	s.mux.HandleFunc("/api/runtime/stop", s.guardMutation(s.handleRuntimeStop))
 	s.mux.HandleFunc("/api/plugins", s.handlePlugins)
-	s.mux.HandleFunc("/api/plugins/apply", s.handlePluginsApply)
+	s.mux.HandleFunc("/api/plugins/apply", s.guardMutation(s.handlePluginsApply))
 	s.mux.HandleFunc("/api/fleet", s.handleFleet)
 	s.mux.HandleFunc("/api/sessions", s.handleSessions)
 	s.mux.HandleFunc("/api/sessions/messages", s.handleSessionMessages)
@@ -211,26 +230,30 @@ func (s *Server) registerRoutes() {
 		s.mux.HandleFunc("/api/workspace/diff", s.handleWorkspaceDiff)
 		s.mux.HandleFunc("/api/workspace/status", s.handleWorkspaceStatus)
 		s.mux.HandleFunc("/api/workspace/search", s.handleWorkspaceSearch)
-		s.mux.HandleFunc("/api/workspace/recent", s.handleWorkspaceRecent)
-		s.mux.HandleFunc("/api/workspace/select", s.handleWorkspaceSelect)
-		s.mux.HandleFunc("/api/workspace/git/stage", s.handleWorkspaceGitStage)
-		s.mux.HandleFunc("/api/workspace/git/unstage", s.handleWorkspaceGitUnstage)
-		s.mux.HandleFunc("/api/workspace/git/commit", s.handleWorkspaceGitCommit)
-		s.mux.HandleFunc("/api/workspace/git/discard", s.handleWorkspaceGitDiscard)
+		s.mux.HandleFunc("/api/workspace/recent", s.guardMutation(s.handleWorkspaceRecent))
+		s.mux.HandleFunc("/api/workspace/select", s.guardMutation(s.handleWorkspaceSelect))
+		s.mux.HandleFunc("/api/workspace/git/stage", s.guardMutation(s.handleWorkspaceGitStage))
+		s.mux.HandleFunc("/api/workspace/git/unstage", s.guardMutation(s.handleWorkspaceGitUnstage))
+		s.mux.HandleFunc("/api/workspace/git/commit", s.guardMutation(s.handleWorkspaceGitCommit))
+		s.mux.HandleFunc("/api/workspace/git/discard", s.guardMutation(s.handleWorkspaceGitDiscard))
 		s.mux.HandleFunc("/api/workspace/git/log", s.handleWorkspaceGitLog)
 	}
-	s.mux.HandleFunc("/api/chat/stream", s.handleChatStream)
-	s.mux.HandleFunc("/api/chat/stop", s.handleChatStop)
-	s.mux.HandleFunc("/api/durable/conversations", s.handleDurableConversations)
-	s.mux.HandleFunc("/api/durable/conversations/", s.handleDurableConversationSubroute)
+	s.mux.HandleFunc("/api/chat/stream", s.guardMutation(s.handleChatStream))
+	s.mux.HandleFunc("/api/chat/stop", s.guardMutation(s.handleChatStop))
+	s.mux.HandleFunc("/api/chat/pending", s.handleChatPending)
+	s.mux.HandleFunc("/api/chat/respond", s.guardMutation(s.handleChatRespond))
+	s.mux.HandleFunc("/api/chat/steer", s.guardMutation(s.handleChatSteer))
+	s.mux.HandleFunc("/plugins/", s.handlePluginAsset)
+	s.mux.HandleFunc("/api/durable/conversations", s.guardMutation(s.handleDurableConversations))
+	s.mux.HandleFunc("/api/durable/conversations/", s.guardMutation(s.handleDurableConversationSubroute))
 	s.mux.HandleFunc("/api/workers", s.handleWorkers)
-	s.mux.HandleFunc("/api/secrets", s.handleSecrets)
-	s.mux.HandleFunc("/api/providers", s.handleProviders)
-	s.mux.HandleFunc("/api/things", s.handleThings)
-	s.mux.HandleFunc("/api/things/", s.handleThings)
-	s.mux.HandleFunc("/api/tools", s.handleTools)
+	s.mux.HandleFunc("/api/secrets", s.guardMutation(s.handleSecrets))
+	s.mux.HandleFunc("/api/providers", s.guardMutation(s.handleProviders))
+	s.mux.HandleFunc("/api/things", s.guardMutation(s.handleThings))
+	s.mux.HandleFunc("/api/things/", s.guardMutation(s.handleThings))
+	s.mux.HandleFunc("/api/tools", s.guardMutation(s.handleTools))
 	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
-	s.mux.HandleFunc("/api/backup/import", s.handleBackupImport)
+	s.mux.HandleFunc("/api/backup/import", s.guardMutation(s.handleBackupImport))
 	s.mux.HandleFunc("/api/signin", s.handleSignIn)
 	s.mux.HandleFunc("/_p4/sign-in/", s.handleP4SignIn)
 	s.mux.HandleFunc("/_p4/sign-out", s.handleP4SignOut)
@@ -767,6 +790,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		SessionPath           string `json:"sessionPath"`
 		Model                 string `json:"model"`
 		DurableConversationID string `json:"durableConversationId"`
+		Interactive           bool   `json:"interactive"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid json request body")
@@ -825,6 +849,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		SessionPath: strings.TrimSpace(req.SessionPath),
 		Model:       strings.TrimSpace(req.Model),
 		ExtraArgs:   h.Args,
+		Interactive: req.Interactive,
 	}, func(ev harness.StreamEvent) {
 		if ev.Type == "text_delta" && ev.Text != "" {
 			assistantText.WriteString(ev.Text)
@@ -949,6 +974,10 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 		s.handleDurableConversationEntries(w, r, convID)
 	case "fork":
 		s.handleDurableConversationFork(w, r, convID)
+	case "archive":
+		s.handleDurableConversationArchive(w, r, convID)
+	case "compact":
+		s.handleDurableConversationCompact(w, r, convID)
 	case "export":
 		if s.cfg.Runtime.Minimal() {
 			writeJSONError(w, http.StatusNotFound, "not found")

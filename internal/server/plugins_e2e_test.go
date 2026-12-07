@@ -70,7 +70,7 @@ func writeFakeHarnessBinary(t *testing.T, dir, name string) string {
 }
 
 func TestExternalHelloPluginEndToEnd(t *testing.T) {
-	homeDir := t.TempDir()
+	isolatedRoot := t.TempDir()
 	workDir := t.TempDir()
 	binDir := t.TempDir()
 
@@ -78,10 +78,10 @@ func TestExternalHelloPluginEndToEnd(t *testing.T) {
 	defer cancel()
 
 	rt, err := runtime.Start(ctx, runtime.Options{
-		Name:    "e2e-hello",
-		HomeDir: homeDir,
-		CWD:     workDir,
-		URL:     "http://127.0.0.1:18810",
+		Name:         "e2e-hello",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18810",
 	})
 	if err != nil {
 		t.Fatalf("runtime.Start: %v", err)
@@ -95,12 +95,12 @@ func TestExternalHelloPluginEndToEnd(t *testing.T) {
 	}()
 
 	srv, err := New(Config{
-		Host:    "127.0.0.1",
-		Port:    0,
-		CWD:     workDir,
-		HomeDir: homeDir,
-		BinDirs: []string{binDir},
-		Runtime: rt,
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
 	})
 	if err != nil {
 		t.Fatalf("server.New: %v", err)
@@ -220,7 +220,7 @@ func TestExternalHelloPluginEndToEnd(t *testing.T) {
 }
 
 func TestSkinPluginAndHarnessManifestEndToEnd(t *testing.T) {
-	homeDir := t.TempDir()
+	isolatedRoot := t.TempDir()
 	workDir := t.TempDir()
 	binDir := t.TempDir()
 
@@ -230,10 +230,10 @@ func TestSkinPluginAndHarnessManifestEndToEnd(t *testing.T) {
 	defer cancel()
 
 	rt, err := runtime.Start(ctx, runtime.Options{
-		Name:    "e2e-skin",
-		HomeDir: homeDir,
-		CWD:     workDir,
-		URL:     "http://127.0.0.1:18811",
+		Name:         "e2e-skin",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18811",
 	})
 	if err != nil {
 		t.Fatalf("runtime.Start: %v", err)
@@ -247,12 +247,12 @@ func TestSkinPluginAndHarnessManifestEndToEnd(t *testing.T) {
 	}()
 
 	srv, err := New(Config{
-		Host:    "127.0.0.1",
-		Port:    0,
-		CWD:     workDir,
-		HomeDir: homeDir,
-		BinDirs: []string{binDir},
-		Runtime: rt,
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
 	})
 	if err != nil {
 		t.Fatalf("server.New: %v", err)

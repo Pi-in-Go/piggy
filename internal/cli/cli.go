@@ -99,8 +99,8 @@ func PrintUsage(hasDesktop bool) {
 
 Usage:
   piggy [--pi default | --dir PATH] [--cwd .] [--devtools]                 Launch native Piggy desktop window
-  piggy start   [--pi default | --dir PATH] [--port N] [--cwd .]           Start supervised background server
-  piggy server  [--pi default | --dir PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
+  piggy start   [--pi default | --dir PATH] [--isolated-root PATH] [--port N] [--cwd .]  Start supervised background server
+  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
   piggy restart [--pi default | --dir PATH] [--port N] [--wait 10]         Stop then start in background
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
@@ -111,17 +111,17 @@ Usage:
   piggy --version                                                          Print piggy version
 
 Options (legacy aliases --name / --data-dir also accepted):
-  --pi <name>    Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
-  --dir <path>   Explicit Pi data directory
-  --port <n>     Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
-  --wait <s>     Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
-		return
+  --pi <name>             Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
+  --dir <path>            Explicit Pi data directory
+  --isolated-root <path>  Root every lookup (data, home, sessions, harnesses, agent dir) under PATH (or PIGGY_ISOLATED_ROOT)
+  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
+  --wait <s>              Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
 	}
 	fmt.Println(`piggy - PiG Self-Hosting Runtime & Web App
 
 Usage:
-  piggy [start] [--pi default | --dir PATH] [--port N] [--cwd .]           Start supervised background server
-  piggy server  [--pi default | --dir PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
+  piggy [start] [--pi default | --dir PATH] [--isolated-root PATH] [--port N] [--cwd .]  Start supervised background server
+  piggy server  [--pi default | --dir PATH] [--isolated-root PATH] [--host 127.0.0.1] [--port N] [--cwd .] [--allow-remote]
   piggy restart [--pi default | --dir PATH] [--port N] [--wait 10]         Stop then start in background
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
@@ -132,10 +132,11 @@ Usage:
   piggy --version                                                          Print piggy version
 
 Options (legacy aliases --name / --data-dir also accepted):
-  --pi <name>    Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
-  --dir <path>   Explicit Pi data directory
-  --port <n>     Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
-  --wait <s>     Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
+  --pi <name>             Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
+  --dir <path>            Explicit Pi data directory
+  --isolated-root <path>  Root every lookup (data, home, sessions, harnesses, agent dir) under PATH (or PIGGY_ISOLATED_ROOT)
+  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
+  --wait <s>              Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
 }
 
 // targetFlags parses --pi/--name and --dir/--data-dir consistently across subcommands.
@@ -242,8 +243,8 @@ func RunServer(args []string) int {
 	host := fs.String("host", "127.0.0.1", "bind host (loopback-only unless --allow-remote)")
 	portStr := fs.String("port", "", "bind port (0 for ephemeral; default kept in pi.json or 8799 for default Pi)")
 	cwd := fs.String("cwd", ".", "workspace directory")
+	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup (sessions, harnesses, agent dir, data) under PATH (env: PIGGY_ISOLATED_ROOT)")
 	allowRemote := fs.Bool("allow-remote", false, "allow binding to non-loopback addresses")
-
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -251,10 +252,22 @@ func RunServer(args []string) int {
 		fmt.Fprintf(os.Stderr, "piggy server: unexpected arguments: %v\n", fs.Args())
 		return 2
 	}
+	isolatedRoot := strings.TrimSpace(*isolatedRootFlag)
+	if isolatedRoot == "" {
+		isolatedRoot = strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT"))
+	}
+	if isolatedRoot != "" {
+		if abs, err := filepath.Abs(isolatedRoot); err == nil {
+			isolatedRoot = filepath.Clean(abs)
+		}
+	}
 	piName, rawDataDir, err := target.resolve()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy server: %v\n", err)
 		return 2
+	}
+	if isolatedRoot != "" && strings.TrimSpace(target.dir) == "" && strings.TrimSpace(target.dataDir) == "" {
+		rawDataDir = filepath.Join(isolatedRoot, "data", piName)
 	}
 	explicitPort, hasPort, err := parsePortFlag(*portStr)
 	if err != nil {
@@ -281,12 +294,25 @@ func RunServer(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var homeDirOverride string
+	var binDirsOverride []string
+	if isolatedRoot != "" {
+		homeDirOverride = filepath.Join(isolatedRoot, "home")
+		binDirsOverride = []string{filepath.Join(homeDirOverride, ".local", "bin")}
+		_ = os.MkdirAll(homeDirOverride, 0o700)
+		agentDir := filepath.Join(homeDirOverride, ".pig", "agent")
+		_ = os.MkdirAll(agentDir, 0o700)
+		_ = os.Setenv("PIG_CODING_AGENT_DIR", agentDir)
+		_ = os.Setenv("PI_CODING_AGENT_DIR", agentDir)
+	}
 	rt, err := runtime.Start(ctx, runtime.Options{
-		Name:    piName,
-		DataDir: dataDir,
-		CWD:     *cwd,
-		Version: server.Version,
-		OnStop:  stop,
+		Name:         piName,
+		DataDir:      dataDir,
+		HomeDir:      homeDirOverride,
+		IsolatedRoot: isolatedRoot,
+		CWD:          *cwd,
+		Version:      server.Version,
+		OnStop:       stop,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy: failed to start runtime: %v\n", err)
@@ -299,18 +325,20 @@ func RunServer(args []string) int {
 	}()
 
 	srv, err := server.New(server.Config{
-		Host:        *host,
-		Port:        bindPort,
-		AllowRemote: *allowRemote,
-		CWD:         *cwd,
-		Runtime:     rt,
-		OnStop:      stop,
+		Host:         *host,
+		Port:         bindPort,
+		AllowRemote:  *allowRemote,
+		CWD:          *cwd,
+		HomeDir:      homeDirOverride,
+		IsolatedRoot: isolatedRoot,
+		BinDirs:      binDirsOverride,
+		Runtime:      rt,
+		OnStop:       stop,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy: %v\n", err)
 		return 1
 	}
-
 	ln, serverURL, err := srv.Listen()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy: listen failed: %v\n", err)
@@ -340,7 +368,7 @@ func RunServer(args []string) int {
 	}
 
 	st := rt.Status()
-	harnesses := fleet.DiscoverHarnesses()
+	harnesses := fleet.DiscoverHarnesses(binDirsOverride...)
 	if !supervised {
 		ownerSuffix := ""
 		if st.OwnerLink != "" {
@@ -391,6 +419,7 @@ func RunStart(args []string) int {
 	bindTargetFlags(fs, &target)
 	portStr := fs.String("port", "", "listen port on 127.0.0.1 (0: ephemeral)")
 	cwd := fs.String("cwd", ".", "workspace directory")
+	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup under PATH (env: PIGGY_ISOLATED_ROOT)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -399,17 +428,28 @@ func RunStart(args []string) int {
 		fmt.Fprintf(os.Stderr, "piggy start: unexpected arguments: %v\n", fs.Args())
 		return 2
 	}
-	_, rawDataDir, err := target.resolve()
+	isolatedRoot := strings.TrimSpace(*isolatedRootFlag)
+	if isolatedRoot == "" {
+		isolatedRoot = strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT"))
+	}
+	if isolatedRoot != "" {
+		if abs, err := filepath.Abs(isolatedRoot); err == nil {
+			isolatedRoot = filepath.Clean(abs)
+		}
+	}
+	piName, rawDataDir, err := target.resolve()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy start: %v\n", err)
 		return 2
+	}
+	if isolatedRoot != "" && strings.TrimSpace(target.dir) == "" && strings.TrimSpace(target.dataDir) == "" {
+		rawDataDir = filepath.Join(isolatedRoot, "data", piName)
 	}
 	explicitPort, hasPort, err := parsePortFlag(*portStr)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy start: %v\n", err)
 		return 2
 	}
-
 	dataDir, err := base.OpenDataDir(rawDataDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy start: %v\n", err)
@@ -440,6 +480,9 @@ func RunStart(args []string) int {
 				return 1
 			}
 			childArgs := []string{"_supervisor", dataDir, "server", "--dir", dataDir}
+			if isolatedRoot != "" {
+				childArgs = append(childArgs, "--isolated-root", isolatedRoot)
+			}
 			if *cwd != "" && *cwd != "." {
 				childArgs = append(childArgs, "--cwd", *cwd)
 			}

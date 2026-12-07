@@ -98,11 +98,12 @@ export default defineFacet((host) => {
 
 // Options configures a Piggy self-hosting runtime instance.
 type Options struct {
-	Name    string // Instance name; defaults to "default".
-	DataDir string // Explicit data directory override; otherwise <PIGGY_HOME|~/.pig/piggy>/<name>.
-	HomeDir string // Override user home directory (for tests).
-	CWD     string // Workspace working directory recorded in instance.json.
-	URL     string // Public HTTP URL of the Piggy server (can be set later via SetURL).
+	Name         string // Instance name; defaults to "default".
+	DataDir      string // Explicit data directory override; otherwise <PIGGY_HOME|~/.pig/piggy>/<name>.
+	HomeDir      string // Override user home directory (for tests or isolated runs).
+	IsolatedRoot string // When non-empty (or PIGGY_ISOLATED_ROOT), roots every lookup under this directory.
+	CWD          string // Workspace working directory recorded in instance.json.
+	URL          string // Public HTTP URL of the Piggy server (can be set later via SetURL).
 	// DisableChord skips starting chord/nextnode/app (useful for unit tests that only need durable/instance state).
 	DisableChord bool
 	// Minimal skips seeding additive Piggy extras plugins (also enabled via PIGGY_MINIMAL=1|true).
@@ -227,6 +228,8 @@ type Runtime struct {
 	pid               int
 	url               string
 	cwd               string
+	homeDir           string
+	isolatedRoot      string
 	dataDir           string
 	chordDir          string
 	builtinPluginsDir string
@@ -234,13 +237,12 @@ type Runtime struct {
 	durablePath       string
 	instanceFile      string
 	startedAt         time.Time
-
-	chordApp    *chordapp.App
-	chordActive bool
-	chordURL    string
-	ownerLink   string
-	chordError  string
-	chordErrors []string
+	chordApp          *chordapp.App
+	chordActive       bool
+	chordURL          string
+	ownerLink         string
+	chordError        string
+	chordErrors       []string
 
 	durableStorage *durablesqlite.SqliteStorage
 	durableSession durableharness.Harness
@@ -318,6 +320,21 @@ func NormalizeName(name string) string {
 // storage + session, boots chord/nextnode/app (with clean fallback if unavailable), and writes instance.json.
 func Start(ctx context.Context, opts Options) (*Runtime, error) {
 	name := NormalizeName(opts.Name)
+	isolatedRoot := strings.TrimSpace(opts.IsolatedRoot)
+	if isolatedRoot == "" {
+		isolatedRoot = strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT"))
+	}
+	if isolatedRoot != "" {
+		if abs, err := filepath.Abs(isolatedRoot); err == nil {
+			isolatedRoot = filepath.Clean(abs)
+		}
+		if opts.HomeDir == "" {
+			opts.HomeDir = filepath.Join(isolatedRoot, "home")
+		}
+		if opts.DataDir == "" {
+			opts.DataDir = filepath.Join(isolatedRoot, "data", name)
+		}
+	}
 	dataDir, err := InstanceDir(name, opts.DataDir, opts.HomeDir)
 	if err != nil {
 		return nil, err
@@ -416,6 +433,8 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		pid:               os.Getpid(),
 		url:               opts.URL,
 		cwd:               cwd,
+		homeDir:           strings.TrimSpace(opts.HomeDir),
+		isolatedRoot:      isolatedRoot,
 		dataDir:           dataDir,
 		chordDir:          chordDir,
 		builtinPluginsDir: builtinDir,
@@ -710,6 +729,93 @@ func (r *Runtime) SetOnStop(fn func()) {
 	r.onStop = fn
 }
 
+// HomeDir returns the effective home directory override if configured.
+func (r *Runtime) HomeDir() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.homeDir
+}
+
+// IsolatedRoot returns the isolation root directory if configured.
+func (r *Runtime) IsolatedRoot() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.isolatedRoot
+}
+
+// PluginAssetPath resolves a static asset inside a discovered plugin's assets/ directory.
+// pluginID matches either the plugin's package.json name or its directory name.
+// Returns an error if the plugin is unknown or the path escapes assets/.
+func (r *Runtime) PluginAssetPath(pluginID, relAssetPath string) (string, error) {
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID == "" {
+		return "", errors.New("plugin name is required")
+	}
+	rel := strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(relAssetPath), "\\", "/"), "/")
+	if rel == "" || strings.ContainsRune(rel, 0) {
+		return "", errors.New("asset path is required")
+	}
+	r.mu.Lock()
+	builtinDir := r.builtinPluginsDir
+	userDir := r.userPluginsDir
+	r.mu.Unlock()
+
+	findInRoot := func(root string) string {
+		if strings.TrimSpace(root) == "" {
+			return ""
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return ""
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			dir := filepath.Join(root, e.Name())
+			pkgName := readPluginPackageName(dir, e.Name())
+			if pkgName == pluginID || e.Name() == pluginID {
+				return dir
+			}
+		}
+		return ""
+	}
+	// User plugins override built-in plugins with the same name.
+	pluginDir := findInRoot(userDir)
+	if pluginDir == "" {
+		pluginDir = findInRoot(builtinDir)
+	}
+	if pluginDir == "" {
+		return "", os.ErrNotExist
+	}
+	assetsRoot := filepath.Join(pluginDir, "assets")
+	absRoot, err := filepath.Abs(assetsRoot)
+	if err != nil {
+		return "", err
+	}
+	resolvedRoot := absRoot
+	if rr, err := filepath.EvalSymlinks(absRoot); err == nil {
+		resolvedRoot = rr
+	}
+	candidate := filepath.Clean(filepath.Join(absRoot, filepath.FromSlash(rel)))
+	resolvedCand, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", err
+	}
+	relCheck, err := filepath.Rel(resolvedRoot, resolvedCand)
+	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", errors.New("asset path escapes plugin assets directory")
+	}
+	info, err := os.Stat(resolvedCand)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", errors.New("asset path is a directory")
+	}
+	return resolvedCand, nil
+}
+
 // BaseRuntime returns the p4 ServerRuntime struct served via p4.server-runtime.
 func (r *Runtime) BaseRuntime() *base.ServerRuntime {
 	r.mu.Lock()
@@ -764,9 +870,11 @@ func (r *Runtime) initServerRuntime() {
 		username = u.Username
 	}
 	hostName, _ := os.Hostname()
-	home, _ := os.UserHomeDir()
+	home := strings.TrimSpace(r.homeDir)
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
 	workRoot := filepath.Join(home, "p4-work")
-
 	marks := base.NewFollowedValue(base.PluginMarks{
 		Dirty:   []base.PluginPath{},
 		Install: []base.PluginPath{},

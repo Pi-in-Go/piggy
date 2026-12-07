@@ -34,6 +34,7 @@ type DurableConversationSummary struct {
 	CreatedAt   int64  `json:"createdAt"`
 	UpdatedAt   int64  `json:"updatedAt"`
 	Active      bool   `json:"active"`
+	Archived    bool   `json:"archived,omitempty"`
 }
 
 // DurableEntryView is the JSON view of one Durable transcript entry.
@@ -373,6 +374,99 @@ func (r *Runtime) RenameDurableConversation(ctx context.Context, convID, title s
 	return summary, nil
 }
 
+// ArchiveDurableConversation sets or clears the archived flag on an existing Durable conversation.
+func (r *Runtime) ArchiveDurableConversation(ctx context.Context, convID string, archived bool) (DurableConversationSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	if _, deleted, err := r.buildDurableConversationSummary(ctx, h, rec); err == nil && deleted {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	nowMs := time.Now().UnixMilli()
+	_, err = durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: durableMetaEntryKind,
+			Data: map[string]any{
+				"archived":  archived,
+				"updatedAt": nowMs,
+			},
+		})
+	})
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("archive durable conversation %d: %w", id, err)
+	}
+	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	return summary, nil
+}
+
+// CompactDurableConversation appends a compaction summary entry to a Durable conversation.
+func (r *Runtime) CompactDurableConversation(ctx context.Context, convID, summaryText string) (DurableEntryView, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableEntryView{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	if _, deleted, err := r.buildDurableConversationSummary(ctx, h, rec); err == nil && deleted {
+		return DurableEntryView{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	text := strings.TrimSpace(summaryText)
+	if text == "" {
+		entries, _ := r.DurableConversationEntries(ctx, convID, defaultDurableEntryLimit)
+		text = fmt.Sprintf("Compacted %d conversation entries.", len(entries))
+	}
+	nowMs := time.Now().UnixMilli()
+	entryRec, err := durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind: "compaction",
+			Model: []ai.Message{ai.SystemMessage{
+				Content:   ai.SystemText(text),
+				Timestamp: nowMs,
+			}},
+			Data: map[string]any{
+				"summary":   text,
+				"timestamp": nowMs,
+			},
+		})
+	})
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("compact durable conversation %d: %w", id, err)
+	}
+	return entryRecordToView(entryRec, ""), nil
+}
+
 // DeleteDurableConversation marks a Durable conversation as deleted so it is excluded from active listings.
 func (r *Runtime) DeleteDurableConversation(ctx context.Context, convID string) error {
 	if ctx == nil {
@@ -548,6 +642,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	var createdAt int64
 	var updatedAt int64
 	var deleted bool
+	var archived bool
 	count := 0
 
 	for i := len(page.Items) - 1; i >= 0; i-- {
@@ -559,6 +654,9 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 			}
 			if meta.Deleted != nil {
 				deleted = *meta.Deleted
+			}
+			if meta.Archived != nil {
+				archived = *meta.Archived
 			}
 			if meta.CreatedAt > 0 {
 				if createdAt == 0 || meta.CreatedAt < createdAt {
@@ -591,6 +689,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	summary.EntryCount = count
 	summary.CreatedAt = createdAt
 	summary.UpdatedAt = updatedAt
+	summary.Archived = archived
 	switch {
 	case metaTitle != "":
 		summary.Title = truncateDurableTitle(metaTitle)
@@ -726,6 +825,7 @@ type durableMetaPayload struct {
 	CreatedAt int64  `json:"createdAt"`
 	UpdatedAt int64  `json:"updatedAt"`
 	Deleted   *bool  `json:"deleted"`
+	Archived  *bool  `json:"archived"`
 }
 
 func extractDurableMeta(data durable.JsonValue) durableMetaPayload {

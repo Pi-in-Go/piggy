@@ -54,7 +54,7 @@ func doGitJSONRequest(t *testing.T, srv *Server, method, target string, body any
 			t.Fatalf("encode body: %v", err)
 		}
 	}
-	req := httptest.NewRequest(method, target, &buf)
+	req := newLoopbackRequest(method, target, &buf)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

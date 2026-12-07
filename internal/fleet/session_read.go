@@ -23,23 +23,36 @@ const (
 // any of the known user session directories.
 var ErrPathOutsideSessionRoots = errors.New("session path is outside allowed session roots")
 
+// SessionTokens holds token usage recorded on a session transcript message.
+type SessionTokens struct {
+	Input      int `json:"input,omitempty"`
+	Output     int `json:"output,omitempty"`
+	CacheRead  int `json:"cacheRead,omitempty"`
+	CacheWrite int `json:"cacheWrite,omitempty"`
+}
+
 // SessionTool describes a tool invocation and its optional result inside a SessionMessage.
 type SessionTool struct {
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name"`
-	Args   string `json:"args,omitempty"`
-	Result string `json:"result,omitempty"`
-	Status string `json:"status"` // done, error, pending
+	ID             string         `json:"id,omitempty"`
+	Name           string         `json:"name"`
+	Args           string         `json:"args,omitempty"`
+	Result         string         `json:"result,omitempty"`
+	Status         string         `json:"status"` // done, error, pending
+	Metadata       map[string]any `json:"metadata,omitempty"`
+	ChildSessionID string         `json:"childSessionId,omitempty"`
 }
 
 // SessionMessage is a normalized message extracted from a PiG, Codex, DSH, or generic JSONL session.
 type SessionMessage struct {
-	ID        string        `json:"id"`
-	Role      string        `json:"role"` // user, assistant, system
-	Text      string        `json:"text"`
-	Thinking  string        `json:"thinking,omitempty"`
-	Tools     []SessionTool `json:"tools,omitempty"`
-	Timestamp string        `json:"timestamp,omitempty"`
+	ID        string         `json:"id"`
+	Kind      string         `json:"kind,omitempty"` // user, assistant, shell, notice, compaction, error, retry
+	Role      string         `json:"role"`           // user, assistant, system
+	Text      string         `json:"text"`
+	Thinking  string         `json:"thinking,omitempty"`
+	Tools     []SessionTool  `json:"tools,omitempty"`
+	Tokens    *SessionTokens `json:"tokens,omitempty"`
+	Cost      *float64       `json:"cost,omitempty"`
+	Timestamp string         `json:"timestamp,omitempty"`
 }
 
 // SessionRoots returns the allowed session root directories for a given home directory.
@@ -237,6 +250,15 @@ func parseSessionReader(r io.Reader, maxMessages int) ([]SessionMessage, error) 
 				ToolCallID string          `json:"toolCallId"`
 				ToolName   string          `json:"toolName"`
 				IsError    bool            `json:"isError"`
+				Usage      struct {
+					Input      int `json:"input"`
+					Output     int `json:"output"`
+					CacheRead  int `json:"cacheRead"`
+					CacheWrite int `json:"cacheWrite"`
+					Cost       struct {
+						Total float64 `json:"total"`
+					} `json:"cost"`
+				} `json:"usage"`
 			}
 			if err := json.Unmarshal(env.Message, &pm); err != nil {
 				continue
@@ -265,12 +287,29 @@ func parseSessionReader(r io.Reader, maxMessages int) ([]SessionMessage, error) 
 				if text == "" && thinking == "" && len(tools) == 0 {
 					continue
 				}
+				var toks *SessionTokens
+				if pm.Usage.Input > 0 || pm.Usage.Output > 0 || pm.Usage.CacheRead > 0 || pm.Usage.CacheWrite > 0 {
+					toks = &SessionTokens{
+						Input:      pm.Usage.Input,
+						Output:     pm.Usage.Output,
+						CacheRead:  pm.Usage.CacheRead,
+						CacheWrite: pm.Usage.CacheWrite,
+					}
+				}
+				var costPtr *float64
+				if pm.Usage.Cost.Total > 0 {
+					c := pm.Usage.Cost.Total
+					costPtr = &c
+				}
 				msg := SessionMessage{
 					ID:        nextID(env.ID),
+					Kind:      pm.Role,
 					Role:      pm.Role,
 					Text:      text,
 					Thinking:  thinking,
 					Tools:     tools,
+					Tokens:    toks,
+					Cost:      costPtr,
 					Timestamp: env.Timestamp,
 				}
 				msgIdx := len(messages)
@@ -284,6 +323,19 @@ func parseSessionReader(r io.Reader, maxMessages int) ([]SessionMessage, error) 
 				// Skip verbose PiG internal system prompts that aren't user-visible conversation.
 				continue
 			}
+
+		case "compaction":
+			var comp struct {
+				Summary string `json:"summary"`
+			}
+			_ = json.Unmarshal([]byte(line), &comp)
+			messages = append(messages, SessionMessage{
+				ID:        nextID(env.ID),
+				Kind:      "compaction",
+				Role:      "system",
+				Text:      comp.Summary,
+				Timestamp: env.Timestamp,
+			})
 
 		case "response_item":
 			// Codex rollout format

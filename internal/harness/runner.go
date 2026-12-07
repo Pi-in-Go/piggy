@@ -11,23 +11,100 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
+
+// TokenUsage reports token counts on assistant turns when the harness stream provides them.
+type TokenUsage struct {
+	Input      int `json:"input,omitempty"`
+	Output     int `json:"output,omitempty"`
+	CacheRead  int `json:"cacheRead,omitempty"`
+	CacheWrite int `json:"cacheWrite,omitempty"`
+}
+
+// RetryInfo describes a retry/backoff event emitted by a harness.
+type RetryInfo struct {
+	Attempt int    `json:"attempt"`
+	NextAt  string `json:"nextAt,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// DiffStats summarizes added/removed line counts on file-modifying tool calls.
+type DiffStats struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Files     int `json:"files,omitempty"`
+}
+
+// Diagnostic describes a structured diagnostic (e.g. LSP error/warning) attached to a tool result.
+type Diagnostic struct {
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Message  string `json:"message"`
+	Severity string `json:"severity,omitempty"`
+}
+
+// InteractiveOption is one choice in a question/clarify interactive request.
+type InteractiveOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// PendingRequest represents a live mid-turn interactive prompt from a running harness:
+// kind is "approval" (tool permission), "clarify" / "question" (choice prompt), or "form" / "elicitation".
+type PendingRequest struct {
+	ID          string              `json:"id"`
+	RunID       string              `json:"runId"`
+	Kind        string              `json:"kind"` // approval, clarify, question, form, elicitation
+	Title       string              `json:"title,omitempty"`
+	Prompt      string              `json:"prompt,omitempty"`
+	ToolName    string              `json:"toolName,omitempty"`
+	ToolArgs    string              `json:"toolArgs,omitempty"`
+	Options     []InteractiveOption `json:"options,omitempty"`
+	Schema      map[string]any      `json:"schema,omitempty"`
+	AllowCustom bool                `json:"allowCustom,omitempty"`
+	CreatedAt   string              `json:"createdAt,omitempty"`
+}
+
+// InteractiveResponse is written as a single NDJSON line to the harness stdin.
+type InteractiveResponse struct {
+	Type   string         `json:"type"` // interactive_response
+	ID     string         `json:"id"`
+	Choice string         `json:"choice,omitempty"` // once, session, always, deny, reject, cancel
+	Reason string         `json:"reason,omitempty"`
+	Answer any            `json:"answer,omitempty"`
+	Values map[string]any `json:"values,omitempty"`
+	Cancel bool           `json:"cancel,omitempty"`
+}
 
 // StreamEvent is a normalized event streamed from a pig-* harness turn over SSE.
 type StreamEvent struct {
-	Type     string `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, stderr, error, done
-	RunID    string `json:"runId,omitempty"`
-	Harness  string `json:"harness,omitempty"`
-	Text     string `json:"text,omitempty"`
-	ToolID   string `json:"toolId,omitempty"`
-	ToolName string `json:"toolName,omitempty"`
-	Args     string `json:"args,omitempty"`
-	Result   string `json:"result,omitempty"`
-	IsError  bool   `json:"isError,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Type           string          `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, retry, compaction, notice, interactive_request, interactive_resolved, stderr, error, done
+	RunID          string          `json:"runId,omitempty"`
+	Harness        string          `json:"harness,omitempty"`
+	EntryKind      string          `json:"entryKind,omitempty"` // user, assistant, shell, notice, compaction, error, retry
+	Text           string          `json:"text,omitempty"`
+	ToolID         string          `json:"toolId,omitempty"`
+	ToolName       string          `json:"toolName,omitempty"`
+	Args           string          `json:"args,omitempty"`
+	InputParts     []any           `json:"inputParts,omitempty"`
+	Result         string          `json:"result,omitempty"`
+	OutputParts    []any           `json:"outputParts,omitempty"`
+	Metadata       map[string]any  `json:"metadata,omitempty"`
+	DiffStats      *DiffStats      `json:"diffStats,omitempty"`
+	Diagnostics    []Diagnostic    `json:"diagnostics,omitempty"`
+	ChildSessionID string          `json:"childSessionId,omitempty"`
+	Tokens         *TokenUsage     `json:"tokens,omitempty"`
+	Cost           *float64        `json:"cost,omitempty"`
+	Retry          *RetryInfo      `json:"retry,omitempty"`
+	Request        *PendingRequest `json:"request,omitempty"`
+	RequestID      string          `json:"requestId,omitempty"`
+	IsError        bool            `json:"isError,omitempty"`
+	Error          string          `json:"error,omitempty"`
 }
 
-// RunRequest configures a single non-interactive JSON-streaming turn against a pig* binary.
+// RunRequest configures a single JSON-streaming turn against a pig* binary.
 type RunRequest struct {
 	RunID       string
 	HarnessID   string
@@ -37,19 +114,46 @@ type RunRequest struct {
 	SessionPath string
 	Model       string
 	ExtraArgs   []string
+	Interactive bool // when true, keep stdin open for interactive_response and steer lines (omit --no-stdin)
 }
 
-// Runner manages active harness turns and supports cancellation by run ID.
+type activeRun struct {
+	cancel  context.CancelFunc
+	stdinMu sync.Mutex
+	stdin   io.WriteCloser
+	pending map[string]PendingRequest
+	emit    func(StreamEvent)
+}
+
+func (ar *activeRun) writeLine(v any) error {
+	if ar == nil {
+		return errors.New("run is not active")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	ar.stdinMu.Lock()
+	defer ar.stdinMu.Unlock()
+	if ar.stdin == nil {
+		return errors.New("run stdin is closed")
+	}
+	_, err = ar.stdin.Write(b)
+	return err
+}
+
+// Runner manages active harness turns and supports cancellation, steering, and interactive replies by run ID.
 type Runner struct {
 	mu      sync.Mutex
-	active  map[string]context.CancelFunc
+	active  map[string]*activeRun
 	counter atomic.Uint64
 }
 
 // NewRunner creates a Runner for executing and cancelling harness turns.
 func NewRunner() *Runner {
 	return &Runner{
-		active: make(map[string]context.CancelFunc),
+		active: make(map[string]*activeRun),
 	}
 }
 
@@ -64,19 +168,19 @@ func (r *Runner) Stop(runID string) int {
 	defer r.mu.Unlock()
 
 	if runID != "" {
-		cancel, ok := r.active[runID]
+		ar, ok := r.active[runID]
 		if !ok {
 			return 0
 		}
 		delete(r.active, runID)
-		cancel()
+		ar.cancel()
 		return 1
 	}
 
 	n := len(r.active)
-	for id, cancel := range r.active {
+	for id, ar := range r.active {
 		delete(r.active, id)
-		cancel()
+		ar.cancel()
 	}
 	return n
 }
@@ -86,6 +190,100 @@ func (r *Runner) ActiveCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.active)
+}
+
+// PendingRequests returns all currently open interactive requests across active runs
+// (or for a specific runID when non-empty).
+func (r *Runner) PendingRequests(runID string) []PendingRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []PendingRequest{}
+	for id, ar := range r.active {
+		if runID != "" && id != runID {
+			continue
+		}
+		for _, req := range ar.pending {
+			out = append(out, req)
+		}
+	}
+	return out
+}
+
+// Respond delivers an interactive response to a pending request on an active run,
+// writing the JSON line to the harness process stdin and clearing the pending entry.
+func (r *Runner) Respond(runID, requestID string, resp InteractiveResponse) error {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return errors.New("request id is required")
+	}
+	r.mu.Lock()
+	var target *activeRun
+	if runID != "" {
+		if ar, ok := r.active[runID]; ok {
+			if _, exists := ar.pending[requestID]; exists {
+				target = ar
+			}
+		}
+	} else {
+		for _, ar := range r.active {
+			if _, exists := ar.pending[requestID]; exists {
+				target = ar
+				break
+			}
+		}
+	}
+	if target == nil {
+		r.mu.Unlock()
+		return fmt.Errorf("pending request %q not found", requestID)
+	}
+	delete(target.pending, requestID)
+	emit := target.emit
+	r.mu.Unlock()
+
+	resp.Type = "interactive_response"
+	resp.ID = requestID
+	if err := target.writeLine(resp); err != nil {
+		return err
+	}
+	if emit != nil {
+		emit(StreamEvent{
+			Type:      "interactive_resolved",
+			RequestID: requestID,
+		})
+	}
+	return nil
+}
+
+// Steer sends a mid-turn steer, queue, or interrupt instruction to an active run's stdin.
+func (r *Runner) Steer(runID, text, mode string) error {
+	runID = strings.TrimSpace(runID)
+	if runID == "" {
+		return errors.New("runId is required")
+	}
+	mode = strings.TrimSpace(mode)
+	if mode == "" {
+		mode = "steer"
+	}
+	switch mode {
+	case "steer", "queue", "interrupt":
+	default:
+		return fmt.Errorf("unsupported steer mode %q", mode)
+	}
+	r.mu.Lock()
+	ar, ok := r.active[runID]
+	r.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("active run %q not found", runID)
+	}
+	if mode == "interrupt" && strings.TrimSpace(text) == "" {
+		r.Stop(runID)
+		return nil
+	}
+	return ar.writeLine(map[string]any{
+		"type": "steer",
+		"mode": mode,
+		"text": text,
+	})
 }
 
 // Run executes the harness binary in `-p --mode json` mode and invokes emit for each normalized event.
@@ -103,19 +301,12 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
-	r.mu.Lock()
-	r.active[runID] = cancel
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		delete(r.active, runID)
-		r.mu.Unlock()
-		cancel()
-	}()
-
 	args := make([]string, 0, len(req.ExtraArgs)+8)
 	args = append(args, req.ExtraArgs...)
-	args = append(args, "-p", "--mode", "json", "--no-stdin")
+	args = append(args, "-p", "--mode", "json")
+	if !req.Interactive {
+		args = append(args, "--no-stdin")
+	}
 	if req.SessionPath != "" {
 		args = append(args, "--session", req.SessionPath)
 	}
@@ -129,17 +320,22 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		cmd.Dir = req.CWD
 	}
 
+	stdinPipe, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		return fmt.Errorf("stdin pipe: %w", err)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdinPipe.Close()
+		cancel()
 		return fmt.Errorf("stdout pipe: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		_ = stdinPipe.Close()
+		cancel()
 		return fmt.Errorf("stderr pipe: %w", err)
-	}
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start %s: %w", req.HarnessID, err)
 	}
 
 	var emitMu sync.Mutex
@@ -151,6 +347,43 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		emitMu.Unlock()
 	}
 
+	ar := &activeRun{
+		cancel:  cancel,
+		stdin:   stdinPipe,
+		pending: make(map[string]PendingRequest),
+		emit:    safeEmit,
+	}
+
+	r.mu.Lock()
+	r.active[runID] = ar
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.active, runID)
+		r.mu.Unlock()
+		ar.stdinMu.Lock()
+		if ar.stdin != nil {
+			_ = ar.stdin.Close()
+			ar.stdin = nil
+		}
+		ar.stdinMu.Unlock()
+		cancel()
+	}()
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", req.HarnessID, err)
+	}
+
+	if !req.Interactive {
+		// Close stdin immediately for non-interactive runs so binaries waiting on EOF do not hang.
+		ar.stdinMu.Lock()
+		if ar.stdin != nil {
+			_ = ar.stdin.Close()
+			ar.stdin = nil
+		}
+		ar.stdinMu.Unlock()
+	}
+
 	safeEmit(StreamEvent{Type: "start"})
 
 	var wg sync.WaitGroup
@@ -160,7 +393,22 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		scanStderr(stderr, safeEmit)
 	}()
 
-	scanNDJSON(stdout, safeEmit)
+	scanNDJSON(stdout, func(ev StreamEvent) {
+		if ev.Type == "interactive_request" && ev.Request != nil {
+			ev.Request.RunID = runID
+			if ev.Request.CreatedAt == "" {
+				ev.Request.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+			}
+			r.mu.Lock()
+			ar.pending[ev.Request.ID] = *ev.Request
+			r.mu.Unlock()
+		} else if ev.Type == "interactive_resolved" && ev.RequestID != "" {
+			r.mu.Lock()
+			delete(ar.pending, ev.RequestID)
+			r.mu.Unlock()
+		}
+		safeEmit(ev)
+	})
 	wg.Wait()
 
 	waitErr := cmd.Wait()
@@ -256,38 +504,327 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 		id := stringField(top, "toolCallId", "id")
 		name := stringField(top, "toolName", "name")
 		args := compactJSON(top["args"])
-		return StreamEvent{
-			Type:     "tool_start",
-			ToolID:   id,
-			ToolName: name,
-			Args:     args,
-		}, true
+		ev := StreamEvent{
+			Type:           "tool_start",
+			ToolID:         id,
+			ToolName:       name,
+			Args:           args,
+			ChildSessionID: stringField(top, "childSessionId", "child_session_id"),
+		}
+		if parts, ok := top["inputParts"].([]any); ok {
+			ev.InputParts = parts
+		}
+		if meta, ok := top["metadata"].(map[string]any); ok {
+			ev.Metadata = meta
+		}
+		return ev, true
 
 	case "tool_execution_end":
 		id := stringField(top, "toolCallId", "id")
 		name := stringField(top, "toolName", "name")
 		isErr, _ := top["isError"].(bool)
 		res := extractToolResult(top["result"])
-		return StreamEvent{
-			Type:     "tool_end",
-			ToolID:   id,
-			ToolName: name,
-			Result:   res,
-			IsError:  isErr,
-		}, true
+		ev := StreamEvent{
+			Type:           "tool_end",
+			ToolID:         id,
+			ToolName:       name,
+			Result:         res,
+			IsError:        isErr,
+			ChildSessionID: stringField(top, "childSessionId", "child_session_id"),
+			DiffStats:      parseDiffStats(top["diffStats"], top["result"]),
+			Diagnostics:    parseDiagnostics(top["diagnostics"], top["result"]),
+		}
+		if parts := extractOutputParts(top["result"]); len(parts) > 0 {
+			ev.OutputParts = parts
+		}
+		if meta, ok := top["metadata"].(map[string]any); ok {
+			ev.Metadata = meta
+		} else if rm, ok := top["result"].(map[string]any); ok {
+			if m, ok := rm["metadata"].(map[string]any); ok {
+				ev.Metadata = m
+			}
+			if ev.ChildSessionID == "" {
+				ev.ChildSessionID = stringField(rm, "childSessionId", "child_session_id", "sessionId")
+			}
+		}
+		return ev, true
 
 	case "message_end":
-		return StreamEvent{Type: "message_end"}, true
+		ev := StreamEvent{
+			Type:      "message_end",
+			EntryKind: stringField(top, "entryKind", "kind"),
+			Tokens:    parseTokenUsage(top["usage"], top["tokens"], top["message"]),
+			Cost:      parseCost(top["cost"], top["usage"], top["message"]),
+		}
+		return ev, true
+
+	case "retry", "session_retry":
+		attempt := intField(top, "attempt", "count")
+		nextAt := stringField(top, "nextAt", "next_at", "retryAt")
+		msg := stringField(top, "message", "error", "reason")
+		return StreamEvent{
+			Type:      "retry",
+			EntryKind: "retry",
+			Text:      msg,
+			Retry: &RetryInfo{
+				Attempt: attempt,
+				NextAt:  nextAt,
+				Message: msg,
+			},
+		}, true
+
+	case "compaction", "compaction_end", "compaction_start":
+		return StreamEvent{
+			Type:      "compaction",
+			EntryKind: "compaction",
+			Text:      stringField(top, "summary", "text", "message"),
+		}, true
+
+	case "notice", "system_notice":
+		return StreamEvent{
+			Type:      "notice",
+			EntryKind: "notice",
+			Text:      stringField(top, "text", "message"),
+		}, true
+
+	case "approval_request", "permission_request", "clarify_request", "question_request", "form_request", "elicitation_request", "interactive_request":
+		req := parsePendingRequest(kind, top)
+		if req.ID == "" {
+			return StreamEvent{}, false
+		}
+		return StreamEvent{
+			Type:      "interactive_request",
+			Request:   &req,
+			RequestID: req.ID,
+		}, true
+
+	case "interactive_resolved", "approval_resolved", "permission_resolved":
+		return StreamEvent{
+			Type:      "interactive_resolved",
+			RequestID: stringField(top, "id", "requestId", "request_id"),
+		}, true
 
 	case "error":
 		msg := stringField(top, "error", "message")
 		if msg == "" {
 			msg = string(raw)
 		}
-		return StreamEvent{Type: "error", Error: msg}, true
+		return StreamEvent{Type: "error", EntryKind: "error", Error: msg}, true
 	}
 
 	return StreamEvent{}, false
+}
+
+func parsePendingRequest(eventType string, top map[string]any) PendingRequest {
+	kind := stringField(top, "kind")
+	if kind == "" {
+		switch eventType {
+		case "approval_request", "permission_request":
+			kind = "approval"
+		case "clarify_request":
+			kind = "clarify"
+		case "question_request":
+			kind = "question"
+		case "form_request":
+			kind = "form"
+		case "elicitation_request":
+			kind = "elicitation"
+		default:
+			kind = "approval"
+		}
+	}
+	req := PendingRequest{
+		ID:       stringField(top, "id", "requestId", "request_id", "toolCallId"),
+		Kind:     kind,
+		Title:    stringField(top, "title", "label"),
+		Prompt:   stringField(top, "prompt", "question", "message", "description"),
+		ToolName: stringField(top, "toolName", "tool_name", "tool"),
+		ToolArgs: compactJSON(top["toolArgs"]),
+	}
+	if req.ToolArgs == "" {
+		req.ToolArgs = compactJSON(top["args"])
+	}
+	if ac, ok := top["allowCustom"].(bool); ok {
+		req.AllowCustom = ac
+	}
+	if schema, ok := top["schema"].(map[string]any); ok {
+		req.Schema = schema
+	}
+	if opts, ok := top["options"].([]any); ok {
+		for i, rawOpt := range opts {
+			switch o := rawOpt.(type) {
+			case string:
+				req.Options = append(req.Options, InteractiveOption{ID: o, Label: o})
+			case map[string]any:
+				oid := stringField(o, "id", "value")
+				label := stringField(o, "label", "title", "text")
+				if oid == "" {
+					oid = label
+				}
+				if oid == "" {
+					oid = fmt.Sprintf("opt-%d", i+1)
+				}
+				if label == "" {
+					label = oid
+				}
+				req.Options = append(req.Options, InteractiveOption{
+					ID:          oid,
+					Label:       label,
+					Description: stringField(o, "description", "detail"),
+				})
+			}
+		}
+	}
+	return req
+}
+
+func intField(m map[string]any, keys ...string) int {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			switch n := v.(type) {
+			case float64:
+				return int(n)
+			case int:
+				return n
+			case int64:
+				return int(n)
+			}
+		}
+	}
+	return 0
+}
+
+func floatField(m map[string]any, keys ...string) (float64, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			if n, ok := v.(float64); ok {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func parseTokenUsage(candidates ...any) *TokenUsage {
+	for _, c := range candidates {
+		m, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		if u, ok := m["usage"].(map[string]any); ok {
+			m = u
+		}
+		in := intField(m, "input", "inputTokens", "input_tokens", "prompt_tokens")
+		out := intField(m, "output", "outputTokens", "output_tokens", "completion_tokens")
+		cr := intField(m, "cacheRead", "cache_read", "cacheReadInputTokens", "cache_read_input_tokens")
+		cw := intField(m, "cacheWrite", "cache_write", "cacheCreationInputTokens", "cache_creation_input_tokens")
+		if in > 0 || out > 0 || cr > 0 || cw > 0 {
+			return &TokenUsage{Input: in, Output: out, CacheRead: cr, CacheWrite: cw}
+		}
+	}
+	return nil
+}
+
+func parseCost(candidates ...any) *float64 {
+	for _, c := range candidates {
+		switch v := c.(type) {
+		case float64:
+			val := v
+			return &val
+		case map[string]any:
+			if n, ok := floatField(v, "total", "totalCost", "total_cost", "cost"); ok {
+				return &n
+			}
+			if cm, ok := v["cost"].(map[string]any); ok {
+				if n, ok := floatField(cm, "total", "totalCost"); ok {
+					return &n
+				}
+			}
+			if u, ok := v["usage"].(map[string]any); ok {
+				if cm, ok := u["cost"].(map[string]any); ok {
+					if n, ok := floatField(cm, "total"); ok {
+						return &n
+					}
+				} else if n, ok := floatField(u, "cost", "totalCost"); ok {
+					return &n
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func parseDiffStats(candidates ...any) *DiffStats {
+	for _, c := range candidates {
+		m, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		if d, ok := m["diffStats"].(map[string]any); ok {
+			m = d
+		} else if d, ok := m["diff_stats"].(map[string]any); ok {
+			m = d
+		}
+		add := intField(m, "additions", "added", "linesAdded")
+		del := intField(m, "deletions", "removed", "linesRemoved")
+		files := intField(m, "files", "filesChanged")
+		if add > 0 || del > 0 || files > 0 {
+			return &DiffStats{Additions: add, Deletions: del, Files: files}
+		}
+	}
+	return nil
+}
+
+func parseDiagnostics(candidates ...any) []Diagnostic {
+	for _, c := range candidates {
+		var list []any
+		switch v := c.(type) {
+		case []any:
+			list = v
+		case map[string]any:
+			if d, ok := v["diagnostics"].([]any); ok {
+				list = d
+			}
+		}
+		if len(list) == 0 {
+			continue
+		}
+		out := make([]Diagnostic, 0, len(list))
+		for _, item := range list {
+			dm, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			msg := stringField(dm, "message", "text")
+			if msg == "" {
+				continue
+			}
+			out = append(out, Diagnostic{
+				File:     stringField(dm, "file", "path"),
+				Line:     intField(dm, "line", "startLine"),
+				Message:  msg,
+				Severity: stringField(dm, "severity", "level"),
+			})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+func extractOutputParts(v any) []any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if content, ok := m["content"].([]any); ok && len(content) > 0 {
+		return content
+	}
+	if parts, ok := m["parts"].([]any); ok && len(parts) > 0 {
+		return parts
+	}
+	return nil
 }
 
 func stringField(m map[string]any, keys ...string) string {

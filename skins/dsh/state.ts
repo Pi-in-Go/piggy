@@ -1,29 +1,19 @@
 // Reactive UI state for the DSH web look-alike skin (`@piggy/skin-dsh`).
 
-export type MainPanelId = "conversation" | "plugins" | "schedules";
+export type MainPanelId = "conversation" | "plugins";
 export type ConversationViewTab = "chat" | "trajectory";
-export type RightTabKind = "files" | "preview" | "changes" | "guide" | "terminal";
-export type SettingsSectionId = "general" | "models" | "plugins" | "presets" | "remote" | "shortcuts";
-export type PermissionPreset = "workspace-write" | "read-only" | "full-access";
+export type RightTabKind = "files" | "preview" | "changes" | "guide";
+export type SettingsSectionId = "general" | "models" | "plugins";
 export type BusyEnterMode = "queue" | "steer";
 export type WorkDetailsMode = "detailed" | "compact";
+export type AppearanceMode = "light" | "dark" | "system";
+export type CollapseTimingMode = "on-completion" | "manual";
 
 export interface RightTab {
   id: string;
   kind: RightTabKind;
   title: string;
   filePath?: string;
-}
-
-export interface ScheduleTaskItem {
-  id: string;
-  title: string;
-  prompt: string;
-  frequency: string;
-  timezone: string;
-  status: "active" | "paused";
-  lastRun: string;
-  nextRun: string;
 }
 
 export interface DshUIState {
@@ -34,7 +24,6 @@ export interface DshUIState {
   rightbarOpen: boolean;
   rightbarWidthPct: number;
   rightbarFullscreen: boolean;
-  chatUserWidth: number | null;
 
   // Navigation
   activeMainPanel: MainPanelId;
@@ -48,60 +37,44 @@ export interface DshUIState {
   collapsedWorkspaces: Record<string, boolean>;
   pinnedSessions: Record<string, boolean>;
   archivedSessions: Record<string, boolean>;
-  unreadSessions: Record<string, boolean>;
   sessionTitleOverrides: Record<string, string>;
   footerMoreOpen: boolean;
-  sidebarMoreOpen: boolean;
-  workspacePickerOpen: boolean;
-  contextMenuSessionId: string | null;
 
   // Composer & conversation controls
   drafts: Record<string, string>;
   promptHistory: string[];
   historyIndex: number;
-  permissionPreset: PermissionPreset;
-  planMode: boolean;
-  agentPreset: string;
   busyEnterMode: BusyEnterMode;
   triggerMode: null | "/" | "@";
-  triggerQuery: string;
-  queuedMessages: string[];
-  contextPopoverOpen: boolean;
   expandedTurns: Record<string, boolean>;
   expandedTools: Record<string, boolean>;
-  feedbackByMsg: Record<string, "like" | "dislike">;
+  codeWrapByBlock: Record<string, boolean>;
 
   // Trajectory view
   trajectorySearch: string;
-  trajectoryShowDuration: boolean;
   trajectoryShowTurns: boolean;
   trajectoryShowCalls: boolean;
-  trajectoryShowSubcalls: boolean;
   trajectoryExpandedRows: Record<string, boolean>;
 
   // Right sidebar tabs
   rightTabs: RightTab[];
   activeRightTabId: string;
 
-  // Overlays & settings
+  // Overlays & settings (every field here drives real skin behavior)
   settingsOpen: boolean;
   settingsSection: SettingsSectionId;
   shortcutsOpen: boolean;
   developerTools: boolean;
+  appearanceMode: AppearanceMode;
   contentFontSize: number;
   workDetails: WorkDetailsMode;
-  collapseTiming: "on-completion" | "manual";
-  actionCardsEnabled: boolean;
-  language: string;
+  collapseTiming: CollapseTimingMode;
   toastMessage: string | null;
-
-  // Schedules (local demo/UI state until Piggy exposes schedule API)
-  schedules: ScheduleTaskItem[];
 }
 
 type Listener = (s: DshUIState) => void;
 
-const STORAGE_KEY = "piggy.skin.dsh.v1";
+const STORAGE_KEY = "piggy.skin.dsh.v2";
 
 function loadPersisted(): Partial<DshUIState> {
   try {
@@ -127,7 +100,6 @@ export class DshStore {
       rightbarOpen: false,
       rightbarWidthPct: typeof saved.rightbarWidthPct === "number" ? saved.rightbarWidthPct : 45,
       rightbarFullscreen: false,
-      chatUserWidth: null,
 
       activeMainPanel: "conversation",
       activeViewTab: "chat",
@@ -139,33 +111,21 @@ export class DshStore {
       collapsedWorkspaces: {},
       pinnedSessions: saved.pinnedSessions ?? {},
       archivedSessions: saved.archivedSessions ?? {},
-      unreadSessions: {},
       sessionTitleOverrides: saved.sessionTitleOverrides ?? {},
       footerMoreOpen: false,
-      sidebarMoreOpen: false,
-      workspacePickerOpen: false,
-      contextMenuSessionId: null,
 
       drafts: {},
       promptHistory: [],
       historyIndex: -1,
-      permissionPreset: (saved.permissionPreset as PermissionPreset) ?? "workspace-write",
-      planMode: false,
-      agentPreset: "Standard mode",
       busyEnterMode: (saved.busyEnterMode as BusyEnterMode) ?? "queue",
       triggerMode: null,
-      triggerQuery: "",
-      queuedMessages: [],
-      contextPopoverOpen: false,
       expandedTurns: {},
       expandedTools: {},
-      feedbackByMsg: {},
+      codeWrapByBlock: {},
 
       trajectorySearch: "",
-      trajectoryShowDuration: true,
       trajectoryShowTurns: true,
       trajectoryShowCalls: true,
-      trajectoryShowSubcalls: true,
       trajectoryExpandedRows: {},
 
       rightTabs: [{ id: "tab-files", kind: "files", title: "Files" }],
@@ -175,25 +135,11 @@ export class DshStore {
       settingsSection: "general",
       shortcutsOpen: false,
       developerTools: saved.developerTools !== undefined ? Boolean(saved.developerTools) : true,
+      appearanceMode: (saved.appearanceMode as AppearanceMode) ?? "system",
       contentFontSize: typeof saved.contentFontSize === "number" ? saved.contentFontSize : 14,
       workDetails: (saved.workDetails as WorkDetailsMode) ?? "detailed",
-      collapseTiming: "on-completion",
-      actionCardsEnabled: true,
-      language: "en",
+      collapseTiming: (saved.collapseTiming as CollapseTimingMode) ?? "on-completion",
       toastMessage: null,
-
-      schedules: [
-        {
-          id: "sched-nightly-review",
-          title: "Daily workspace health check",
-          prompt: "Review git diff and summarize open issues.",
-          frequency: "Daily at 09:00",
-          timezone: "UTC",
-          status: "active",
-          lastRun: "Never",
-          nextRun: "Tomorrow 09:00",
-        },
-      ],
     };
   }
 
@@ -257,10 +203,11 @@ export class DshStore {
         sidebarCollapsed: this.state.sidebarCollapsed,
         rightbarWidthPct: this.state.rightbarWidthPct,
         developerTools: this.state.developerTools,
+        appearanceMode: this.state.appearanceMode,
         contentFontSize: this.state.contentFontSize,
-        permissionPreset: this.state.permissionPreset,
         busyEnterMode: this.state.busyEnterMode,
         workDetails: this.state.workDetails,
+        collapseTiming: this.state.collapseTiming,
         pinnedSessions: this.state.pinnedSessions,
         archivedSessions: this.state.archivedSessions,
         sessionTitleOverrides: this.state.sessionTitleOverrides,

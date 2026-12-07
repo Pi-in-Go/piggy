@@ -1,13 +1,16 @@
 // Conversation center panel:
-//   - 76px header aligned with right sidebar tab strip (breadcrumbs, preset badge, Chat/Trajectory tabs, utilities)
-//   - EmptyHero blank state (PiG brand mark, "Into the Unknown" + Preview pill, Workspace chip, Preset selector, centered composer)
-//   - Populated ChatView transcript (user bubbles, TurnProcess disclosure, reasoning blocks, typed tool cards, markdown + code blocks, turn tail actions)
-//   - TrajectoryView developer tab (toolbar, duration/turns/calls/subcalls toggles, timeline waterfall, expandable event ledger)
-//   - Composer card (28px panel radius, soft hairline elevation, + commands, Permission preset, Plan toggle, Model picker, Send/Stop, stats pills, / and @ triggers)
+//   - Every displayed number comes from real Piggy shell data (zero invented estimates, speeds, durations, or context caps).
+//   - Every rendered control performs a real shell action or persists a real preference affecting rendering.
 
-import { escapeHtml, type ChatMessage, type PiggyShell, type ShellState } from "@piggy/app/v1/web";
+import {
+  escapeHtml,
+  type PendingRequest,
+  type PiggyShell,
+  type ShellState,
+  type ToolCallItem,
+} from "@piggy/app/v1/web";
 import { svgIcon } from "./icons";
-import type { DshStore, PermissionPreset } from "./state";
+import type { DshStore } from "./state";
 
 function basenameOf(path: string): string {
   const clean = (path || "").replace(/[\\/]+$/, "");
@@ -27,10 +30,18 @@ function maskSecrets(text: string): string {
   return text.replace(/\b(sk-[a-zA-Z0-9]{10,}|ghp_[a-zA-Z0-9]{16,})\b/g, (m) => `${m.slice(0, 5)}••••••`);
 }
 
-function renderMarkdownLite(md: string): string {
+function formatTokenShort(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(n);
+}
+
+
+function renderMarkdownLite(md: string, msgId: string, store: DshStore): string {
+  const ui = store.get();
   const parts: string[] = [];
   const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
   let lastIdx = 0;
+  let blockIdx = 0;
   let match: RegExpExecArray | null;
 
   const formatInline = (chunk: string): string => {
@@ -47,12 +58,18 @@ function renderMarkdownLite(md: string): string {
     if (before) parts.push(`<p>${formatInline(before)}</p>`);
     const lang = match[1] || "text";
     const code = match[2].replace(/\n$/, "");
+    const blockKey = `${msgId}-cb-${blockIdx++}`;
+    const wrapped = ui.codeWrapByBlock[blockKey] !== false;
     parts.push(
       `<div class="dsh-code-block" data-dsh-rounded>` +
-        `<div class="dsh-code-header"><span>${escapeHtml(lang)}</span>` +
-        `<button type="button" class="dsh-tail-btn" data-copy-code="${escapeHtml(code)}" aria-label="Copy code">${svgIcon("copy", 14)}</button>` +
+        `<div class="dsh-code-header">` +
+          `<span>${escapeHtml(lang)}</span>` +
+          `<span style="display:inline-flex;align-items:center;gap:4px">` +
+            `<button type="button" class="dsh-tail-btn" data-wrap-key="${escapeHtml(blockKey)}" aria-label="Wrap lines" data-active="${wrapped ? "true" : "false"}">${svgIcon("wrap", 14)}</button>` +
+            `<button type="button" class="dsh-tail-btn" data-copy-code="${escapeHtml(code)}" aria-label="Copy">${svgIcon("copy", 14)}</button>` +
+          `</span>` +
         `</div>` +
-        `<pre class="dsh-code-pre"><code>${escapeHtml(code)}</code></pre>` +
+        `<pre class="dsh-code-pre" style="white-space:${wrapped ? "pre-wrap" : "pre"}"><code>${escapeHtml(code)}</code></pre>` +
       `</div>`
     );
     lastIdx = match.index + match[0].length;
@@ -63,13 +80,9 @@ function renderMarkdownLite(md: string): string {
   return parts.join("") || `<p></p>`;
 }
 
-function renderToolCard(
-  tool: NonNullable<ChatMessage["toolCalls"]>[number],
-  key: string,
-  store: DshStore
-): HTMLElement {
+function renderToolCard(tool: ToolCallItem, key: string, store: DshStore): HTMLElement {
   const ui = store.get();
-  const expanded = Boolean(ui.expandedTools[key]);
+  const expanded = ui.expandedTools[key] ?? (ui.workDetails === "detailed" && false);
   const name = (tool.name || "tool").toLowerCase();
   const isErr = tool.status === "err" || tool.status === "error";
 
@@ -81,10 +94,10 @@ function renderToolCard(
   let label = tool.name || "Tool";
   if (name === "bash" || name === "shell" || name === "exec") {
     iconName = "terminal";
-    label = "bash";
+    label = "Bash";
   } else if (name === "read" || name === "read_file") {
     iconName = "file";
-    label = "read";
+    label = "Read";
   } else if (name === "edit" || name === "write" || name === "apply_patch") {
     iconName = "files-diff";
     label = name;
@@ -101,14 +114,19 @@ function renderToolCard(
 
   const head = document.createElement("div");
   head.className = "dsh-tool-card-head";
-  const summary = (tool.input || "").slice(0, 72);
+  const summary = ui.workDetails === "detailed" ? (tool.input || "").slice(0, 72) : "";
+  const diffChip =
+    tool.diffStats && (tool.diffStats.additions || tool.diffStats.deletions)
+      ? `<span style="font-family:var(--ds-font-family-code);font-size:11px"><span style="color:var(--dsw-alias-file-diff-added-marker)">+${tool.diffStats.additions}</span> <span style="color:var(--dsw-alias-file-diff-deleted-marker)">-${tool.diffStats.deletions}</span></span>`
+      : "";
   head.innerHTML =
     `<span class="dsh-tool-card-head-left">` +
       `${svgIcon(iconName, 14)}` +
       `<strong style="font-weight:500;color:var(--dsw-alias-label-primary)">${escapeHtml(label)}</strong>` +
-      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(summary)}</span>` +
+      (summary ? `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(summary)}</span>` : "") +
     `</span>` +
     `<span style="display:inline-flex;align-items:center;gap:6px">` +
+      `${diffChip}` +
       `<span class="dsh-exit-badge" data-err="${isErr ? "true" : "false"}">${isErr ? "err" : tool.status === "running" ? "running" : "ok"}</span>` +
       `${svgIcon(expanded ? "chevron-up" : "chevron-down", 13)}` +
     `</span>`;
@@ -140,12 +158,149 @@ function renderToolCard(
   return card;
 }
 
+function renderTakeoverCard(
+  req: PendingRequest,
+  shell: PiggyShell,
+  store: DshStore
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "dsh-composer-wrap";
+
+  const card = document.createElement("div");
+  card.className = "dsh-takeover-card";
+  card.setAttribute("data-dsh-rounded", "");
+  card.setAttribute("data-dsh-takeover", req.kind);
+
+  if (req.kind === "approval") {
+    const isPlan = /plan/i.test(req.toolName || "") || /plan/i.test(req.title || "");
+    card.innerHTML =
+      `<div class="dsh-takeover-header">` +
+        `<span>${escapeHtml(req.title || (isPlan ? "Plan review" : `Approval required: ${req.toolName || "tool"}`))}</span>` +
+        `<span class="dsh-menu-shortcut">Enter: Allow · Esc: Reject</span>` +
+      `</div>`;
+    if (req.prompt || req.toolArgs) {
+      const code = document.createElement("pre");
+      code.className = "dsh-takeover-code";
+      code.textContent = req.prompt || req.toolArgs || "";
+      card.appendChild(code);
+    }
+    const actions = document.createElement("div");
+    actions.className = "dsh-takeover-actions";
+
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "dsh-outline-btn";
+    rejectBtn.textContent = isPlan ? "Discuss" : "Reject";
+    rejectBtn.onclick = () => {
+      void shell.respondApproval(req.id, "deny");
+      store.showToast(isPlan ? "Plan sent back for discussion" : "Tool call rejected");
+    };
+    actions.appendChild(rejectBtn);
+
+    if (!isPlan) {
+      const alwaysBtn = document.createElement("button");
+      alwaysBtn.type = "button";
+      alwaysBtn.className = "dsh-outline-btn";
+      alwaysBtn.textContent = "Allow Always";
+      alwaysBtn.onclick = () => {
+        void shell.respondApproval(req.id, "always");
+        store.showToast("Allowed always");
+      };
+      actions.appendChild(alwaysBtn);
+    }
+
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button";
+    allowBtn.className = "dsh-primary-btn";
+    allowBtn.textContent = isPlan ? "Approve" : "Allow Once";
+    allowBtn.onclick = () => {
+      void shell.respondApproval(req.id, "once");
+      store.showToast(isPlan ? "Plan approved" : "Allowed once");
+    };
+    actions.appendChild(allowBtn);
+    card.appendChild(actions);
+  } else {
+    card.innerHTML =
+      `<div class="dsh-takeover-header">` +
+        `<span>${escapeHtml(req.title || "Question from agent")}</span>` +
+        `<span class="dsh-menu-shortcut">${escapeHtml(req.kind)}</span>` +
+      `</div>`;
+    if (req.prompt) {
+      const p = document.createElement("div");
+      p.style.fontSize = "13px";
+      p.style.color = "var(--dsw-alias-label-secondary)";
+      p.textContent = req.prompt;
+      card.appendChild(p);
+    }
+
+    if (req.options && req.options.length > 0) {
+      for (const opt of req.options) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dsh-option-btn";
+        btn.innerHTML = `<span>${escapeHtml(opt.label)}</span>${opt.description ? `<span style="font-size:12px;color:var(--dsw-alias-label-tertiary)">${escapeHtml(opt.description)}</span>` : ""}`;
+        btn.onclick = () => {
+          if (req.kind === "form" || req.kind === "elicitation") {
+            void shell.respondForm(req.id, { choice: opt.id });
+          } else {
+            void shell.respondClarify(req.id, opt.id);
+          }
+          store.showToast("Answer submitted");
+        };
+        card.appendChild(btn);
+      }
+    }
+
+    const customWrap = document.createElement("div");
+    customWrap.style.display = "flex";
+    customWrap.style.gap = "8px";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.className = "dsh-ws-search-input";
+    inp.style.height = "32px";
+    inp.placeholder = "Type a custom answer...";
+    customWrap.appendChild(inp);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "dsh-outline-btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.onclick = () => void shell.cancelRequest(req.id);
+    customWrap.appendChild(cancelBtn);
+
+    const submitBtn = document.createElement("button");
+    submitBtn.type = "button";
+    submitBtn.className = "dsh-primary-btn";
+    submitBtn.textContent = "Submit";
+    submitBtn.onclick = () => {
+      const val = inp.value.trim();
+      if (!val) return;
+      if (req.kind === "form" || req.kind === "elicitation") {
+        void shell.respondForm(req.id, { answer: val });
+      } else {
+        void shell.respondClarify(req.id, val);
+      }
+      store.showToast("Response submitted");
+    };
+    customWrap.appendChild(submitBtn);
+    card.appendChild(customWrap);
+  }
+
+  wrap.appendChild(card);
+  return wrap;
+}
+
 function renderComposer(
   shell: PiggyShell,
   shellState: ShellState,
   store: DshStore,
   isHero: boolean
 ): HTMLElement {
+  const pending = shellState.pendingRequests || [];
+  if (!isHero && pending.length > 0) {
+    return renderTakeoverCard(pending[0], shell, store);
+  }
+
   const ui = store.get();
   const wrap = document.createElement("div");
   wrap.className = "dsh-composer-wrap";
@@ -160,29 +315,35 @@ function renderComposer(
   if (!hasWorkspace && isHero) {
     card.dataset.noWorkspace = "true";
     card.onclick = () => {
-      const cwd = window.prompt("Choose workspace directory:", "/workspace/demo-app");
+      const cwd = window.prompt("Choose workspace directory:", "");
       if (cwd && cwd.trim()) shell.setState({ cwd: cwd.trim() });
     };
   }
 
-  // Trigger menu (/ commands or @ files/sessions)
+  // Trigger menu (/ commands or @ workspace files — only real actions)
   if (ui.triggerMode) {
     const pop = document.createElement("div");
     pop.className = "dsh-trigger-popover";
     pop.setAttribute("role", "listbox");
+    const slashItems: Array<{ label: string; detail: string; run: () => void }> = [
+      { label: "/model", detail: "Open model settings", run: () => store.set({ settingsOpen: true, settingsSection: "models", triggerMode: null }) },
+      { label: "/clear", detail: "Start a blank session", run: () => store.set({ forceBlankHero: true, triggerMode: null }) },
+    ];
+    if (shellState.activeDurableId && typeof shell.compactSession === "function") {
+      slashItems.unshift({
+        label: "/compact",
+        detail: "Compact conversation",
+        run: () => {
+          void shell.compactSession(shellState.activeDurableId!);
+          store.set({ triggerMode: null });
+          store.showToast("Compaction requested");
+        },
+      });
+    }
     const items =
       ui.triggerMode === "/"
-        ? [
-            { label: "/plan", detail: "Toggle plan mode", run: () => store.set({ planMode: !ui.planMode, triggerMode: null }) },
-            { label: "/model", detail: "Open model settings", run: () => store.set({ settingsOpen: true, settingsSection: "models", triggerMode: null }) },
-            { label: "/permission", detail: "Cycle permission preset", run: () => {
-              const order: PermissionPreset[] = ["workspace-write", "read-only", "full-access"];
-              const next = order[(order.indexOf(ui.permissionPreset) + 1) % order.length];
-              store.set({ permissionPreset: next, triggerMode: null });
-            }},
-            { label: "/clear", detail: "Start a blank session", run: () => store.set({ forceBlankHero: true, triggerMode: null }) },
-          ]
-        : (shellState.workspaceFiles || ["src/index.ts", "README.md"]).slice(0, 8).map((f) => ({
+        ? slashItems
+        : (shellState.workspaceFiles || []).slice(0, 8).map((f) => ({
             label: `@${f}`,
             detail: "Workspace file",
             run: () => {
@@ -205,10 +366,9 @@ function renderComposer(
       };
       pop.appendChild(btn);
     }
-    card.appendChild(pop);
+    if (items.length > 0) card.appendChild(pop);
   }
 
-  // Textarea
   const ta = document.createElement("textarea");
   ta.className = "dsh-composer-textarea";
   ta.dataset.hero = isHero ? "true" : "false";
@@ -216,22 +376,25 @@ function renderComposer(
   ta.value = draftVal;
   ta.placeholder = !hasWorkspace
     ? "Choose a workspace to start"
-    : ui.planMode
-      ? "describe your task to generate plan"
-      : isHero
-        ? "Describe what you want to build, / commands, @ files or sessions"
-        : "Message or run a task, / commands, @ files or sessions";
+    : isHero
+      ? "Describe what you want to build, / commands, @ files"
+      : "Message or run a task, / commands, @ files";
   ta.setAttribute("aria-label", "Message composer");
 
-  const doSend = () => {
+  const doSend = (complementary = false) => {
     const text = ta.value.trim();
     if (!text) return;
-    if (shellState.streaming) {
-      store.set({
-        queuedMessages: [...ui.queuedMessages, text],
-        drafts: { ...ui.drafts, [draftKey]: "" },
-      });
-      store.showToast(ui.busyEnterMode === "steer" ? "Queued to steer active turn" : "Message queued");
+    if (shellState.streaming && shellState.activeRunId) {
+      const mode = complementary
+        ? ui.busyEnterMode === "queue"
+          ? "steer"
+          : "queue"
+        : ui.busyEnterMode;
+      if (typeof shell.steerRun === "function") {
+        void shell.steerRun(shellState.activeRunId, text, mode);
+      }
+      store.set({ drafts: { ...ui.drafts, [draftKey]: "" } });
+      store.showToast(mode === "steer" ? "Steered active turn" : "Message queued");
       return;
     }
     store.set({
@@ -246,6 +409,7 @@ function renderComposer(
       cwd: shellState.cwd,
       model: shellState.activeModel,
       durableConversationId: shellState.activeDurableId ?? undefined,
+      interactive: true,
     });
   };
 
@@ -253,7 +417,7 @@ function renderComposer(
     const v = ta.value;
     let triggerMode: null | "/" | "@" = null;
     if (v.startsWith("/") && !v.includes(" ")) triggerMode = "/";
-    else if (/(?:^|\s)@[^\s]*$/.test(v)) triggerMode = "@";
+    else if (/(?:^|\s)@[^\s]*$/.test(v) && (shellState.workspaceFiles || []).length > 0) triggerMode = "@";
     store.set({
       drafts: { ...ui.drafts, [draftKey]: v },
       triggerMode,
@@ -261,9 +425,12 @@ function renderComposer(
   };
 
   ta.onkeydown = (ev) => {
-    if (ev.key === "Enter" && !ev.shiftKey) {
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
       ev.preventDefault();
-      doSend();
+      doSend(true);
+    } else if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      doSend(false);
     } else if (ev.key === "Escape" && ui.triggerMode) {
       ev.preventDefault();
       store.set({ triggerMode: null });
@@ -276,7 +443,7 @@ function renderComposer(
   };
   card.appendChild(ta);
 
-  // Toolbar row: + | Permission preset | Plan | ... | Model selector | Send/Stop
+  // Toolbar row: + commands | ... | Model selector (only real activeModel) | Send/Stop
   const toolbar = document.createElement("div");
   toolbar.className = "dsh-composer-toolbar";
 
@@ -286,65 +453,37 @@ function renderComposer(
   const addBtn = document.createElement("button");
   addBtn.type = "button";
   addBtn.className = "dsh-circle-add";
-  addBtn.setAttribute("aria-label", "Add files or run commands");
+  addBtn.setAttribute("aria-label", "Run commands");
   addBtn.innerHTML = svgIcon("plus", 16);
   addBtn.onclick = (ev) => {
     ev.stopPropagation();
     store.set({ triggerMode: ui.triggerMode === "/" ? null : "/" });
   };
   leftTools.appendChild(addBtn);
-
-  const permLabels: Record<PermissionPreset, string> = {
-    "workspace-write": "Workspace Write",
-    "read-only": "Read-only",
-    "full-access": "Full Access",
-  };
-  const permBtn = document.createElement("button");
-  permBtn.type = "button";
-  permBtn.className = "dsh-pill-btn";
-  permBtn.setAttribute("aria-label", "Permission preset");
-  permBtn.innerHTML = `${svgIcon("shield", 14)}<span>${permLabels[ui.permissionPreset]}</span>${svgIcon("chevron-down", 12)}`;
-  permBtn.onclick = (ev) => {
-    ev.stopPropagation();
-    const order: PermissionPreset[] = ["workspace-write", "read-only", "full-access"];
-    const next = order[(order.indexOf(ui.permissionPreset) + 1) % order.length];
-    store.set({ permissionPreset: next });
-  };
-  leftTools.appendChild(permBtn);
-
-  const planBtn = document.createElement("button");
-  planBtn.type = "button";
-  planBtn.className = "dsh-pill-btn";
-  planBtn.dataset.active = ui.planMode ? "true" : "false";
-  planBtn.setAttribute("aria-pressed", String(ui.planMode));
-  planBtn.innerHTML = `${svgIcon("checklist", 14)}<span>Plan</span>`;
-  planBtn.onclick = (ev) => {
-    ev.stopPropagation();
-    store.set({ planMode: !ui.planMode });
-  };
-  leftTools.appendChild(planBtn);
   toolbar.appendChild(leftTools);
 
   const rightTools = document.createElement("div");
   rightTools.className = "dsh-composer-tools-right";
 
-  const modelLabel = shellState.activeModel || (shellState.models[0]?.id ?? "pig-default");
-  const modelBtn = document.createElement("button");
-  modelBtn.type = "button";
-  modelBtn.className = "dsh-pill-btn";
-  modelBtn.setAttribute("aria-label", "Select model");
-  modelBtn.innerHTML = `<span>${escapeHtml(modelLabel)}</span>${svgIcon("chevron-down", 12)}`;
-  modelBtn.onclick = (ev) => {
-    ev.stopPropagation();
-    if (shellState.models.length > 1) {
-      const idx = shellState.models.findIndex((m) => m.id === shellState.activeModel);
-      const next = shellState.models[(idx + 1) % shellState.models.length];
-      shell.setModel(next.id);
-    } else {
-      store.set({ settingsOpen: true, settingsSection: "models" });
-    }
-  };
-  rightTools.appendChild(modelBtn);
+  const modelLabel = shellState.activeModel || (shellState.models[0]?.id ?? "");
+  if (modelLabel) {
+    const modelBtn = document.createElement("button");
+    modelBtn.type = "button";
+    modelBtn.className = "dsh-pill-btn";
+    modelBtn.setAttribute("aria-label", `Select model, current ${modelLabel}`);
+    modelBtn.innerHTML = `<span>${escapeHtml(modelLabel)}</span>${svgIcon("chevron-down", 12)}`;
+    modelBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      if (shellState.models.length > 1) {
+        const idx = shellState.models.findIndex((m) => m.id === shellState.activeModel);
+        const next = shellState.models[(idx + 1) % shellState.models.length];
+        shell.setModel(next.id);
+      } else {
+        store.set({ settingsOpen: true, settingsSection: "models" });
+      }
+    };
+    rightTools.appendChild(modelBtn);
+  }
 
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
@@ -362,7 +501,7 @@ function renderComposer(
     sendBtn.innerHTML = svgIcon("send", 15);
     sendBtn.onclick = (ev) => {
       ev.stopPropagation();
-      doSend();
+      doSend(false);
     };
   }
   rightTools.appendChild(sendBtn);
@@ -370,24 +509,58 @@ function renderComposer(
   card.appendChild(toolbar);
   wrap.appendChild(card);
 
-  // Dock stats row below composer (populated conversation only)
+  // Dock stats row below composer: ONLY real numbers from ShellState
   if (!isHero) {
     const msgs = shellState.messages || [];
     const userTurns = msgs.filter((m) => m.role === "user").length;
     const steps = msgs.filter((m) => m.role === "assistant").length;
-    const estTokens = Math.max(
-      0,
-      Math.round(msgs.reduce((acc, m) => acc + (m.content?.length || 0) + (m.thinking?.length || 0), 0) / 4)
-    );
-    const tokText = estTokens >= 1000 ? `${(estTokens / 1000).toFixed(1)}K tok` : `${estTokens} tok`;
+
+    let hasAnyTokens = false;
+    let totalTok = 0;
+    for (const m of msgs) {
+      if (!m.tokens) continue;
+      const hasIn = typeof m.tokens.input === "number";
+      const hasOut = typeof m.tokens.output === "number";
+      if (hasIn || hasOut) {
+        hasAnyTokens = true;
+        totalTok += (hasIn ? m.tokens.input! : 0) + (hasOut ? m.tokens.output! : 0);
+      }
+    }
 
     const dock = document.createElement("div");
     dock.className = "dsh-composer-dock";
-    dock.innerHTML =
-      `<button type="button" class="dsh-stat-pill">${svgIcon("gauge", 13)}<span>${userTurns} turns ${steps} steps</span></button>` +
-      `<button type="button" class="dsh-stat-pill">${svgIcon("database", 13)}<span>${tokText}</span></button>` +
-      `<button type="button" class="dsh-stat-pill" aria-label="Context occupancy"><span>0%</span></button>`;
-    wrap.appendChild(dock);
+    dock.dataset.dshStatsDock = "true";
+
+    if (userTurns > 0 || steps > 0) {
+      const actSpan = document.createElement("span");
+      actSpan.className = "dsh-stat-pill";
+      actSpan.dataset.dshStat = "activity";
+      actSpan.innerHTML = `${svgIcon("gauge", 13)}<span>${userTurns} turns ${steps} steps</span>`;
+      dock.appendChild(actSpan);
+    }
+
+    if (hasAnyTokens) {
+      const tokSpan = document.createElement("span");
+      tokSpan.className = "dsh-stat-pill";
+      tokSpan.dataset.dshStat = "tokens";
+      tokSpan.innerHTML = `${svgIcon("database", 13)}<span>${formatTokenShort(totalTok)} tok</span>`;
+      dock.appendChild(tokSpan);
+    }
+
+    const cu = shellState.contextUsage;
+    if (cu && typeof cu.window === "number" && cu.window > 0 && typeof cu.used === "number") {
+      const ctxPct = Math.min(100, Math.max(0, Math.round((cu.used / cu.window) * 100)));
+      const ctxSpan = document.createElement("span");
+      ctxSpan.className = "dsh-stat-pill";
+      ctxSpan.dataset.dshStat = "context";
+      ctxSpan.setAttribute("aria-label", `${ctxPct}% of context used`);
+      ctxSpan.innerHTML = `${svgIcon("context-ring", 14)}<span>${ctxPct}%</span>`;
+      dock.appendChild(ctxSpan);
+    }
+
+    if (dock.childElementCount > 0) {
+      wrap.appendChild(dock);
+    }
   }
 
   return wrap;
@@ -402,17 +575,15 @@ function renderTrajectoryView(
   const wrap = document.createElement("div");
   wrap.className = "dsh-traj-wrap";
 
-  // Toolbar
   const toolbar = document.createElement("div");
   toolbar.className = "dsh-traj-toolbar";
 
+  // Only toggles that actually filter the visible ledger rows
   const toggles = document.createElement("div");
   toggles.className = "dsh-traj-toggles";
-  const toggleDefs: Array<{ key: "trajectoryShowDuration" | "trajectoryShowTurns" | "trajectoryShowCalls" | "trajectoryShowSubcalls"; label: string }> = [
-    { key: "trajectoryShowDuration", label: "Duration" },
+  const toggleDefs: Array<{ key: "trajectoryShowTurns" | "trajectoryShowCalls"; label: string }> = [
     { key: "trajectoryShowTurns", label: "Turns" },
     { key: "trajectoryShowCalls", label: "Calls" },
-    { key: "trajectoryShowSubcalls", label: "Subcalls" },
   ];
   for (const def of toggleDefs) {
     const btn = document.createElement("button");
@@ -435,47 +606,30 @@ function renderTrajectoryView(
   toolbar.appendChild(search);
   wrap.appendChild(toolbar);
 
-  // Timeline waterfall strip
-  const timeline = document.createElement("div");
-  timeline.className = "dsh-traj-timeline";
-  timeline.innerHTML =
-    `<span>Input</span><div class="dsh-traj-track"><div class="dsh-traj-seg" style="width:16%;background:var(--dsw-alias-label-tertiary)"></div><div class="dsh-traj-seg" style="width:14%;background:var(--dsw-alias-state-business-primary)"></div><div class="dsh-traj-seg" style="width:28%;background:var(--dsw-alias-state-success-primary)"></div></div>` +
-    `<span>Model</span><div class="dsh-traj-track"><div class="dsh-traj-seg" style="margin-left:58%;width:18%;background:var(--dsw-alias-state-done-primary)"></div><div class="dsh-traj-seg" style="margin-left:10%;width:14%;background:var(--dsw-alias-state-done-primary)"></div></div>` +
-    `<span>Tools</span><div class="dsh-traj-track"><div class="dsh-traj-seg" style="margin-left:76%;width:10%;background:var(--dsw-alias-state-warn-primary)"></div></div>`;
-  wrap.appendChild(timeline);
-
-  // Event ledger rows
   const tableWrap = document.createElement("div");
   tableWrap.className = "dsh-traj-table-wrap";
   tableWrap.setAttribute("role", "table");
   tableWrap.setAttribute("aria-label", "Trajectory event ledger");
 
   type TrajRow = { id: string; turn: string; kind: "system" | "user" | "assistant" | "tool"; label: string; preview: string; payload: unknown };
-  const rows: TrajRow[] = [
-    {
-      id: "sys-0",
-      turn: "",
-      kind: "system",
-      label: "SYSTEM",
-      preview: "Initial System Prompt",
-      payload: { harness: shellState.activeHarness, model: shellState.activeModel, cwd: shellState.cwd },
-    },
-  ];
+  const rows: TrajRow[] = [];
 
   let turnNum = 0;
   for (const msg of shellState.messages || []) {
     if (msg.role === "user") {
       turnNum++;
-      rows.push({
-        id: `u-${msg.id}`,
-        turn: `Turn ${turnNum}`,
-        kind: "user",
-        label: "USER",
-        preview: msg.content || "",
-        payload: msg,
-      });
+      if (ui.trajectoryShowTurns) {
+        rows.push({
+          id: `u-${msg.id}`,
+          turn: `Turn ${turnNum}`,
+          kind: "user",
+          label: "USER",
+          preview: msg.content || "",
+          payload: msg,
+        });
+      }
     } else if (msg.role === "assistant") {
-      if (msg.content) {
+      if (msg.content && ui.trajectoryShowTurns) {
         rows.push({
           id: `a-${msg.id}`,
           turn: "",
@@ -485,16 +639,18 @@ function renderTrajectoryView(
           payload: msg,
         });
       }
-      for (let i = 0; i < (msg.toolCalls || []).length; i++) {
-        const tc = msg.toolCalls![i];
-        rows.push({
-          id: `t-${msg.id}-${i}`,
-          turn: "",
-          kind: "tool",
-          label: "TOOL",
-          preview: `${tc.name} ${tc.input || ""}${tc.output ? ` → ${tc.output.slice(0, 60)}` : ""}`,
-          payload: tc,
-        });
+      if (ui.trajectoryShowCalls) {
+        for (let i = 0; i < (msg.toolCalls || []).length; i++) {
+          const tc = msg.toolCalls![i];
+          rows.push({
+            id: `t-${msg.id}-${i}`,
+            turn: "",
+            kind: "tool",
+            label: "TOOL",
+            preview: `${tc.name} ${tc.input || ""}${tc.output ? ` → ${tc.output.slice(0, 60)}` : ""}`,
+            payload: tc,
+          });
+        }
       }
     }
   }
@@ -553,6 +709,7 @@ export function renderConversation(
 
   const left = document.createElement("div");
   left.className = "dsh-header-left";
+
   if (isDrawer) {
     const openDrawerBtn = document.createElement("button");
     openDrawerBtn.type = "button";
@@ -571,15 +728,10 @@ export function renderConversation(
       shellState.activeSessionTitle ||
       "Conversation";
     left.appendChild(titleSpan);
-
-    const preset = document.createElement("span");
-    preset.className = "dsh-header-preset-badge";
-    preset.innerHTML = `${svgIcon("preset", 14)}<span>${escapeHtml(ui.agentPreset)}</span>`;
-    left.appendChild(preset);
   }
   titleRow.appendChild(left);
 
-  // Right utility icons (Session panel toggle, More actions, Right sidebar toggle)
+  // Right utility icons (Session panel toggle, Right sidebar toggle)
   const utils = document.createElement("div");
   utils.className = "dsh-header-utilities";
 
@@ -587,18 +739,12 @@ export function renderConversation(
     const spBtn = document.createElement("button");
     spBtn.type = "button";
     spBtn.className = "dsh-icon-btn";
-    spBtn.setAttribute("aria-label", "Toggle session panel");
+    spBtn.dataset.active = ui.sessionPanelOpen ? "true" : "false";
+    spBtn.setAttribute("aria-label", "Session panel");
+    spBtn.setAttribute("aria-pressed", String(ui.sessionPanelOpen));
     spBtn.innerHTML = svgIcon("session-panel", 16);
     spBtn.onclick = () => store.set({ sessionPanelOpen: !ui.sessionPanelOpen });
     utils.appendChild(spBtn);
-
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.className = "dsh-icon-btn";
-    moreBtn.setAttribute("aria-label", "More actions");
-    moreBtn.innerHTML = svgIcon("ellipsis", 16);
-    moreBtn.onclick = () => store.set({ settingsOpen: true });
-    utils.appendChild(moreBtn);
   }
 
   const rightBtn = document.createElement("button");
@@ -612,7 +758,7 @@ export function renderConversation(
   titleRow.appendChild(utils);
   header.appendChild(titleRow);
 
-  // Header View Tabs (Chat | Trajectory) when populated
+  // Header View Tabs (Chat | Trajectory when Developer Tools enabled)
   if (!isBlank) {
     const tabs = document.createElement("div");
     tabs.className = "dsh-view-tabs";
@@ -678,16 +824,6 @@ export function renderConversation(
       if (next && next.trim()) shell.setState({ cwd: next.trim() });
     };
     controlsRow.appendChild(wsChip);
-
-    const presetChip = document.createElement("button");
-    presetChip.type = "button";
-    presetChip.className = "dsh-workspace-chip";
-    presetChip.innerHTML = `${svgIcon("preset", 15)}<span>${escapeHtml(ui.agentPreset)}</span>${svgIcon("chevron-down", 12)}`;
-    presetChip.onclick = () => {
-      const next = ui.agentPreset === "Standard mode" ? "Plan mode" : "Standard mode";
-      store.set({ agentPreset: next, planMode: next === "Plan mode" });
-    };
-    controlsRow.appendChild(presetChip);
     stack.appendChild(controlsRow);
 
     stack.appendChild(renderComposer(shell, shellState, store, true));
@@ -699,16 +835,16 @@ export function renderConversation(
   // 3. Populated Body (Trajectory or Chat)
   const body = document.createElement("div");
   body.className = "dsh-conv-body";
+  body.dataset.asideOpen = ui.sessionPanelOpen && ui.activeViewTab === "chat" ? "true" : "false";
 
   if (ui.activeViewTab === "trajectory" && ui.developerTools) {
     renderTrajectoryView(body, shellState, store);
   } else {
-    // Floating Environment SessionPanel on wide screens
     if (ui.sessionPanelOpen) {
       const aside = document.createElement("aside");
       aside.className = "dsh-session-aside";
       aside.setAttribute("data-dsh-rounded", "");
-      aside.setAttribute("aria-label", "Session environment");
+      aside.setAttribute("aria-label", "Session panel");
       aside.innerHTML =
         `<div class="dsh-aside-title">Environment</div>` +
         `<div class="dsh-aside-row">${svgIcon("folder-close", 14)}<span>${escapeHtml(basenameOf(shellState.cwd))}</span><span class="dsh-aside-path">· ${escapeHtml(shellState.cwd || "")}</span></div>`;
@@ -717,11 +853,40 @@ export function renderConversation(
 
     const scroll = document.createElement("div");
     scroll.className = "dsh-chat-scroll";
-    scroll.dataset.asideOpen = ui.sessionPanelOpen ? "true" : "false";
     const col = document.createElement("div");
     col.className = "dsh-chat-column";
 
     for (const msg of messages) {
+      if (msg.kind === "error") {
+        const errRow = document.createElement("div");
+        errRow.className = "dsh-error-row";
+        errRow.innerHTML = `${svgIcon("warning", 15)}<span>${escapeHtml(msg.content || "Turn failed")}</span>`;
+        col.appendChild(errRow);
+        continue;
+      }
+      if (msg.kind === "retry" || msg.retry) {
+        const retryRow = document.createElement("div");
+        retryRow.className = "dsh-retry-row";
+        const attempt = msg.retry?.attempt ?? 1;
+        retryRow.innerHTML = `${svgIcon("clock", 14)}<span>Retrying (attempt ${attempt})${msg.retry?.message ? ` · ${escapeHtml(msg.retry.message)}` : ""}</span>`;
+        col.appendChild(retryRow);
+        continue;
+      }
+      if (msg.kind === "compaction") {
+        const compRow = document.createElement("div");
+        compRow.className = "dsh-divider-row";
+        compRow.innerHTML = `<span class="dsh-divider-line"></span><span>Context compacted${msg.content ? `: ${escapeHtml(msg.content.slice(0, 60))}` : ""}</span><span class="dsh-divider-line"></span>`;
+        col.appendChild(compRow);
+        continue;
+      }
+      if (msg.kind === "notice" || msg.role === "system") {
+        const divRow = document.createElement("div");
+        divRow.className = "dsh-divider-row";
+        divRow.innerHTML = `<span class="dsh-divider-line"></span><span>${escapeHtml(msg.content || "System context")}</span><span class="dsh-divider-line"></span>`;
+        col.appendChild(divRow);
+        continue;
+      }
+
       if (msg.role === "user") {
         const uRow = document.createElement("div");
         uRow.className = "dsh-user-row";
@@ -743,7 +908,7 @@ export function renderConversation(
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "dsh-tail-btn";
-        copyBtn.setAttribute("aria-label", "Copy message");
+        copyBtn.setAttribute("aria-label", "Copy");
         copyBtn.innerHTML = svgIcon("copy", 13);
         copyBtn.onclick = () => {
           void navigator.clipboard?.writeText(msg.content || "");
@@ -752,25 +917,19 @@ export function renderConversation(
         meta.appendChild(copyBtn);
         uRow.appendChild(meta);
         col.appendChild(uRow);
-      } else if (msg.role === "system") {
-        const divRow = document.createElement("div");
-        divRow.className = "dsh-divider-row";
-        divRow.innerHTML = `<span class="dsh-divider-line"></span><span>${escapeHtml(msg.content || "System context")}</span><span class="dsh-divider-line"></span>`;
-        col.appendChild(divRow);
       } else {
-        // Assistant turn: TurnProcess disclosure (thinking + tool calls) + markdown response + TurnTail
+        // Assistant turn: TurnProcess disclosure (no invented duration) + reasoning + tool calls + markdown + TurnTail
         const hasProcess = Boolean(msg.thinking) || (msg.toolCalls && msg.toolCalls.length > 0);
         if (hasProcess) {
-          const turnExpanded = ui.expandedTurns[msg.id] ?? ui.workDetails === "detailed";
+          const defaultOpen = ui.collapseTiming === "manual" && ui.workDetails === "detailed";
+          const turnExpanded = ui.expandedTurns[msg.id] ?? defaultOpen;
           const proc = document.createElement("div");
           proc.className = "dsh-turn-process";
 
           const disc = document.createElement("button");
           disc.type = "button";
           disc.className = "dsh-disclosure-row";
-          const toolCount = msg.toolCalls?.length || 0;
-          const summaryLabel = toolCount > 0 ? `Completed · ${toolCount} tool call${toolCount === 1 ? "" : "s"}` : "Completed in 1s";
-          disc.innerHTML = `<span>${escapeHtml(summaryLabel)}</span>${svgIcon(turnExpanded ? "chevron-up" : "chevron-down", 13)}`;
+          disc.innerHTML = `<span>Completed</span>${svgIcon(turnExpanded ? "chevron-up" : "chevron-down", 13)}`;
           disc.onclick = () => {
             store.set({ expandedTurns: { ...ui.expandedTurns, [msg.id]: !turnExpanded } });
           };
@@ -792,7 +951,7 @@ export function renderConversation(
 
         const bodyEl = document.createElement("div");
         bodyEl.className = "dsh-assistant-body";
-        bodyEl.innerHTML = renderMarkdownLite(msg.content || "");
+        bodyEl.innerHTML = renderMarkdownLite(msg.content || "", msg.id, store);
         bodyEl.querySelectorAll("[data-copy-code]").forEach((btn) => {
           (btn as HTMLButtonElement).onclick = () => {
             const code = btn.getAttribute("data-copy-code") || "";
@@ -800,16 +959,23 @@ export function renderConversation(
             store.showToast("Code copied");
           };
         });
+        bodyEl.querySelectorAll("[data-wrap-key]").forEach((btn) => {
+          (btn as HTMLButtonElement).onclick = () => {
+            const k = btn.getAttribute("data-wrap-key") || "";
+            const cur = ui.codeWrapByBlock[k] !== false;
+            store.set({ codeWrapByBlock: { ...ui.codeWrapByBlock, [k]: !cur } });
+          };
+        });
         col.appendChild(bodyEl);
 
-        // TurnTail actions (Copy, Like, Dislike, Fork, Usage, Clock)
+        // TurnTail: ONLY real actions (Copy, Fork when durableConversation+entryId exists) and real reported usage/cost
         const tail = document.createElement("div");
         tail.className = "dsh-turn-tail";
 
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "dsh-tail-btn";
-        copyBtn.setAttribute("aria-label", "Copy response");
+        copyBtn.setAttribute("aria-label", "Copy");
         copyBtn.innerHTML = svgIcon("copy", 14);
         copyBtn.onclick = () => {
           void navigator.clipboard?.writeText(msg.content || "");
@@ -817,35 +983,11 @@ export function renderConversation(
         };
         tail.appendChild(copyBtn);
 
-        const likeBtn = document.createElement("button");
-        likeBtn.type = "button";
-        likeBtn.className = "dsh-tail-btn";
-        likeBtn.setAttribute("aria-label", "Like response");
-        likeBtn.dataset.active = ui.feedbackByMsg[msg.id] === "like" ? "true" : "false";
-        likeBtn.innerHTML = svgIcon("like", 14);
-        likeBtn.onclick = () => {
-          store.set({ feedbackByMsg: { ...ui.feedbackByMsg, [msg.id]: "like" } });
-          store.showToast("Feedback recorded");
-        };
-        tail.appendChild(likeBtn);
-
-        const dislikeBtn = document.createElement("button");
-        dislikeBtn.type = "button";
-        dislikeBtn.className = "dsh-tail-btn";
-        dislikeBtn.setAttribute("aria-label", "Dislike response");
-        dislikeBtn.dataset.active = ui.feedbackByMsg[msg.id] === "dislike" ? "true" : "false";
-        dislikeBtn.innerHTML = svgIcon("dislike", 14);
-        dislikeBtn.onclick = () => {
-          store.set({ feedbackByMsg: { ...ui.feedbackByMsg, [msg.id]: "dislike" } });
-          store.showToast("Feedback recorded");
-        };
-        tail.appendChild(dislikeBtn);
-
         if (shellState.activeDurableId && msg.entryId) {
           const forkBtn = document.createElement("button");
           forkBtn.type = "button";
           forkBtn.className = "dsh-tail-btn";
-          forkBtn.setAttribute("aria-label", "Fork conversation from this turn");
+          forkBtn.setAttribute("aria-label", "Branch into a new conversation");
           forkBtn.innerHTML = svgIcon("branch", 14);
           forkBtn.onclick = () => {
             void shell.forkDurableConversation(shellState.activeDurableId!, msg.entryId!);
@@ -853,14 +995,18 @@ export function renderConversation(
           tail.appendChild(forkBtn);
         }
 
-        const tokCount = Math.max(12, Math.round((msg.content?.length || 0) / 4));
-        const usageSpan = document.createElement("span");
-        usageSpan.style.display = "inline-flex";
-        usageSpan.style.alignItems = "center";
-        usageSpan.style.gap = "4px";
-        usageSpan.style.marginLeft = "6px";
-        usageSpan.innerHTML = `${svgIcon("database", 13)}<span>Usage ${tokCount} tok</span>`;
-        tail.appendChild(usageSpan);
+        if (msg.tokens && (typeof msg.tokens.input === "number" || typeof msg.tokens.output === "number")) {
+          const tokCount = (msg.tokens.input || 0) + (msg.tokens.output || 0);
+          const costText = typeof msg.cost === "number" && msg.cost > 0 ? ` · $${msg.cost.toFixed(4)}` : "";
+          const usageSpan = document.createElement("span");
+          usageSpan.dataset.dshUsage = "true";
+          usageSpan.style.display = "inline-flex";
+          usageSpan.style.alignItems = "center";
+          usageSpan.style.gap = "4px";
+          usageSpan.style.marginLeft = "6px";
+          usageSpan.innerHTML = `${svgIcon("database", 13)}<span>Usage ${formatTokenShort(tokCount)} tok${escapeHtml(costText)}</span>`;
+          tail.appendChild(usageSpan);
+        }
 
         const t = formatClock(msg.timestamp);
         if (t) {
@@ -884,7 +1030,6 @@ export function renderConversation(
     body.appendChild(scroll);
   }
 
-  // Docked Composer at bottom
   body.appendChild(renderComposer(shell, shellState, store, false));
   el.appendChild(body);
 }

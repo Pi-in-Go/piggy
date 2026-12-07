@@ -19,7 +19,6 @@ import { renderConversation } from "./conversation";
 import {
   renderPluginsPage,
   renderRightSidebar,
-  renderSchedulesPage,
   renderSettingsModal,
   renderShortcutsModal,
 } from "./panels";
@@ -28,24 +27,17 @@ import { DshStore } from "./state";
 import { DSH_CSS } from "./styles";
 import { DSH_DARK_TOKENS, DSH_LIGHT_TOKENS, HARNESS_ID, SKIN_ID } from "./tokens";
 
-let adoptedDshSheet: CSSStyleSheet | null = null;
-
-function ensureAdoptedStylesheet(): void {
-  if (typeof document === "undefined" || !("adoptedStyleSheets" in document)) return;
-  if (!adoptedDshSheet) {
-    adoptedDshSheet = new CSSStyleSheet();
-    adoptedDshSheet.replaceSync(DSH_CSS);
-  }
-  if (!document.adoptedStyleSheets.includes(adoptedDshSheet)) {
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, adoptedDshSheet];
-  }
+function buildFontFaceCss(shell: PiggyShell): string {
+  const url = (file: string) =>
+    typeof shell.pluginAssetUrl === "function"
+      ? shell.pluginAssetUrl("@piggy/skin-dsh", file)
+      : `/plugins/@piggy/skin-dsh/assets/${file}`;
+  return `
+@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 300; font-display: swap; src: url("${url("montserrat-light.woff2")}") format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 400; font-display: swap; src: url("${url("montserrat-regular.woff2")}") format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 500; font-display: swap; src: url("${url("montserrat-medium.woff2")}") format('woff2'); }
+`;
 }
-
-function removeAdoptedStylesheet(): void {
-  if (typeof document === "undefined" || !("adoptedStyleSheets" in document) || !adoptedDshSheet) return;
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== adoptedDshSheet);
-}
-
 function syncBodyThemeAttr(theme: "dark" | "light"): void {
   if (typeof document === "undefined") return;
   if (theme === "dark") {
@@ -92,7 +84,6 @@ function attachColumnResize(
 }
 
 function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => void {
-  ensureAdoptedStylesheet();
   const shell: PiggyShell = ctx.shell;
   let lastViewportBucket = "";
 
@@ -165,8 +156,6 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
     centerEl.className = "dsh-center-col";
     if (ui.activeMainPanel === "plugins") {
       renderPluginsPage(centerEl, shell, shellState, store);
-    } else if (ui.activeMainPanel === "schedules") {
-      renderSchedulesPage(centerEl, store);
     } else {
       renderConversation(centerEl, shell, shellState, store, isDrawer);
     }
@@ -252,18 +241,24 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
 
   paint();
 
+  const onInteractiveEvent = () => paint();
+  window.addEventListener("piggy:interactive-request", onInteractiveEvent);
+  window.addEventListener("piggy:interactive-resolved", onInteractiveEvent);
+
   return () => {
     unsubShell();
     unsubStore();
     window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKeyDown);
-    removeAdoptedStylesheet();
+    window.removeEventListener("piggy:interactive-request", onInteractiveEvent);
+    window.removeEventListener("piggy:interactive-resolved", onInteractiveEvent);
     document.body.removeAttribute("data-ds-dark-theme");
   };
 }
 
-export default defineFacet(() => {
+export default defineFacet((host) => {
   const store = new DshStore();
+  const fullCss = buildFontFaceCss(host.shell) + DSH_CSS;
 
   const unregisterSkin = registerSkin({
     id: SKIN_ID,
@@ -274,12 +269,11 @@ export default defineFacet(() => {
       light: DSH_LIGHT_TOKENS,
       dark: DSH_DARK_TOKENS,
     },
-    css: DSH_CSS,
+    css: fullCss,
     slots: {
       chrome(el, ctx) {
         el.setAttribute("data-dsh-chrome-slot", "true");
         el.innerHTML = "";
-        // Call renderBrandMark inside chrome slot so Piggy knows the skin renders PiG's brand mark
         const hiddenAnchor = document.createElement("span");
         hiddenAnchor.style.display = "none";
         ctx.shell.renderBrandMark(hiddenAnchor, { compact: true });
@@ -294,21 +288,11 @@ export default defineFacet(() => {
         id: "dsh-plugins",
         label: "DSH Plugins",
         render(el, ctx) {
-          ensureAdoptedStylesheet();
           renderPluginsPage(el, ctx.shell, ctx.state, store);
-        },
-      },
-      {
-        id: "dsh-schedules",
-        label: "DSH Automation Tasks",
-        render(el, _ctx) {
-          ensureAdoptedStylesheet();
-          renderSchedulesPage(el, store);
         },
       },
     ],
   });
-
   const disposers = [
     unregisterSkin,
     registerPaletteAction({
@@ -347,6 +331,5 @@ export default defineFacet(() => {
 
   return () => {
     for (const d of disposers) d();
-    removeAdoptedStylesheet();
   };
 });

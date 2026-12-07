@@ -160,6 +160,12 @@ const ICONS = {
   "remote": {
     body: `<rect x="4" y="1.8" width="8" height="12.4" rx="1.6" stroke="currentColor"/><path d="M7 11.8H9" stroke="currentColor"/>`,
   },
+  "share": {
+    body: `<path vector-effect="non-scaling-stroke" d="M14 7.8L8.5 2.3V5.2C3.6 5.2 1.6 10 1.6 13.3C5.3 9.8 8.2 10.2 8.5 10.2V13.7L14 7.8Z" stroke="currentColor"/>`,
+  },
+  "context-ring": {
+    body: `<circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-opacity="0.3" stroke-width="1.6"/><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6" stroke-dasharray="34.5" stroke-dashoffset="33" transform="rotate(-90 8 8)"/>`,
+  },
 } as const satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

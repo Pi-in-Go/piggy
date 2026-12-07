@@ -1,6 +1,6 @@
 // Left sidebar column: PiG brand mark + collapse toggle, New Session elevated button,
-// Global panel rows (Plugins, Automation tasks, More), grouped Workspaces & Sessions tree
-// with search, pin/rename/archive context actions, and footer More menu (Settings, Shortcuts).
+// Plugins global panel row, grouped Workspaces & Sessions tree with live search,
+// pin/rename/archive/delete context actions, and footer More menu (Settings, Shortcuts, Theme).
 
 import { escapeHtml, type PiggyShell, type SessionInfo, type ShellState } from "@piggy/app/v1/web";
 import { svgIcon } from "./icons";
@@ -14,9 +14,10 @@ function basenameOf(path: string): string {
 }
 
 function relativeTimeLabel(iso?: string): string {
-  if (!iso) return "now";
+  if (!iso) return "";
   const ms = Date.now() - Date.parse(iso);
-  if (!Number.isFinite(ms) || ms < 60_000) return "now";
+  if (!Number.isFinite(ms)) return "";
+  if (ms < 60_000) return "now";
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `${min}m`;
   const hr = Math.floor(min / 60);
@@ -98,40 +99,28 @@ export function renderSidebar(
   newWrap.appendChild(newBtn);
   el.appendChild(newWrap);
 
-  // 3. Global Panel Navigation Rows (Plugins, Automation tasks, More)
+  // 3. Global Panel Navigation (only real panels backed by Piggy shell: Plugins)
   const nav = document.createElement("nav");
   nav.className = "dsh-panel-nav";
   nav.setAttribute("aria-label", "Global panels");
 
-  const navItems: Array<{ id: "plugins" | "schedules" | "more"; label: string; icon: "plugins" | "clock" | "apps-add" }> = [
-    { id: "plugins", label: "Plugins", icon: "plugins" },
-    { id: "schedules", label: "Automation tasks", icon: "clock" },
-    { id: "more", label: "More", icon: "apps-add" },
-  ];
-
-  for (const item of navItems) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "dsh-panel-row";
-    btn.setAttribute("aria-label", item.label);
-    if (item.id !== "more" && ui.activeMainPanel === item.id) {
-      btn.setAttribute("aria-current", "page");
-    }
-    btn.innerHTML = collapsed
-      ? svgIcon(item.icon, 18)
-      : `${svgIcon(item.icon, 16)}<span>${escapeHtml(item.label)}</span>`;
-    btn.onclick = () => {
-      if (item.id === "more") {
-        store.set({ sidebarMoreOpen: !ui.sidebarMoreOpen });
-        return;
-      }
-      store.set({
-        activeMainPanel: ui.activeMainPanel === item.id ? "conversation" : item.id,
-        sidebarDrawerOpen: false,
-      });
-    };
-    nav.appendChild(btn);
+  const pluginsBtn = document.createElement("button");
+  pluginsBtn.type = "button";
+  pluginsBtn.className = "dsh-panel-row";
+  pluginsBtn.setAttribute("aria-label", "Plugins");
+  if (ui.activeMainPanel === "plugins") {
+    pluginsBtn.setAttribute("aria-current", "page");
   }
+  pluginsBtn.innerHTML = collapsed
+    ? svgIcon("plugins", 18)
+    : `${svgIcon("plugins", 16)}<span>Plugins</span>`;
+  pluginsBtn.onclick = () => {
+    store.set({
+      activeMainPanel: ui.activeMainPanel === "plugins" ? "conversation" : "plugins",
+      sidebarDrawerOpen: false,
+    });
+  };
+  nav.appendChild(pluginsBtn);
   el.appendChild(nav);
 
   // 4. Workspaces & Sessions Tree (hidden when collapsed to 56px rail)
@@ -171,14 +160,6 @@ export function renderSidebar(
       searchBtn.onclick = () => store.set({ searchOpen: true });
       actions.appendChild(searchBtn);
 
-      const filterBtn = document.createElement("button");
-      filterBtn.type = "button";
-      filterBtn.className = "dsh-icon-btn";
-      filterBtn.setAttribute("aria-label", "Workspace options");
-      filterBtn.innerHTML = svgIcon("filter", 15);
-      filterBtn.onclick = () => store.showToast("Workspaces sorted by recency");
-      actions.appendChild(filterBtn);
-
       const addWsBtn = document.createElement("button");
       addWsBtn.type = "button";
       addWsBtn.className = "dsh-icon-btn";
@@ -206,6 +187,7 @@ export function renderSidebar(
     const groups = new Map<string, SessionInfo[]>();
     const activeCwd = shellState.cwd || "";
     if (activeCwd) groups.set(activeCwd, []);
+
     for (const s of shellState.sessions || []) {
       if (ui.archivedSessions[s.id]) continue;
       const title = ui.sessionTitleOverrides[s.id] || s.title || s.id;
@@ -215,8 +197,7 @@ export function renderSidebar(
       groups.get(key)!.push(s);
     }
 
-    // Also reflect durable conversations if no legacy sessions exist
-    if ((shellState.sessions || []).length === 0 && (shellState.durableConversations || []).length > 0) {
+    if ((shellState.sessions || []).length === 0 && (shellState.durableConversations || []).length > 0 && activeCwd) {
       for (const d of shellState.durableConversations) {
         if (ui.archivedSessions[d.id]) continue;
         const title = ui.sessionTitleOverrides[d.id] || d.title || "New Session";
@@ -250,7 +231,6 @@ export function renderSidebar(
       list.appendChild(wsRow);
 
       if (!isCollapsed) {
-        // Sort pinned first
         const sorted = [...sessions].sort((a, b) => {
           const ap = ui.pinnedSessions[a.id] ? 1 : 0;
           const bp = ui.pinnedSessions[b.id] ? 1 : 0;
@@ -273,15 +253,14 @@ export function renderSidebar(
           row.title = title;
 
           const pinMark = ui.pinnedSessions[sess.id] ? `<span style="opacity:0.65">${svgIcon("pin", 12)}</span>` : "";
-          const unreadDot = ui.unreadSessions[sess.id] ? `<span class="dsh-status-dot"></span>` : "";
-          row.innerHTML = `${unreadDot}${pinMark}<span class="dsh-session-title">${escapeHtml(title)}</span><span class="dsh-session-time">${escapeHtml(relativeTimeLabel(sess.updatedAt))}</span>`;
+          const timeText = relativeTimeLabel(sess.updatedAt);
+          row.innerHTML = `${pinMark}<span class="dsh-session-title">${escapeHtml(title)}</span>${timeText ? `<span class="dsh-session-time">${escapeHtml(timeText)}</span>` : ""}`;
 
           row.onclick = () => {
             store.set({
               activeMainPanel: "conversation",
               forceBlankHero: false,
               sidebarDrawerOpen: false,
-              unreadSessions: { ...ui.unreadSessions, [sess.id]: false },
             });
             const isDurable = (shellState.durableConversations || []).some((d) => d.id === sess.id);
             if (isDurable) {
@@ -294,7 +273,7 @@ export function renderSidebar(
           row.oncontextmenu = (ev) => {
             ev.preventDefault();
             const action = window.prompt(
-              `Session "${title}" — type: rename, pin, or archive`,
+              `Session "${title}" — type: rename, pin, archive, or delete`,
               "pin"
             );
             if (action === "pin") {
@@ -305,13 +284,28 @@ export function renderSidebar(
               store.set({
                 archivedSessions: { ...ui.archivedSessions, [sess.id]: true },
               });
+              if (typeof shell.archiveSession === "function") {
+                void shell.archiveSession(sess.id, true);
+              }
               store.showToast(`Archived "${title}"`);
+            } else if (action === "delete") {
+              store.set({
+                archivedSessions: { ...ui.archivedSessions, [sess.id]: true },
+              });
+              if (typeof shell.deleteSession === "function") {
+                void shell.deleteSession(sess.id);
+              }
+              store.showToast(`Deleted "${title}"`);
             } else if (action === "rename") {
               const next = window.prompt("New session title:", title);
               if (next && next.trim()) {
+                const trimmed = next.trim();
                 store.set({
-                  sessionTitleOverrides: { ...ui.sessionTitleOverrides, [sess.id]: next.trim() },
+                  sessionTitleOverrides: { ...ui.sessionTitleOverrides, [sess.id]: trimmed },
                 });
+                if (typeof shell.renameSession === "function") {
+                  void shell.renameSession(sess.id, trimmed);
+                }
               }
             }
           };

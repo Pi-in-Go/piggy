@@ -1,10 +1,11 @@
-// Right sidebar docking panel (38px tab strip + 38px pane header = 76px aligned with conversation header),
-// full-page Plugins & Automation tasks panels, Settings modal (824x800, 28px panel radius),
-// and Keyboard Shortcuts reference overlay.
+// Right sidebar docking panel (Files, Preview, Changes Review, Guide),
+// Plugins full-page panel, Settings modal (General, Models, Plugins — only live controls),
+// and Keyboard Shortcuts reference modal.
 
 import { escapeHtml, type PiggyShell, type ShellState } from "@piggy/app/v1/web";
 import { svgIcon } from "./icons";
-import type { DshStore, PermissionPreset, SettingsSectionId, WorkDetailsMode } from "./state";
+import type { DshStore, SettingsSectionId } from "./state";
+
 export function renderRightSidebar(
   el: HTMLElement,
   shell: PiggyShell,
@@ -96,10 +97,9 @@ export function renderRightSidebar(
   if (!activeTab || activeTab.kind === "guide") {
     const grid = document.createElement("div");
     grid.className = "dsh-card-grid";
-    const entries: Array<{ kind: "files" | "changes" | "terminal"; title: string; desc: string; icon: "folder-open" | "files-diff" | "terminal" }> = [
+    const entries: Array<{ kind: "files" | "changes"; title: string; desc: string; icon: "folder-open" | "files-diff" }> = [
       { kind: "files", title: "Files", desc: "Browse workspace files and preview documents", icon: "folder-open" },
       { kind: "changes", title: "Changes Review", desc: "Inspect git diff hunks across modified files", icon: "files-diff" },
-      { kind: "terminal", title: "Terminal", desc: "Interactive shell tab (requires PTY shell API)", icon: "terminal" },
     ];
     for (const entry of entries) {
       const card = document.createElement("button");
@@ -155,8 +155,6 @@ export function renderRightSidebar(
         .join("\n");
       body.appendChild(pre);
     }
-  } else if (activeTab.kind === "terminal") {
-    body.innerHTML = `<div class="dsh-card"><strong>Interactive Terminal</strong><div style="font-size:12px;color:var(--dsw-alias-label-tertiary)">Requires Piggy PTY WebSocket shell API (requested in SHELL-REQUESTS.md).</div></div>`;
   }
 
   el.appendChild(body);
@@ -210,64 +208,6 @@ export function renderPluginsPage(
   el.appendChild(wrap);
 }
 
-export function renderSchedulesPage(
-  el: HTMLElement,
-  store: DshStore
-): void {
-  const ui = store.get();
-  const wrap = document.createElement("div");
-  wrap.className = "dsh-page-wrap";
-  const inner = document.createElement("div");
-  inner.className = "dsh-page-inner";
-
-  const head = document.createElement("div");
-  head.className = "dsh-page-head";
-  head.innerHTML = `<h1 class="dsh-page-title">Automation tasks</h1>`;
-  const addBtn = document.createElement("button");
-  addBtn.type = "button";
-  addBtn.className = "dsh-outline-btn";
-  addBtn.textContent = "+ New task";
-  addBtn.onclick = () => {
-    const title = window.prompt("Task title:", "Weekly release summary");
-    if (!title || !title.trim()) return;
-    store.set({
-      schedules: [
-        ...ui.schedules,
-        {
-          id: `sched-${Date.now().toString(36)}`,
-          title: title.trim(),
-          prompt: "Summarize recent changes.",
-          frequency: "Weekly (Mon 09:00)",
-          timezone: "UTC",
-          status: "active",
-          lastRun: "Never",
-          nextRun: "Next Monday 09:00",
-        },
-      ],
-    });
-  };
-  head.appendChild(addBtn);
-  inner.appendChild(head);
-
-  const grid = document.createElement("div");
-  grid.className = "dsh-card-grid";
-  for (const task of ui.schedules) {
-    const card = document.createElement("div");
-    card.className = "dsh-card";
-    card.innerHTML =
-      `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">` +
-        `<strong>${escapeHtml(task.title)}</strong>` +
-        `<span class="dsh-exit-badge">${escapeHtml(task.status)}</span>` +
-      `</div>` +
-      `<div style="font-size:12px;color:var(--dsw-alias-label-secondary)">${escapeHtml(task.frequency)} · ${escapeHtml(task.timezone)}</div>` +
-      `<div style="font-size:12px;color:var(--dsw-alias-label-tertiary)">${escapeHtml(task.prompt)}</div>`;
-    grid.appendChild(card);
-  }
-  inner.appendChild(grid);
-  wrap.appendChild(inner);
-  el.appendChild(wrap);
-}
-
 export function renderSettingsModal(
   parent: HTMLElement,
   shell: PiggyShell,
@@ -292,24 +232,20 @@ export function renderSettingsModal(
   panel.className = "dsh-settings-panel";
   panel.setAttribute("data-dsh-rounded", "");
 
-  // Title cell
   const titleEl = document.createElement("div");
   titleEl.className = "dsh-settings-title";
   titleEl.textContent = "Settings";
   panel.appendChild(titleEl);
 
-  // Left navigation rail
   const nav = document.createElement("nav");
   nav.className = "dsh-settings-nav";
   nav.setAttribute("aria-label", "Settings sections");
 
-  const sections: Array<{ id: SettingsSectionId; label: string; icon: "settings" | "database" | "plugins" | "preset" | "remote" | "keyboard" }> = [
+  // Only sections with real live controls backed by Piggy shell / skin state
+  const sections: Array<{ id: SettingsSectionId; label: string; icon: "settings" | "database" | "plugins" }> = [
     { id: "general", label: "General", icon: "settings" },
     { id: "models", label: "Models", icon: "database" },
     { id: "plugins", label: "Plugins", icon: "plugins" },
-    { id: "presets", label: "Agent presets", icon: "preset" },
-    { id: "remote", label: "Remote connection", icon: "remote" },
-    { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   ];
 
   for (const sec of sections) {
@@ -323,26 +259,9 @@ export function renderSettingsModal(
   }
   panel.appendChild(nav);
 
-  // Header row
   const header = document.createElement("div");
   header.className = "dsh-settings-header";
   const activeMeta = sections.find((s) => s.id === ui.settingsSection) || sections[0];
-  const heading = document.createElement("span");
-  heading.className = "dsh-settings-section-heading";
-  heading.textContent = activeMeta.label;
-  header.appendChild(heading);
-
-  const headRight = document.createElement("div");
-  headRight.style.display = "flex";
-  headRight.style.alignItems = "center";
-  headRight.style.gap = "8px";
-
-  const cfgBtn = document.createElement("button");
-  cfgBtn.type = "button";
-  cfgBtn.className = "dsh-outline-btn dsh-settings-cfg-btn";
-  cfgBtn.textContent = "Open configuration file";
-  cfgBtn.onclick = () => store.showToast("Configuration managed by Piggy runtime");
-  headRight.appendChild(cfgBtn);
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
@@ -350,41 +269,35 @@ export function renderSettingsModal(
   closeBtn.setAttribute("aria-label", "Close");
   closeBtn.innerHTML = svgIcon("close", 16);
   closeBtn.onclick = () => store.set({ settingsOpen: false });
-  headRight.appendChild(closeBtn);
-
-  header.appendChild(headRight);
+  header.appendChild(closeBtn);
   panel.appendChild(header);
 
-  // Options content area
   const options = document.createElement("div");
   options.className = "dsh-settings-options";
 
+  const pageHeading = document.createElement("h2");
+  pageHeading.className = "dsh-settings-page-title";
+  pageHeading.textContent = activeMeta.label;
+  options.appendChild(pageHeading);
+
+  const makeDropdownBtn = (label: string, ariaLabel: string, onClick: () => void): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "dsh-dropdown-btn";
+    b.setAttribute("aria-label", ariaLabel);
+    b.setAttribute("aria-haspopup", "menu");
+    b.innerHTML = `<span>${escapeHtml(label)}</span>${svgIcon("chevron-down", 12)}`;
+    b.onclick = onClick;
+    return b;
+  };
+
   if (ui.settingsSection === "general") {
-    // Group 1: Preferences
+    // Group 1: Preferences (Appearance + Font size — both genuinely change the UI)
     const prefGroup = document.createElement("div");
     prefGroup.innerHTML = `<div class="dsh-settings-group-label">Preferences</div>`;
     const prefCard = document.createElement("div");
     prefCard.className = "dsh-settings-card";
 
-    // Language row
-    const langRow = document.createElement("div");
-    langRow.className = "dsh-settings-row";
-    langRow.innerHTML = `<div class="dsh-settings-row-title">Language</div>`;
-    const langSel = document.createElement("select");
-    langSel.className = "dsh-select-chip";
-    langSel.setAttribute("aria-label", "Language");
-    for (const [val, label] of [["en", "English"], ["zh", "简体中文"], ["ja", "日本語"]]) {
-      const o = document.createElement("option");
-      o.value = val;
-      o.textContent = label;
-      if (ui.language === val) o.selected = true;
-      langSel.appendChild(o);
-    }
-    langSel.onchange = () => store.set({ language: langSel.value });
-    langRow.appendChild(langSel);
-    prefCard.appendChild(langRow);
-
-    // Appearance row (Light / Dark / System 3-card selector)
     const appRow = document.createElement("div");
     appRow.className = "dsh-settings-row";
     appRow.style.flexDirection = "column";
@@ -397,10 +310,17 @@ export function renderSettingsModal(
       const c = document.createElement("button");
       c.type = "button";
       c.className = "dsh-appearance-card";
-      c.dataset.selected = shellState.theme === mode ? "true" : "false";
+      c.dataset.selected = ui.appearanceMode === mode ? "true" : "false";
       c.innerHTML = `${svgIcon(icon, 18)}<span>${label}</span>`;
       c.onclick = () => {
-        if ((mode === "dark" && shellState.theme !== "dark") || (mode === "light" && shellState.theme !== "light")) {
+        store.set({ appearanceMode: mode });
+        const target =
+          mode === "system"
+            ? window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : mode;
+        if (shellState.theme !== target) {
           shell.toggleTheme();
         }
       };
@@ -412,70 +332,73 @@ export function renderSettingsModal(
     appRow.appendChild(appGrid);
     prefCard.appendChild(appRow);
 
-    // Font size row
     const fontRow = document.createElement("div");
     fontRow.className = "dsh-settings-row";
     fontRow.innerHTML = `<div><div class="dsh-settings-row-title">Font size</div><div class="dsh-settings-row-desc">Only affects conversation content</div></div>`;
-    const fontSel = document.createElement("select");
-    fontSel.className = "dsh-select-chip";
-    fontSel.setAttribute("aria-label", "Font size");
-    for (const sz of [12, 13, 14, 15, 16, 18]) {
-      const o = document.createElement("option");
-      o.value = String(sz);
-      o.textContent = `${sz} px`;
-      if (ui.contentFontSize === sz) o.selected = true;
-      fontSel.appendChild(o);
-    }
-    fontSel.onchange = () => store.set({ contentFontSize: Number(fontSel.value) });
-    fontRow.appendChild(fontSel);
+    const stepper = document.createElement("div");
+    stepper.className = "dsh-font-stepper";
+    const numBox = document.createElement("div");
+    numBox.className = "dsh-font-num-box";
+    const numVal = document.createElement("span");
+    numVal.textContent = String(ui.contentFontSize);
+    numBox.appendChild(numVal);
+    const arrows = document.createElement("div");
+    arrows.className = "dsh-step-arrows";
+    const incBtn = document.createElement("button");
+    incBtn.type = "button";
+    incBtn.className = "dsh-step-btn";
+    incBtn.setAttribute("aria-label", "Increase font size");
+    incBtn.textContent = "▲";
+    incBtn.onclick = () => store.set({ contentFontSize: Math.min(22, ui.contentFontSize + 1) });
+    const decBtn = document.createElement("button");
+    decBtn.type = "button";
+    decBtn.className = "dsh-step-btn";
+    decBtn.setAttribute("aria-label", "Decrease font size");
+    decBtn.textContent = "▼";
+    decBtn.onclick = () => store.set({ contentFontSize: Math.max(10, ui.contentFontSize - 1) });
+    arrows.append(incBtn, decBtn);
+    numBox.appendChild(arrows);
+    stepper.appendChild(numBox);
+    const unitSpan = document.createElement("span");
+    unitSpan.style.fontSize = "13px";
+    unitSpan.style.color = "var(--dsw-alias-label-secondary)";
+    unitSpan.textContent = "px";
+    stepper.appendChild(unitSpan);
+    fontRow.appendChild(stepper);
     prefCard.appendChild(fontRow);
+
     prefGroup.appendChild(prefCard);
     options.appendChild(prefGroup);
 
-    // Group 2: Chat experience
+    // Group 2: Chat experience (only controls that change live rendering)
     const chatGroup = document.createElement("div");
     chatGroup.innerHTML = `<div class="dsh-settings-group-label">Chat experience</div>`;
     const chatCard = document.createElement("div");
     chatCard.className = "dsh-settings-card";
 
-    // Default permission
-    const permRow = document.createElement("div");
-    permRow.className = "dsh-settings-row";
-    permRow.innerHTML = `<div><div class="dsh-settings-row-title">Default session permission</div><div class="dsh-settings-row-desc">Choose the default permission mode for new sessions</div></div>`;
-    const permSel = document.createElement("select");
-    permSel.className = "dsh-select-chip";
-    for (const [val, label] of [["workspace-write", "Workspace Write"], ["read-only", "Read-only"], ["full-access", "Full Access"]]) {
-      const o = document.createElement("option");
-      o.value = val;
-      o.textContent = label;
-      if (ui.permissionPreset === val) o.selected = true;
-      permSel.appendChild(o);
-    }
-    permSel.onchange = () => store.set({ permissionPreset: permSel.value as PermissionPreset });
-    permRow.appendChild(permSel);
-    chatCard.appendChild(permRow);
-
-    // Work details
     const detRow = document.createElement("div");
     detRow.className = "dsh-settings-row";
     detRow.innerHTML = `<div><div class="dsh-settings-row-title">Work details</div><div class="dsh-settings-row-desc">Choose how much detail to show for tool calls</div></div>`;
-    const detSel = document.createElement("select");
-    detSel.className = "dsh-select-chip";
-    for (const [val, label] of [["detailed", "Detailed"], ["compact", "Compact"]]) {
-      const o = document.createElement("option");
-      o.value = val;
-      o.textContent = label;
-      if (ui.workDetails === val) o.selected = true;
-      detSel.appendChild(o);
-    }
-    detSel.onchange = () => store.set({ workDetails: detSel.value as WorkDetailsMode });
-    detRow.appendChild(detSel);
+    detRow.appendChild(
+      makeDropdownBtn(ui.workDetails === "detailed" ? "Detailed" : "Compact", "Work details", () => {
+        store.set({ workDetails: ui.workDetails === "detailed" ? "compact" : "detailed" });
+      })
+    );
     chatCard.appendChild(detRow);
 
-    // Developer Tools switch
+    const collRow = document.createElement("div");
+    collRow.className = "dsh-settings-row";
+    collRow.innerHTML = `<div><div class="dsh-settings-row-title">When to Collapse Work Details</div><div class="dsh-settings-row-desc">Choose when to automatically collapse work details</div></div>`;
+    collRow.appendChild(
+      makeDropdownBtn(ui.collapseTiming === "on-completion" ? "After completion" : "Never", "When to Collapse Work Details", () => {
+        store.set({ collapseTiming: ui.collapseTiming === "on-completion" ? "manual" : "on-completion" });
+      })
+    );
+    chatCard.appendChild(collRow);
+
     const devRow = document.createElement("div");
     devRow.className = "dsh-settings-row";
-    devRow.innerHTML = `<div><div class="dsh-settings-row-title">Developer Tools</div><div class="dsh-settings-row-desc">Enable Trajectory inspection tab in conversation header</div></div>`;
+    devRow.innerHTML = `<div><div class="dsh-settings-row-title">Show coding view</div><div class="dsh-settings-row-desc">Shows Trajectory tab in conversation header</div></div>`;
     const devSw = document.createElement("button");
     devSw.type = "button";
     devSw.className = "dsh-switch";
@@ -487,17 +410,48 @@ export function renderSettingsModal(
 
     chatGroup.appendChild(chatCard);
     options.appendChild(chatGroup);
+
+    // Group 3: Interaction and shortcuts
+    const interGroup = document.createElement("div");
+    interGroup.innerHTML = `<div class="dsh-settings-group-label">Interaction and shortcuts</div>`;
+    const interCard = document.createElement("div");
+    interCard.className = "dsh-settings-card";
+
+    const busyRow = document.createElement("div");
+    busyRow.className = "dsh-settings-row";
+    busyRow.innerHTML = `<div><div class="dsh-settings-row-title">Send behavior while busy</div><div class="dsh-settings-row-desc">What Enter and the Send button do while the agent is running</div></div>`;
+    busyRow.appendChild(
+      makeDropdownBtn(ui.busyEnterMode === "queue" ? "Queue" : "Steer", "Send behavior while busy", () => {
+        store.set({ busyEnterMode: ui.busyEnterMode === "queue" ? "steer" : "queue" });
+      })
+    );
+    interCard.appendChild(busyRow);
+
+    const scRow = document.createElement("div");
+    scRow.className = "dsh-settings-row";
+    scRow.innerHTML = `<div><div class="dsh-settings-row-title">Keyboard shortcuts</div><div class="dsh-settings-row-desc">View available shortcuts and input actions</div></div>`;
+    const viewScBtn = document.createElement("button");
+    viewScBtn.type = "button";
+    viewScBtn.className = "dsh-dropdown-btn";
+    viewScBtn.textContent = "View shortcuts";
+    viewScBtn.onclick = () => store.set({ settingsOpen: false, shortcutsOpen: true });
+    scRow.appendChild(viewScBtn);
+    interCard.appendChild(scRow);
+
+    interGroup.appendChild(interCard);
+    options.appendChild(interGroup);
   } else if (ui.settingsSection === "models") {
     const card = document.createElement("div");
     card.className = "dsh-settings-card";
     const models = shellState.models || [];
     if (models.length === 0) {
-      card.innerHTML = `<div class="dsh-settings-row"><div class="dsh-settings-row-title">Default model</div><span style="color:var(--dsw-alias-label-tertiary)">${escapeHtml(shellState.activeModel || "pig-default")}</span></div>`;
+      card.innerHTML = `<div class="dsh-settings-row"><div class="dsh-settings-row-title">Active model</div><span style="color:var(--dsw-alias-label-tertiary)">${escapeHtml(shellState.activeModel || "None configured")}</span></div>`;
     } else {
       for (const m of models) {
         const row = document.createElement("div");
         row.className = "dsh-settings-row";
-        row.innerHTML = `<div><div class="dsh-settings-row-title">${escapeHtml(m.id)}</div><div class="dsh-settings-row-desc">${escapeHtml(m.provider || "PiG")}</div></div>`;
+        const ctxNote = m.context ? ` · ${m.context} context` : "";
+        row.innerHTML = `<div><div class="dsh-settings-row-title">${escapeHtml(m.id)}</div><div class="dsh-settings-row-desc">${escapeHtml((m.provider || "PiG") + ctxNote)}</div></div>`;
         const pick = document.createElement("button");
         pick.type = "button";
         pick.className = "dsh-outline-btn";
@@ -511,48 +465,16 @@ export function renderSettingsModal(
   } else if (ui.settingsSection === "plugins") {
     const card = document.createElement("div");
     card.className = "dsh-settings-card";
-    card.innerHTML = `<div class="dsh-settings-row"><div><div class="dsh-settings-row-title">Loaded Plugins (${(shellState.loadedPlugins || []).length})</div><div class="dsh-settings-row-desc">Manage plugins on the full Plugins page</div></div></div>`;
-    options.appendChild(card);
-  } else if (ui.settingsSection === "presets") {
-    const card = document.createElement("div");
-    card.className = "dsh-settings-card";
-    for (const preset of ["Standard mode", "Plan mode"]) {
-      const row = document.createElement("div");
-      row.className = "dsh-settings-row";
-      row.innerHTML = `<div class="dsh-settings-row-title">${preset}</div>`;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "dsh-outline-btn";
-      btn.textContent = ui.agentPreset === preset ? "Active" : "Use";
-      btn.onclick = () => store.set({ agentPreset: preset, planMode: preset === "Plan mode" });
-      row.appendChild(btn);
-      card.appendChild(row);
-    }
-    options.appendChild(card);
-  } else if (ui.settingsSection === "remote") {
-    const card = document.createElement("div");
-    card.className = "dsh-settings-card";
-    card.innerHTML = `<div class="dsh-settings-row"><div><div class="dsh-settings-row-title">Remote Connection</div><div class="dsh-settings-row-desc">Served via Piggy local HTTP server (QR pairing requires remoteConnection shell API).</div></div></div>`;
-    options.appendChild(card);
-  } else if (ui.settingsSection === "shortcuts") {
-    const card = document.createElement("div");
-    card.className = "dsh-settings-card";
-    const list: Array<[string, string]> = [
-      ["Toggle left sidebar", "⌘⌥B / Ctrl+Alt+B"],
-      ["Toggle right sidebar", "⌘⇧B / Ctrl+Shift+B"],
-      ["New session", "⌘⌥N / Ctrl+Alt+N"],
-      ["Search sessions", "⌘⌥K / Ctrl+Alt+K"],
-      ["Open workspace files", "⌘⌥P / Ctrl+Alt+P"],
-      ["Toggle Settings", "⌘⌥, / Ctrl+Alt+,"],
-      ["Keyboard shortcuts", "⌘/ / Ctrl+/"],
-      ["Close modal", "Esc"],
-    ];
-    for (const [desc, keys] of list) {
-      const row = document.createElement("div");
-      row.className = "dsh-settings-row";
-      row.innerHTML = `<div class="dsh-settings-row-title">${desc}</div><span class="dsh-menu-shortcut">${keys}</span>`;
-      card.appendChild(row);
-    }
+    const row = document.createElement("div");
+    row.className = "dsh-settings-row";
+    row.innerHTML = `<div><div class="dsh-settings-row-title">Loaded Plugins (${(shellState.loadedPlugins || []).length})</div><div class="dsh-settings-row-desc">Open the Plugins page to inspect or reload plugins</div></div>`;
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "dsh-outline-btn";
+    openBtn.textContent = "Open Plugins";
+    openBtn.onclick = () => store.set({ settingsOpen: false, activeMainPanel: "plugins" });
+    row.appendChild(openBtn);
+    card.appendChild(row);
     options.appendChild(card);
   }
 

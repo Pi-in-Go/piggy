@@ -1282,14 +1282,14 @@ export const OPENCODE_SKIN_CSS = `
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 12vh;
+  padding-top: 150px;
   z-index: 100;
 }
 
 [data-skin="opencode.app"] .oc-palette {
-  width: min(560px, calc(100vw - 24px));
+  width: min(680px, calc(100vw - 32px));
   max-height: 460px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--v2-background-bg-base);
   box-shadow: var(--v2-elevation-overlay);
   display: flex;
@@ -1807,8 +1807,10 @@ export const OPENCODE_SKIN_CSS = `
 [data-skin="opencode.app"] .oc-code-copy-btn { width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--v2-text-text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 [data-skin="opencode.app"] .oc-code-copy-btn:hover { background: var(--v2-background-bg-layer-02); color: var(--v2-text-text-base); }
 [data-skin="opencode.app"] .oc-code-block pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+[data-skin="opencode.app"] .oc-chord-hint { position: fixed; right: 16px; bottom: 16px; z-index: 130; padding: 6px 10px; border-radius: 8px; background: var(--v2-background-bg-layer-01); border: 1px solid var(--v2-border-border-base); box-shadow: var(--v2-elevation-floating); font-size: 12px; font-weight: 530; color: var(--v2-text-text-base); display: inline-flex; align-items: center; gap: 6px; }
+[data-skin="opencode.app"] .oc-tab[data-dragging="true"] { opacity: 0.45; }
+[data-skin="opencode.app"] .oc-tab[data-drop-target="true"] { box-shadow: inset 2px 0 0 var(--v2-background-bg-accent); }
 [data-skin="opencode.app"] .oc-palette-empty { padding: 24px; text-align: center; color: var(--v2-text-text-faint); font-size: 13px; }
-[data-skin="opencode.app"] .oc-palette { width: min(680px, calc(100vw - 24px)); }
 
 /* Responsive breakpoints: tablet <=1023px, mobile <=767px */
 @media (max-width: 1023px) {
@@ -1858,6 +1860,9 @@ export const OPENCODE_SKIN_CSS = `
 }
 
 @media (max-width: 767px) {
+  [data-skin="opencode.app"] .oc-overlay-scrim {
+    padding-top: 122px;
+  }
   [data-skin="opencode.app"] .oc-chrome-root {
     display: none;
   }

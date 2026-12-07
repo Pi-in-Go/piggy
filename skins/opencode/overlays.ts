@@ -711,6 +711,50 @@ export function attachKeybinds(
       }
       return;
     }
+    if (mod && !e.shiftKey && !e.altKey && (key === "[" || key === "]")) {
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if (tag !== "input" && tag !== "textarea") {
+        e.preventDefault();
+        const uiCur = store.get();
+        const nextIdx = key === "[" ? uiCur.navIndex - 1 : uiCur.navIndex + 1;
+        const entry = uiCur.navHistory[nextIdx];
+        if (entry) {
+          store.set({ view: entry.view, activeTabId: entry.tabId, navIndex: nextIdx });
+        }
+        return;
+      }
+    }
+    if (mod && e.altKey && (key === "[" || key === "]")) {
+      const turns = Array.from(document.querySelectorAll<HTMLElement>('[data-opencode-msg="user"]'));
+      if (turns.length > 0) {
+        e.preventDefault();
+        const sc = document.querySelector<HTMLElement>("[data-opencode-timeline]");
+        const curTop = sc ? sc.scrollTop : 0;
+        const target = key === "["
+          ? [...turns].reverse().find((t) => t.offsetTop < curTop - 10) || turns[0]
+          : turns.find((t) => t.offsetTop > curTop + 10) || turns[turns.length - 1];
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    }
+    // Two-stroke chord engine (g -> h home, g -> s settings, g -> n new session; Esc cancels)
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    if (tag !== "input" && tag !== "textarea" && !mod && !e.altKey) {
+      const pending = store.get().pendingChord;
+      if (pending === "g") {
+        if (key === "escape") {
+          store.set({ pendingChord: null });
+          return;
+        }
+        store.set({ pendingChord: null });
+        if (key === "h") { e.preventDefault(); store.set({ view: "home" }); return; }
+        if (key === "s") { e.preventDefault(); store.set({ view: "settings" }); return; }
+        if (key === "n") { e.preventDefault(); onNewSession(); return; }
+      } else if (key === "g" && !e.shiftKey) {
+        store.set({ pendingChord: "g" });
+        return;
+      }
+    }
     if (mod && e.shiftKey && key === "d") {
       e.preventDefault();
       void cycleThinkingLevel(shell, store);

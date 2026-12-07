@@ -53,6 +53,9 @@ export interface OpenCodeUIState {
   timelineSearchOpen: boolean;
   timelineSearchQuery: string;
   composerMode: "normal" | "shell";
+  pendingChord: string | null;
+  navHistory: Array<{ view: OpenCodeView; tabId: string | null }>;
+  navIndex: number;
   composerPopover: null | { kind: "mention" | "slash"; query: string };
   // Preferences (persisted locally — only ones that actually take effect)
   followUpBehavior: "steer" | "queue";
@@ -133,6 +136,9 @@ export function createOpenCodeStore(): OpenCodeStore {
     composerText: "",
     followUpBehavior: saved.followUpBehavior || "steer",
     wrapLines: saved.wrapLines ?? true,
+    pendingChord: null,
+    navHistory: [{ view: "home", tabId: null }],
+    navIndex: 0,
     toasts: [],
     modHeld: false,
   };

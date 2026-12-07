@@ -167,9 +167,38 @@ function renderChrome(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore):
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "oc-tab";
+    btn.draggable = true;
     btn.dataset.active = String(ui.activeTabId === tab.id && (ui.view === "session" || ui.view === "draft"));
     btn.setAttribute("data-opencode-tab", tab.id);
-
+    btn.ondragstart = (e) => {
+      btn.dataset.dragging = "true";
+      e.dataTransfer?.setData("text/plain", tab.id);
+    };
+    btn.ondragend = () => {
+      delete btn.dataset.dragging;
+    };
+    btn.ondragover = (e) => {
+      e.preventDefault();
+      btn.dataset.dropTarget = "true";
+    };
+    btn.ondragleave = () => {
+      delete btn.dataset.dropTarget;
+    };
+    btn.ondrop = (e) => {
+      e.preventDefault();
+      delete btn.dataset.dropTarget;
+      const fromId = e.dataTransfer?.getData("text/plain");
+      if (!fromId || fromId === tab.id) return;
+      store.set((prev) => {
+        const list = prev.tabs.slice();
+        const fromIdx = list.findIndex((t) => t.id === fromId);
+        const toIdx = list.findIndex((t) => t.id === tab.id);
+        if (fromIdx === -1 || toIdx === -1) return {};
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return { tabs: list };
+      });
+    };
     if (ui.modHeld && idx < 9) {
       const num = document.createElement("span");
       num.className = "oc-tab-num";
@@ -458,6 +487,13 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore, 
     () => openNewDraft(store)
   );
   renderModelDialog(el, shell, store);
+  if (ui.pendingChord) {
+    const hint = document.createElement("div");
+    hint.className = "oc-chord-hint";
+    hint.setAttribute("data-opencode-chord-hint", "1");
+    hint.textContent = `${ui.pendingChord} … (h home, s settings, n new, Esc cancel)`;
+    el.appendChild(hint);
+  }
   renderToasts(el, store);
 }
 

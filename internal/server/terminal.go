@@ -29,6 +29,7 @@ const (
 type TerminalInfo struct {
 	ID        string `json:"id"`
 	CWD       string `json:"cwd"`
+	Shell     string `json:"shell,omitempty"`
 	Cols      int    `json:"cols"`
 	Rows      int    `json:"rows"`
 	CreatedAt string `json:"createdAt"`
@@ -376,6 +377,7 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 			info: TerminalInfo{
 				ID:        id,
 				CWD:       cwd,
+				Shell:     pty.shell,
 				Cols:      req.Cols,
 				Rows:      req.Rows,
 				CreatedAt: time.Now().UTC().Format(time.RFC3339),

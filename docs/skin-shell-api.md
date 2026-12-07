@@ -99,9 +99,9 @@ export interface ToolCallItem {
   metadata?: Record<string, any>;
   diffStats?: DiffStats;
   diagnostics?: ToolDiagnostic[];
-  childSessionId?: string;
+  startedAt?: string; // RFC3339Nano measured on tool_start; absent when not measured
+  endedAt?: string;   // RFC3339Nano measured on tool_end; absent when not measured
 }
-
 // Added optional fields on ChatMessage:
 kind?: "user" | "assistant" | "shell" | "notice" | "compaction" | "error" | "retry";
 tokens?: TokenUsage;
@@ -177,6 +177,7 @@ registerSkin({
 export interface TerminalInfo {
   id: string;
   cwd: string;
+  shell?: string; // resolved shell binary actually started
   cols: number;
   rows: number;
   createdAt: string;

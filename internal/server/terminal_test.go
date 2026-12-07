@@ -213,7 +213,9 @@ func TestTerminalPTYLifecycle(t *testing.T) {
 	if err := json.Unmarshal(raw, &opened); err != nil || opened.ID == "" || opened.Ticket == "" {
 		t.Fatalf("decode open terminal: %v body=%s", err, string(raw))
 	}
-
+	if strings.TrimSpace(opened.Term.Shell) == "" {
+		t.Fatalf("expected non-empty TerminalInfo.Shell, got %+v", opened.Term)
+	}
 	u, _ := url.Parse(ts.URL)
 	wsBase := "ws://" + u.Host
 	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}

@@ -447,6 +447,44 @@ html, body {
   color: var(--accent);
   text-decoration: underline;
 }
+.pg-code {
+  position: relative;
+}
+.pg-code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.3;
+}
+.pg-code-copy:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.pg-view-error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--err);
+  background: rgba(244, 148, 140, 0.12);
+  color: var(--err);
+  font-size: 12.5px;
+}
+.pg-view-error details {
+  margin-top: 6px;
+}
+.pg-view-error pre {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
 .piggy-home-tile {
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
@@ -466,6 +504,24 @@ html, body {
 @media (max-width: 980px) {
   .pg-body { grid-template-columns: 1fr; }
   .pg-sidebar, .pg-inspector { display: none; }
+}
+@media (max-width: 768px) {
+  .piggy-chrome-bar {
+    min-height: 48px !important;
+    height: auto !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+    gap: 4px !important;
+  }
+  .piggy-chrome-bar [data-connection="connected"] {
+    display: none !important;
+  }
+  .piggy-chrome-bar [data-piggy-brand] {
+    flex-shrink: 0 !important;
+  }
+  .piggy-chrome-bar [data-piggy-brand] span {
+    font-size: 13px !important;
+  }
 }
 `
 
@@ -527,11 +583,11 @@ export interface DurableConversation {
 export interface TerminalInfo {
   id: string;
   cwd: string;
+  shell?: string;
   cols: number;
   rows: number;
   createdAt: string;
 }
-
 export interface OpenTerminalResult {
   id: string;
   wsUrl: string;
@@ -575,8 +631,9 @@ export interface ToolCallItem {
   diffStats?: DiffStats;
   diagnostics?: ToolDiagnostic[];
   childSessionId?: string;
+  startedAt?: string;
+  endedAt?: string;
 }
-
 export interface InteractiveOption {
   id: string;
   label: string;
@@ -1965,6 +2022,7 @@ function createPiggyShell(): PiggyShell & {
                 status: "running",
                 metadata: ev.metadata || undefined,
                 childSessionId: ev.childSessionId || undefined,
+                startedAt: typeof ev.startedAt === "string" && ev.startedAt ? ev.startedAt : undefined,
               };
               setState((prev) => ({
                 messages: prev.messages.map((m) =>
@@ -1989,6 +2047,7 @@ function createPiggyShell(): PiggyShell & {
                     diffStats: ev.diffStats || undefined,
                     diagnostics: Array.isArray(ev.diagnostics) ? ev.diagnostics : undefined,
                     childSessionId: ev.childSessionId || (idx >= 0 ? list[idx].childSessionId : undefined),
+                    endedAt: typeof ev.endedAt === "string" && ev.endedAt ? ev.endedAt : undefined,
                   };
                   if (idx >= 0) list[idx] = updated;
                   else list.push(updated);
@@ -2527,7 +2586,20 @@ function createPiggyShell(): PiggyShell & {
         const cleanup = v.render(hostEl, { shell, state, slot, pluginName: v.pluginName });
         if (typeof cleanup === "function") renderCleanups.set(key, cleanup);
       } catch (err) {
-        hostEl.textContent = "Plugin render error (" + v.id + "): " + String(err);
+        const errBox = document.createElement("div");
+        errBox.className = "pg-view-error";
+        errBox.setAttribute("role", "alert");
+        const title = document.createElement("strong");
+        title.textContent = "Plugin render error (" + v.id + ")";
+        const det = document.createElement("details");
+        const sum = document.createElement("summary");
+        sum.textContent = "Details";
+        const pre = document.createElement("pre");
+        pre.textContent = err instanceof Error ? (err.stack || err.message) : String(err);
+        det.append(sum, pre);
+        errBox.append(title, det);
+        hostEl.innerHTML = "";
+        hostEl.append(errBox);
       }
     }
     return slotViews.length;
@@ -2937,12 +3009,31 @@ function createPiggyShell(): PiggyShell & {
       paneA.appendChild(renderAdminPaneNode(node.a, insViews, totalLeaves));
 
       const handle = document.createElement("div");
-      handle.title = "Drag to resize panes";
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", isRow ? "vertical" : "horizontal");
+      handle.setAttribute("aria-valuemin", "10");
+      handle.setAttribute("aria-valuemax", "90");
+      handle.setAttribute("aria-valuenow", String(Math.round(node.ratio * 100)));
+      handle.tabIndex = 0;
+      handle.title = "Drag or use Arrow keys to resize panes";
       handle.style.cssText = isRow
-        ? "width:6px;flex-shrink:0;cursor:col-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;"
-        : "height:6px;flex-shrink:0;cursor:row-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;";
+        ? "width:6px;flex-shrink:0;cursor:col-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;outline:none;"
+        : "height:6px;flex-shrink:0;cursor:row-resize;background:var(--border);opacity:0.6;transition:opacity 0.12s;outline:none;";
       handle.onmouseenter = () => { handle.style.opacity = "1"; handle.style.background = "var(--accent)"; };
       handle.onmouseleave = () => { handle.style.opacity = "0.6"; handle.style.background = "var(--border)"; };
+      handle.addEventListener("keydown", (ev: KeyboardEvent) => {
+        let delta = 0;
+        if (isRow && ev.key === "ArrowLeft") delta = -0.05;
+        else if (isRow && ev.key === "ArrowRight") delta = 0.05;
+        else if (!isRow && ev.key === "ArrowUp") delta = -0.05;
+        else if (!isRow && ev.key === "ArrowDown") delta = 0.05;
+        if (delta === 0) return;
+        ev.preventDefault();
+        const nextRatio = Math.min(0.9, Math.max(0.1, node.ratio + delta));
+        adminLayout = updateSplitRatio(adminLayout, node.id, nextRatio);
+        saveAdminLayout(adminLayout);
+        scheduleRender();
+      });
 
       const paneB = document.createElement("div");
       paneB.style.cssText = "min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;flex:" + (1 - node.ratio) + " 1 0%;";
@@ -2957,9 +3048,10 @@ function createPiggyShell(): PiggyShell & {
           const span = isRow ? rect.width : rect.height;
           if (span <= 0) return;
           const pos = isRow ? (moveEv.clientX - rect.left) : (moveEv.clientY - rect.top);
-          latestRatio = Math.min(0.8, Math.max(0.2, pos / span));
+          latestRatio = Math.min(0.9, Math.max(0.1, pos / span));
           paneA.style.flex = latestRatio + " 1 0%";
           paneB.style.flex = (1 - latestRatio) + " 1 0%";
+          handle.setAttribute("aria-valuenow", String(Math.round(latestRatio * 100)));
         };
         const onUp = (upEv: PointerEvent) => {
           handle.removeEventListener("pointermove", onMove);

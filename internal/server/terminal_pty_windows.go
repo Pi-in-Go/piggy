@@ -8,7 +8,9 @@ const ptySupported = false
 
 var errPTYUnsupported = errors.New("integrated PTY terminal is unsupported on Windows (ConPTY not yet implemented)")
 
-type ptyHandle struct{}
+type ptyHandle struct {
+	shell string
+}
 
 func startPTY(cwd string, env []string, cols, rows int) (*ptyHandle, error) {
 	return nil, errPTYUnsupported

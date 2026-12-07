@@ -106,6 +106,8 @@ type StreamEvent struct {
 	ContextUsage   *ContextUsage   `json:"contextUsage,omitempty"`
 	DurationMs     *int64          `json:"durationMs,omitempty"`
 	TimestampMs    int64           `json:"timestampMs,omitempty"`
+	StartedAt      string          `json:"startedAt,omitempty"`
+	EndedAt        string          `json:"endedAt,omitempty"`
 	Retry          *RetryInfo      `json:"retry,omitempty"`
 	Request        *PendingRequest `json:"request,omitempty"`
 	RequestID      string          `json:"requestId,omitempty"`
@@ -410,7 +412,16 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		if ev.TimestampMs == 0 {
 			ev.TimestampMs = now.UnixMilli()
 		}
-		if ev.Type == "message_end" {
+		switch ev.Type {
+		case "tool_start":
+			if ev.StartedAt == "" {
+				ev.StartedAt = now.UTC().Format(time.RFC3339Nano)
+			}
+		case "tool_end":
+			if ev.EndedAt == "" {
+				ev.EndedAt = now.UTC().Format(time.RFC3339Nano)
+			}
+		case "message_end":
 			dur := now.Sub(turnStart).Milliseconds()
 			if dur < 0 {
 				dur = 0

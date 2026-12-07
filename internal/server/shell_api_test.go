@@ -239,22 +239,33 @@ esac
 		foundText := false
 		foundDiffStats := false
 		foundTokens := false
+		foundToolTiming := false
+		var sawToolStart, sawToolEnd bool
 		for _, ev := range events {
 			if ev.Type == "text_delta" && strings.Contains(ev.Text, wantText) {
 				foundText = true
 			}
-			if ev.Type == "tool_end" && ev.DiffStats != nil && ev.DiffStats.Additions == 2 && ev.DiffStats.Deletions == 1 {
-				foundDiffStats = true
+			if ev.Type == "tool_start" && ev.StartedAt != "" {
+				sawToolStart = true
+			}
+			if ev.Type == "tool_end" {
+				if ev.EndedAt != "" {
+					sawToolEnd = true
+				}
+				if ev.DiffStats != nil && ev.DiffStats.Additions == 2 && ev.DiffStats.Deletions == 1 {
+					foundDiffStats = true
+				}
 			}
 			if ev.Type == "message_end" && ev.Tokens != nil && ev.Tokens.Input == 10 && ev.Tokens.Output == 5 && ev.Cost != nil && *ev.Cost > 0 {
 				foundTokens = true
 			}
 		}
+		foundToolTiming = sawToolStart && sawToolEnd
 		if !foundText {
 			t.Fatalf("choice=%s: expected text %q in events: %+v", choice, wantText, events)
 		}
-		if choice == "once" && (!foundDiffStats || !foundTokens) {
-			t.Fatalf("expected structured diffStats=%v and tokens=%v in stream events", foundDiffStats, foundTokens)
+		if choice == "once" && (!foundDiffStats || !foundTokens || !foundToolTiming) {
+			t.Fatalf("expected structured diffStats=%v, tokens=%v, toolTiming=%v in stream events", foundDiffStats, foundTokens, foundToolTiming)
 		}
 	}
 

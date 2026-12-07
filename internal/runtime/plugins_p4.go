@@ -360,6 +360,9 @@ export default defineFacet(() => {
 
 			// Connection indicator
 			const connChip = document.createElement("span");
+			connChip.setAttribute("role", "status");
+			connChip.setAttribute("aria-live", "polite");
+			connChip.dataset.connection = "connected";
 			connChip.title = "Connected to local Piggy Chord runtime";
 			connChip.style.cssText =
 				"display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;" +
@@ -370,7 +373,6 @@ export default defineFacet(() => {
 			const connText = document.createElement("span");
 			connText.textContent = "Connected";
 			connChip.append(connDot, connText);
-
 			const themeBtn = document.createElement("button");
 			themeBtn.type = "button";
 			themeBtn.style.cssText =
@@ -478,6 +480,8 @@ export default defineFacet(() => {
 					: (chordActive ? "var(--accent)" : "var(--text-dim)");
 				connDot.style.background = chordActive ? "var(--accent)" : "var(--text-dim)";
 				connText.textContent = chordActive ? "Connected" : "Offline";
+				connChip.dataset.connection = chordActive ? "connected" : "offline";
+				connChip.setAttribute("aria-label", chordActive ? "Connected" : "Offline");
 				if (!reloadBtn.disabled) {
 					if (dirtyList.length > 0) {
 						reloadLabel.textContent = "Apply (" + dirtyList.length + ")";
@@ -839,7 +843,7 @@ export default defineFacet(() => {
 				{
 					id: "plugins",
 					title: "Plugins & Live Reload",
-					subtitle: "20 Chord plugins · piggy apply",
+					subtitle: "Chord plugins · piggy apply",
 					icon: "⚡",
 					action: () => openAdminTab("plugins"),
 				},
@@ -2263,11 +2267,8 @@ function renderBasicMarkdown(text: string): string {
 			const idx = codeBlocks.length;
 			const trimmedCode = String(code).replace(/\n$/, "");
 			const cls = lang ? ' class="language-' + lang + '"' : "";
-			const copyBtnHTML =
-				'<button type="button" class="pg-code-copy" title="Copy code block" ' +
-				'style="position:absolute;top:6px;right:6px;background:var(--bg-elev);color:var(--text-muted);' +
-				'border:1px solid var(--border);border-radius:5px;padding:2px 7px;font-size:10.5px;font-weight:600;cursor:pointer;line-height:1.3;">Copy</button>';
-			codeBlocks.push('<pre class="pg-code" style="position:relative;">' + copyBtnHTML + '<code' + cls + ">" + trimmedCode + "</code></pre>");
+			const copyBtnHTML = '<button type="button" class="pg-code-copy" title="Copy code block">Copy</button>';
+			codeBlocks.push('<pre class="pg-code">' + copyBtnHTML + '<code' + cls + ">" + trimmedCode + "</code></pre>");
 			return "\n@@CB" + idx + "@@\n";
 		},
 	);
@@ -2401,10 +2402,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 	const cwd = (st && st.cwd) ? String(st.cwd) : "";
 	const sessionPath = (st && st.activeSessionPath) ? String(st.activeSessionPath) : "";
 	const model = (st && st.activeModel) ? String(st.activeModel) : "";
-	const thinking = (() => {
-		if (st && typeof st.activeThinking === "string" && st.activeThinking) return st.activeThinking;
-		try { return localStorage.getItem("piggy.thinking") || ""; } catch { return ""; }
-	})();
+	const thinking = (st && typeof st.thinkingLevel === "string" && st.thinkingLevel) ? st.thinkingLevel : "";
 	if (sh && typeof sh.setRoute === "function" && st && st.activeRoute !== "coding") {
 		sh.setRoute("coding");
 	}
@@ -2442,7 +2440,7 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		const resp = await fetch("/api/chat/stream", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model, thinking, durableConversationId }),
+			body: JSON.stringify({ harness, prompt: trimmed, cwd, sessionPath, model, thinkingLevel: thinking, durableConversationId }),
 		});
 		const runHeader = resp.headers.get("X-Piggy-Run-ID");
 		if (runHeader) {
@@ -3018,6 +3016,8 @@ export default defineFacet(() => {
 			headerExtBannerSlot.className = "piggy-transcript-banner-ext";
 			headerExtBannerSlot.style.cssText = "display:flex;flex-direction:column;flex-shrink:0;";
 			const timeline = document.createElement("div");
+			timeline.setAttribute("role", "log");
+			timeline.setAttribute("aria-label", "Conversation transcript");
 			timeline.style.cssText =
 				"flex:1;min-height:0;overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;gap:20px;";
 			const jumpLatestBtn = document.createElement("button");
@@ -4094,34 +4094,34 @@ export default defineFacet(() => {
 			thinkingSelect.style.cssText =
 				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
 				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:130px;outline:none;";
-			for (const lvl of [
-				{ value: "", label: "Default" },
-				{ value: "off", label: "off" },
-				{ value: "minimal", label: "minimal" },
-				{ value: "low", label: "low" },
-				{ value: "medium", label: "medium" },
-				{ value: "high", label: "high" },
-				{ value: "xhigh", label: "xhigh" },
-			]) {
-				const opt = document.createElement("option");
-				opt.value = lvl.value;
-				opt.textContent = lvl.label;
-				thinkingSelect.append(opt);
-			}
-			try {
-				const savedThinking = localStorage.getItem("piggy.thinking") || "";
-				if (Array.from(thinkingSelect.options).some((o) => o.value === savedThinking)) {
-					thinkingSelect.value = savedThinking;
+
+			const syncThinking = (st: any) => {
+				const levels: string[] = Array.isArray(st?.thinkingLevels) ? st.thinkingLevels : [];
+				if (levels.length === 0) {
+					thinkingWrap.style.display = "none";
+					thinkingSelect.innerHTML = "";
+					return;
 				}
-			} catch {}
-			thinkingSelect.onchange = () => {
-				const val = thinkingSelect.value;
-				try { localStorage.setItem("piggy.thinking", val); } catch {}
-				if (sh && typeof sh.setState === "function") {
-					sh.setState({ activeThinking: val } as any);
+				thinkingWrap.style.display = "flex";
+				thinkingSelect.innerHTML = "";
+				for (const lvl of levels) {
+					const opt = document.createElement("option");
+					opt.value = lvl;
+					opt.textContent = lvl;
+					thinkingSelect.append(opt);
 				}
+				const active = typeof st?.thinkingLevel === "string" && levels.includes(st.thinkingLevel)
+					? st.thinkingLevel
+					: levels[0];
+				thinkingSelect.value = active;
 			};
 
+			thinkingSelect.onchange = () => {
+				const val = thinkingSelect.value;
+				if (sh && typeof sh.setThinkingLevel === "function") {
+					void sh.setThinkingLevel(val).catch(() => {});
+				}
+			};
 			const syncModels = (st: any) => {
 				const list = Array.isArray(st?.models) ? st.models : [];
 				const active = typeof st?.activeModel === "string" ? st.activeModel : "";
@@ -4279,11 +4279,13 @@ export default defineFacet(() => {
 				const st = sh.getState();
 				syncModels(st);
 				syncHarnesses(st);
+				syncThinking(st);
 			}
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
 					syncModels(st);
 					syncHarnesses(st);
+					syncThinking(st);
 					syncControls();
 					const nextKey = getDraftKey(st);
 					if (nextKey !== currentDraftKey) {

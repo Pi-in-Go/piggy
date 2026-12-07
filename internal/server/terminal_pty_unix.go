@@ -19,6 +19,7 @@ const ptySupported = true
 type ptyHandle struct {
 	master *os.File
 	cmd    *exec.Cmd
+	shell  string
 }
 
 func startPTY(cwd string, env []string, cols, rows int) (*ptyHandle, error) {
@@ -55,7 +56,7 @@ func startPTY(cwd string, env []string, cols, rows int) (*ptyHandle, error) {
 	}
 	_ = slave.Close()
 
-	return &ptyHandle{master: master, cmd: cmd}, nil
+	return &ptyHandle{master: master, cmd: cmd, shell: shell}, nil
 }
 
 func defaultShell() string {

@@ -395,8 +395,8 @@ export default defineFacet(() => {
 
 			const inspectorBtn = document.createElement("button");
 			inspectorBtn.type = "button";
+			inspectorBtn.dataset.piggyInspectorBtn = "";
 			inspectorBtn.textContent = "Inspector";
-			inspectorBtn.title = "Toggle right workspace inspector";
 			inspectorBtn.style.cssText =
 				"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
 				"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
@@ -2306,10 +2306,11 @@ function renderBasicMarkdown(text: string): string {
 
 	const formatInline = (s: string): string =>
 		s
-			.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+			.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+			.replace(/~~([^~]+)~~/g, "<del>$1</del>")
 			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-			.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
-
+			.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
+			.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
 	const lines = withInlineCodes.split("\n");
 	const out: string[] = [];
 	let i = 0;
@@ -2321,22 +2322,63 @@ function renderBasicMarkdown(text: string): string {
 			i++;
 			continue;
 		}
+		if (/^(?:---+|\*\*\*+|___+)\s*$/.test(line.trim())) {
+			out.push("<hr>");
+			i++;
+			continue;
+		}
 		const h3 = line.match(/^###\s+(.+)$/);
 		if (h3) {
-			out.push("<h3>" + formatInline(h3[1]) + "</h3>");
+			out.push("<h4>" + formatInline(h3[1]) + "</h4>");
 			i++;
 			continue;
 		}
 		const h2 = line.match(/^##\s+(.+)$/);
 		if (h2) {
-			out.push("<h2>" + formatInline(h2[1]) + "</h2>");
+			out.push("<h3>" + formatInline(h2[1]) + "</h3>");
 			i++;
 			continue;
 		}
 		const h1 = line.match(/^#\s+(.+)$/);
 		if (h1) {
-			out.push("<h1>" + formatInline(h1[1]) + "</h1>");
+			out.push("<h2>" + formatInline(h1[1]) + "</h2>");
 			i++;
+			continue;
+		}
+		// GFM pipe tables (upstream stand-ins/markdown.tsx tableOf)
+		if (
+			line.includes("|") &&
+			i + 1 < lines.length &&
+			/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(lines[i + 1])
+		) {
+			const splitRow = (r: string) =>
+				r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+			const headers = splitRow(line);
+			const aligns = splitRow(lines[i + 1]).map((sep) => {
+				const l = sep.startsWith(":");
+				const r = sep.endsWith(":");
+				return l && r ? "center" : r ? "right" : l ? "left" : "";
+			});
+			i += 2;
+			const rows: string[][] = [];
+			while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+				rows.push(splitRow(lines[i]));
+				i++;
+			}
+			const ths = headers
+				.map((h, idx) => "<th" + (aligns[idx] ? ' align="' + aligns[idx] + '"' : "") + ">" + formatInline(h) + "</th>")
+				.join("");
+			const trs = rows
+				.map(
+					(r) =>
+						"<tr>" +
+						r
+							.map((c, idx) => "<td" + (aligns[idx] ? ' align="' + aligns[idx] + '"' : "") + ">" + formatInline(c) + "</td>")
+							.join("") +
+						"</tr>",
+				)
+				.join("");
+			out.push("<table><thead><tr>" + ths + "</tr></thead><tbody>" + trs + "</tbody></table>");
 			continue;
 		}
 		if (/^&gt;\s?/.test(line)) {
@@ -2371,6 +2413,8 @@ function renderBasicMarkdown(text: string): string {
 			i < lines.length &&
 			!/^@@CB(\d+)@@$/.test(lines[i]) &&
 			!/^#{1,3}\s+/.test(lines[i]) &&
+			!/^(?:---+|\*\*\*+|___+)\s*$/.test(lines[i].trim()) &&
+			!(lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(lines[i + 1])) &&
 			!/^&gt;\s?/.test(lines[i]) &&
 			!/^[-*]\s+/.test(lines[i]) &&
 			!/^\d+\.\s+/.test(lines[i])
@@ -3244,14 +3288,27 @@ export default defineFacet(() => {
 				}
 			};
 			mountTranscriptHeaderExts();
-			const formatShortTime = (raw?: string): string => {
-				if (!raw) return "";
+			const formatShortTime = (raw?: string): { label: string; iso: string } | null => {
+				if (!raw) return null;
 				try {
 					const d = new Date(raw);
-					if (isNaN(d.getTime())) return "";
-					return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+					if (isNaN(d.getTime())) return null;
+					const now = new Date();
+					const dayStart = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+					const days = Math.round((dayStart(now) - dayStart(d)) / 86400000);
+					const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+					let label = hm;
+					if (days === 1) label = "Yesterday " + hm;
+					else if (days > 1 && days < 7) label = d.toLocaleDateString([], { weekday: "short" }) + " " + hm;
+					else if (days >= 7) {
+						const opts: Intl.DateTimeFormatOptions = d.getFullYear() === now.getFullYear()
+							? { day: "numeric", month: "short" }
+							: { day: "numeric", month: "short", year: "numeric" };
+						label = d.toLocaleDateString([], opts) + " " + hm;
+					}
+					return { label, iso: d.toISOString() };
 				} catch {
-					return "";
+					return null;
 				}
 			};
 
@@ -3330,11 +3387,12 @@ export default defineFacet(() => {
 				}
 				if (turn.thinking) {
 					const details = document.createElement("details");
+					details.dataset.transcriptThought = "";
 					details.style.cssText =
 						"align-self:flex-start;max-width:100%;padding:5px 10px;border:1px solid var(--border);" +
 						"border-radius:9px;background:var(--bg-elev);font-size:12px;color:var(--text-muted);";
 					const summary = document.createElement("summary");
-					summary.textContent = "Thinking";
+					summary.textContent = "Thought";
 					summary.style.cssText = "cursor:pointer;font-weight:600;user-select:none;";
 					const pre = document.createElement("pre");
 					pre.textContent = turn.thinking;
@@ -3345,14 +3403,36 @@ export default defineFacet(() => {
 				}
 
 				if (turn.tools.length > 0) {
-					const toolsRow = document.createElement("div");
-					toolsRow.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-					for (const tc of turn.tools) {
-						toolsRow.append(mountToolCard(tc, shNow));
+					const runningCount = turn.tools.filter((tc) => tc.status === "running").length;
+					const failedCount = turn.tools.filter((tc) => tc.status === "err").length;
+					if (turn.tools.length > 1) {
+						const ticker = document.createElement("details");
+						ticker.className = "pg-activity-ticker";
+						ticker.dataset.transcriptActivity = "";
+						if (runningCount > 0) ticker.open = true;
+						const sum = document.createElement("summary");
+						const counts = new Map<string, number>();
+						for (const tc of turn.tools) {
+							const k = tc.name.toLowerCase();
+							counts.set(k, (counts.get(k) || 0) + 1);
+						}
+						const parts = Array.from(counts.entries()).map(([n, c]) => (c > 1 ? c + " " + n : n));
+						sum.textContent = (runningCount > 0 ? "Running " : "Used ") + parts.join(", ") +
+							(failedCount > 0 ? " · " + failedCount + " failed" : "");
+						const list = document.createElement("div");
+						list.className = "pg-activity-ticker-list";
+						for (const tc of turn.tools) {
+							list.append(mountToolCard(tc, shNow));
+						}
+						ticker.append(sum, list);
+						wrap.append(ticker);
+					} else {
+						const toolsRow = document.createElement("div");
+						toolsRow.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+						toolsRow.append(mountToolCard(turn.tools[0], shNow));
+						wrap.append(toolsRow);
 					}
-					wrap.append(toolsRow);
 				}
-
 				const prose = document.createElement("div");
 				prose.className = "pg-prose";
 				prose.style.cssText =
@@ -3373,6 +3453,7 @@ export default defineFacet(() => {
 					const footer = document.createElement("div");
 					footer.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:2px;";
 
+					const keepFocus = (ev: Event) => ev.preventDefault();
 					const copyBtn = document.createElement("button");
 					copyBtn.type = "button";
 					copyBtn.textContent = "Copy";
@@ -3380,6 +3461,8 @@ export default defineFacet(() => {
 					copyBtn.style.cssText =
 						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
 						"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+					copyBtn.onpointerdown = keepFocus;
+					copyBtn.onmousedown = keepFocus;
 					copyBtn.onclick = () => {
 						copyTextToClipboard(turn.text, () => {
 							copyBtn.textContent = "Copied";
@@ -3388,11 +3471,14 @@ export default defineFacet(() => {
 					};
 					const quoteBtn = document.createElement("button");
 					quoteBtn.type = "button";
+					quoteBtn.dataset.transcriptQuote = "";
 					quoteBtn.textContent = "Quote";
 					quoteBtn.title = "Quote this answer in composer";
 					quoteBtn.style.cssText =
 						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
 						"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+					quoteBtn.onpointerdown = keepFocus;
+					quoteBtn.onmousedown = keepFocus;
 					quoteBtn.onclick = () => {
 						const ta = document.querySelector<HTMLTextAreaElement>("textarea");
 						if (!ta) return;
@@ -3404,6 +3490,14 @@ export default defineFacet(() => {
 					};
 
 					footer.append(copyBtn, quoteBtn);
+					const ft = formatShortTime(turn.timestamp);
+					if (ft) {
+						const timeEl = document.createElement("time");
+						timeEl.dateTime = ft.iso;
+						timeEl.textContent = ft.label;
+						timeEl.style.cssText = "margin-left:auto;font-size:11px;color:var(--text-dim);";
+						footer.append(timeEl);
+					}
 					wrap.append(footer);
 				}
 			};
@@ -3425,12 +3519,13 @@ export default defineFacet(() => {
 				headLabel.style.fontWeight = "600";
 				head.append(headLabel);
 
-				const timeText = formatShortTime(turn.timestamp);
-				if (timeText) {
-					const timeSpan = document.createElement("span");
-					timeSpan.textContent = timeText;
-					timeSpan.style.fontSize = "11px";
-					head.append(timeSpan);
+				const timeInfo = formatShortTime(turn.timestamp);
+				if (timeInfo) {
+					const timeEl = document.createElement("time");
+					timeEl.dateTime = timeInfo.iso;
+					timeEl.textContent = timeInfo.label;
+					timeEl.style.fontSize = "11px";
+					head.append(timeEl);
 				}
 
 				if (activeDurId && turn.entryId) {
@@ -4283,7 +4378,8 @@ export default defineFacet(() => {
 						}
 					}
 				}
-				if (e.key === "Enter" && !e.shiftKey) {
+				const isCoarsePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+				if (e.key === "Enter" && !e.shiftKey && (!isCoarsePointer || e.metaKey || e.ctrlKey)) {
 					e.preventDefault();
 					submit();
 				} else if (e.key === "Escape" && textarea.value === "" && transcriptState.streaming) {
@@ -4292,27 +4388,88 @@ export default defineFacet(() => {
 				}
 			};
 
+			const approvalDock = document.createElement("div");
+			approvalDock.className = "pg-approval-dock";
+			approvalDock.dataset.approvalDock = "";
+			approvalDock.style.display = "none";
+			const syncApprovals = (st: any) => {
+				const list = Array.isArray(st?.pendingApprovals) ? st.pendingApprovals : [];
+				approvalDock.innerHTML = "";
+				if (list.length === 0) {
+					approvalDock.style.display = "none";
+					return;
+				}
+				approvalDock.style.display = "flex";
+				for (const req of list) {
+					const card = document.createElement("div");
+					card.className = "pg-approval-card";
+					const titleEl = document.createElement("div");
+					titleEl.textContent = req.title || (req.toolName ? "Approve tool: " + req.toolName : "Approval requested");
+					titleEl.style.cssText = "font-size:13px;font-weight:600;color:var(--text);";
+					card.append(titleEl);
+					if (req.description || req.command) {
+						const desc = document.createElement("div");
+						desc.textContent = req.description || req.command;
+						desc.style.cssText = "font-size:12px;color:var(--text-muted);font-family:var(--mono);white-space:pre-wrap;";
+						card.append(desc);
+					}
+					const actions = document.createElement("div");
+					actions.className = "pg-approval-actions";
+					if (req.kind === "clarify" && Array.isArray(req.choices) && req.choices.length > 0) {
+						for (const ch of req.choices) {
+							const b = document.createElement("button");
+							b.type = "button";
+							b.className = "pg-approval-btn";
+							b.textContent = String(ch.label || ch.value || ch);
+							b.onclick = () => { if (sh?.respondClarify) void sh.respondClarify(req.id, ch.value ?? ch); };
+							actions.append(b);
+						}
+					} else {
+						const mk = (label: string, choice: "once" | "session" | "deny", cls: string) => {
+							const b = document.createElement("button");
+							b.type = "button";
+							b.className = "pg-approval-btn " + cls;
+							b.textContent = label;
+							b.onclick = () => { if (sh?.respondApproval) void sh.respondApproval(req.id, choice); };
+							return b;
+						};
+						actions.append(
+							mk("Approve once", "once", "pg-approval-btn-primary"),
+							mk("Approve for session", "session", ""),
+							mk("Deny", "deny", "pg-approval-btn-danger"),
+						);
+					}
+					card.append(actions);
+					approvalDock.append(card);
+				}
+			};
+
 			const syncControls = () => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
 				const isStreaming = Boolean(transcriptState.streaming || (st && st.streaming));
-				sendBtn.disabled = isStreaming;
-				sendBtn.style.opacity = isStreaming ? "0.6" : "1";
-				stopBtn.style.display = isStreaming ? "inline-block" : "none";
+				const empty = textarea.value.trim() === "";
+				const showStop = isStreaming && empty;
+				stopBtn.style.display = showStop ? "inline-block" : "none";
+				sendBtn.style.display = showStop ? "none" : "inline-block";
+				sendBtn.disabled = isStreaming && empty;
+				sendBtn.style.opacity = isStreaming && !empty ? "0.85" : "1";
 			};
+			textarea.addEventListener("input", syncControls);
 
 			if (sh && typeof sh.getState === "function") {
 				const st = sh.getState();
 				syncModels(st);
 				syncHarnesses(st);
 				syncThinking(st);
+				syncApprovals(st);
 			}
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
 					syncModels(st);
 					syncHarnesses(st);
 					syncThinking(st);
+					syncApprovals(st);
 					syncControls();
-					const nextKey = getDraftKey(st);
 					if (nextKey !== currentDraftKey) {
 						if (draftTimer !== null) {
 							window.clearTimeout(draftTimer);
@@ -4330,9 +4487,8 @@ export default defineFacet(() => {
 			box.append(textarea, stopBtn, sendBtn);
 			boxWrap.append(acPopup, box);
 			inner.append(boxWrap, toolbar);
-			wrap.append(inner);
+			wrap.append(approvalDock, inner);
 			el.append(wrap);
-
 			return () => {
 				closeAc();
 				if (draftTimer !== null) {

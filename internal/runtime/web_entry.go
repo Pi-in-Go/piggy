@@ -500,6 +500,97 @@ html, body {
   border-color: var(--border) !important;
   background: var(--bg-hover) !important;
 }
+.pg-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.pg-prose th, .pg-prose td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+.pg-prose th {
+  background: var(--bg-elev);
+  font-weight: 600;
+}
+.pg-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+.pg-prose del {
+  opacity: 0.72;
+}
+.pg-activity-ticker {
+  align-self: flex-start;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  padding: 6px 10px;
+}
+.pg-activity-ticker > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+}
+.pg-activity-ticker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pg-approval-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.pg-approval-card {
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pg-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pg-approval-btn {
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.pg-approval-btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.pg-approval-btn-danger {
+  color: var(--err);
+  border-color: var(--err);
+}
 
 @media (max-width: 980px) {
   .pg-body { grid-template-columns: 1fr; }
@@ -509,18 +600,20 @@ html, body {
   .piggy-chrome-bar {
     min-height: 48px !important;
     height: auto !important;
-    padding-left: 10px !important;
-    padding-right: 10px !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
     gap: 4px !important;
   }
   .piggy-chrome-bar [data-connection="connected"],
   .piggy-chrome-bar [data-piggy-apply-pill],
-  .piggy-chrome-bar .piggy-chrome-toolbar-slot {
+  .piggy-chrome-bar [data-piggy-inspector-btn],
+  .piggy-chrome-bar .piggy-chrome-toolbar-slot,
+  .piggy-chrome-bar .piggy-breadcrumb {
     display: none !important;
   }
   .piggy-chrome-bar nav[aria-label="App switcher"] button {
-    padding: 3px 7px !important;
-    font-size: 11.5px !important;
+    padding: 3px 6px !important;
+    font-size: 11px !important;
   }
   .piggy-chrome-bar [data-piggy-brand] {
     flex-shrink: 0 !important;

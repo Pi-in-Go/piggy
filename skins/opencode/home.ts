@@ -197,6 +197,8 @@ export function renderHomeScreen(
 
       for (const s of items) {
         const pName = projectNameOf(s, st.cwd);
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "oc-project-row-wrap";
         const row = document.createElement("button");
         row.type = "button";
         row.className = "oc-session-row";
@@ -208,9 +210,52 @@ export function renderHomeScreen(
           <span class="oc-session-row-time">${escapeHtml(relativeTime(s.updatedAt))}</span>
         `;
         row.onclick = () => onOpenSession(s);
-        grp.appendChild(row);
+        rowWrap.appendChild(row);
+
+        if (typeof shell.renameSession === "function") {
+          const renBtn = document.createElement("button");
+          renBtn.type = "button";
+          renBtn.className = "oc-project-row-action";
+          renBtn.setAttribute("aria-label", "Rename session");
+          renBtn.title = "Rename session";
+          renBtn.innerHTML = iconSvg("pencil-line", 13);
+          renBtn.onclick = (e) => {
+            e.stopPropagation();
+            const next = window.prompt("Rename session:", s.title || "");
+            if (next && next.trim()) void shell.renameSession(s.id, next.trim());
+          };
+          rowWrap.appendChild(renBtn);
+        }
+        if (typeof shell.archiveSession === "function") {
+          const archBtn = document.createElement("button");
+          archBtn.type = "button";
+          archBtn.className = "oc-project-row-action";
+          archBtn.setAttribute("aria-label", "Archive session");
+          archBtn.title = "Archive session";
+          archBtn.innerHTML = iconSvg("archive", 13);
+          archBtn.onclick = (e) => {
+            e.stopPropagation();
+            void shell.archiveSession(s.id, true);
+            store.toast("Session archived", "info");
+          };
+          rowWrap.appendChild(archBtn);
+        }
+        if (typeof shell.deleteSession === "function") {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "oc-project-row-action";
+          delBtn.setAttribute("aria-label", "Delete session");
+          delBtn.title = "Delete session";
+          delBtn.innerHTML = iconSvg("trash", 13);
+          delBtn.onclick = (e) => {
+            e.stopPropagation();
+            void shell.deleteSession(s.id);
+            store.toast("Session deleted", "warning");
+          };
+          rowWrap.appendChild(delBtn);
+        }
+        grp.appendChild(rowWrap);
       }
-      sessCol.appendChild(grp);
     }
   }
 

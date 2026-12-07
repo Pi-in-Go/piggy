@@ -25,24 +25,51 @@ import { renderComposer, renderSessionScreen } from "./session";
 import { createOpenCodeStore, type OpenCodeStore, type OpenTab } from "./state";
 import { OPENCODE_SKIN_CSS } from "./styles";
 import { HARNESS_ID, OPENCODE_DARK_TOKENS, OPENCODE_LIGHT_TOKENS, SKIN_ID } from "./tokens";
-
-let adoptedSheet: CSSStyleSheet | null = null;
-
-function ensureAdoptedStylesheet(): void {
-  if (typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) return;
-  if (!adoptedSheet) {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(OPENCODE_SKIN_CSS);
-    adoptedSheet = sheet;
-  }
-  if (!document.adoptedStyleSheets.includes(adoptedSheet)) {
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, adoptedSheet];
-  }
+function buildFontFaceCss(shell: PiggyShell): string {
+  if (typeof shell.pluginAssetUrl !== "function") return "";
+  const inter = shell.pluginAssetUrl("@piggy/skin-opencode", "Inter.ttf");
+  const monoReg = shell.pluginAssetUrl("@piggy/skin-opencode", "OpenMono-Regular-latin.woff2");
+  const monoBold = shell.pluginAssetUrl("@piggy/skin-opencode", "OpenMono-Bold-latin.woff2");
+  const monoItal = shell.pluginAssetUrl("@piggy/skin-opencode", "OpenMono-Italic-latin.woff2");
+  return `
+@font-face {
+  font-family: "Inter";
+  src: url("${inter}") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
-
-function removeAdoptedStylesheet(): void {
-  if (!adoptedSheet || !("adoptedStyleSheets" in document)) return;
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== adoptedSheet);
+@font-face {
+  font-family: "OpenMono";
+  src: url("${monoReg}") format("woff2");
+  font-weight: 100 599;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 96.5%;
+  descent-override: 28.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "OpenMono";
+  src: url("${monoBold}") format("woff2");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 96.5%;
+  descent-override: 28.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "OpenMono";
+  src: url("${monoItal}") format("woff2");
+  font-weight: 100 599;
+  font-style: italic;
+  font-display: swap;
+  ascent-override: 96.5%;
+  descent-override: 28.5%;
+  line-gap-override: 0%;
+}
+`;
 }
 
 function syncColorSchemeAttr(theme: "dark" | "light"): void {
@@ -97,9 +124,7 @@ function closeTab(store: OpenCodeStore, tabId: string): void {
 function renderChrome(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
   const st = shell.getState();
   const ui = store.get();
-  ensureAdoptedStylesheet();
   syncColorSchemeAttr(st.theme);
-
   const vertical = ui.tabLayout !== "horizontal";
   el.innerHTML = "";
   el.className = "oc-chrome-root";
@@ -385,12 +410,9 @@ function renderVerticalSidebar(
 function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
   const st = shell.getState();
   const ui = store.get();
-  ensureAdoptedStylesheet();
   syncColorSchemeAttr(st.theme);
-
   const vertical = ui.tabLayout !== "horizontal";
   el.innerHTML = "";
-  el.className = "oc-shell";
   el.setAttribute("data-opencode-shell", "1");
   el.dataset.noTopbar = String(vertical);
 
@@ -436,12 +458,14 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore):
   renderToasts(el, store);
 }
 
-export default defineFacet(() => {
+export default defineFacet((host) => {
   const store = createOpenCodeStore();
   const disposers: Array<() => void> = [];
 
   const win = globalThis as unknown as { __opencodeSkinStore?: OpenCodeStore };
   win.__opencodeSkinStore = store;
+
+  const fullCss = buildFontFaceCss(host.shell) + "\n" + OPENCODE_SKIN_CSS;
 
   disposers.push(
     registerSkin({
@@ -453,7 +477,7 @@ export default defineFacet(() => {
         dark: OPENCODE_DARK_TOKENS,
         light: OPENCODE_LIGHT_TOKENS,
       },
-      css: OPENCODE_SKIN_CSS,
+      css: fullCss,
       slots: {
         chrome(el: HTMLElement, ctx: ViewContext) {
           renderChrome(el, ctx.shell, store);
@@ -468,12 +492,16 @@ export default defineFacet(() => {
           renderLayout(el, ctx.shell, store);
           const unsubStore = store.subscribe(() => renderLayout(el, ctx.shell, store));
           const unsubShell = ctx.shell.subscribe(() => renderLayout(el, ctx.shell, store));
+          const onInteractive = () => renderLayout(el, ctx.shell, store);
+          window.addEventListener("piggy:interactive-request", onInteractive);
+          window.addEventListener("piggy:interactive-resolved", onInteractive);
           const unbindKeys = attachKeybinds(ctx.shell, store, () => openNewDraft(store));
           return () => {
             unsubStore();
             unsubShell();
+            window.removeEventListener("piggy:interactive-request", onInteractive);
+            window.removeEventListener("piggy:interactive-resolved", onInteractive);
             unbindKeys();
-            removeAdoptedStylesheet();
           };
         },
       },
@@ -510,7 +538,6 @@ export default defineFacet(() => {
 
   return () => {
     for (const d of disposers) d();
-    removeAdoptedStylesheet();
     delete win.__opencodeSkinStore;
   };
 });

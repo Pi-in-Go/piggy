@@ -93,6 +93,8 @@ function renderFileEditCard(tc: ToolCallItem): HTMLElement {
         ? `-${String(args.old_string)}\n+${String(args.new_string)}`
         : tc.output || "";
   const parsed = countDiffLines(diffSource);
+  const addCount = typeof tc.diffStats?.additions === "number" ? tc.diffStats.additions : parsed.add;
+  const delCount = typeof tc.diffStats?.deletions === "number" ? tc.diffStats.deletions : parsed.del;
   const card = document.createElement("div");
   card.className = "oc-tool-card";
   card.setAttribute("data-opencode-tool-card", tc.name.toLowerCase());
@@ -111,8 +113,8 @@ function renderFileEditCard(tc: ToolCallItem): HTMLElement {
       <span>${escapeHtml(dir)}<strong>${escapeHtml(base)}</strong></span>
     </span>
     <span class="oc-diff-stat">
-      <span class="oc-diff-add">+${parsed.add}</span>
-      <span class="oc-diff-del">-${parsed.del}</span>
+      <span class="oc-diff-add">+${addCount}</span>
+      <span class="oc-diff-del">-${delCount}</span>
       ${iconSvg("chevron-grabber-vertical", 14)}
     </span>
   `;
@@ -331,17 +333,19 @@ export function renderComposer(
   host.innerHTML = "";
 
   // Composer docks replace the composer when an interactive permission/question/elicitation request is active
-  if (ui.composerDock) {
-    const dock = ui.composerDock;
+  const pendingList = typeof shell.getPendingRequests === "function" ? shell.getPendingRequests() : st.pendingRequests || [];
+  const liveReq = pendingList[0];
+  if (liveReq) {
     const card = document.createElement("div");
     card.className = "oc-dock-card";
-    card.setAttribute("data-opencode-dock", dock.kind);
-    if (dock.kind === "permission") {
+    const dockKind = liveReq.kind === "approval" ? "permission" : liveReq.kind === "clarify" || liveReq.kind === "question" ? "question" : "elicitation";
+    card.setAttribute("data-opencode-dock", dockKind);
+    if (dockKind === "permission") {
       card.innerHTML = `
         <div class="oc-dock-hdr">
-          <span>${iconSvg("shield", 15)} Permission requested: ${escapeHtml(dock.tool)}</span>
+          <span>${iconSvg("shield", 15)} Permission requested: ${escapeHtml(liveReq.toolName || liveReq.title || "Tool")}</span>
         </div>
-        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(dock.description)}</div>
+        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(liveReq.prompt || liveReq.toolArgs || liveReq.title || "")}</div>
       `;
       const actions = document.createElement("div");
       actions.className = "oc-dock-actions";
@@ -350,7 +354,7 @@ export function renderComposer(
       reject.className = "oc-btn-danger";
       reject.textContent = "Reject";
       reject.onclick = () => {
-        store.set({ composerDock: null });
+        void shell.respondApproval(liveReq.id, "reject");
         store.toast("Permission rejected", "warning");
       };
       const once = document.createElement("button");
@@ -358,7 +362,7 @@ export function renderComposer(
       once.className = "oc-btn-neutral";
       once.textContent = "Allow once";
       once.onclick = () => {
-        store.set({ composerDock: null });
+        void shell.respondApproval(liveReq.id, "once");
         store.toast("Allowed once", "success");
       };
       const always = document.createElement("button");
@@ -366,52 +370,82 @@ export function renderComposer(
       always.className = "oc-btn-accent";
       always.textContent = "Always allow";
       always.onclick = () => {
-        store.set({ composerDock: null });
+        void shell.respondApproval(liveReq.id, "always");
         store.toast("Always allowed", "success");
       };
       actions.append(reject, once, always);
       card.appendChild(actions);
-    } else if (dock.kind === "question") {
-      const q = dock.questions[0];
+    } else if (dockKind === "question") {
       card.innerHTML = `
-        <div class="oc-dock-hdr"><span>${escapeHtml(q?.header || "Question")}</span></div>
-        <div style="font-size:13px;">${escapeHtml(q?.prompt || "")}</div>
+        <div class="oc-dock-hdr"><span>${escapeHtml(liveReq.title || "Question")}</span></div>
+        <div style="font-size:13px;">${escapeHtml(liveReq.prompt || "")}</div>
       `;
+      const opts = liveReq.options || [];
+      const selected = opts[0]?.id || "";
+      const customInput = document.createElement("input");
+      customInput.type = "text";
+      customInput.placeholder = "Type a custom answer...";
+      customInput.className = "oc-select";
+      customInput.style.width = "100%";
+      if (opts.length > 0) {
+        const optWrap = document.createElement("div");
+        optWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+        for (const o of opts) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "oc-btn-neutral";
+          b.textContent = o.label;
+          b.onclick = () => {
+            void shell.respondClarify(liveReq.id, o.id);
+            store.toast("Answer submitted", "success");
+          };
+          optWrap.appendChild(b);
+        }
+        card.appendChild(optWrap);
+      }
+      if (liveReq.allowCustom !== false) card.appendChild(customInput);
       const actions = document.createElement("div");
       actions.className = "oc-dock-actions";
       const dismiss = document.createElement("button");
       dismiss.type = "button";
       dismiss.className = "oc-btn-neutral";
       dismiss.textContent = "Dismiss";
-      dismiss.onclick = () => store.set({ composerDock: null });
+      dismiss.onclick = () => void shell.cancelRequest(liveReq.id);
       const submit = document.createElement("button");
       submit.type = "button";
       submit.className = "oc-btn-accent";
       submit.textContent = "Submit";
       submit.onclick = () => {
-        store.set({ composerDock: null });
+        const ans = customInput.value.trim() || selected;
+        void shell.respondClarify(liveReq.id, ans);
         store.toast("Answer submitted", "success");
       };
       actions.append(dismiss, submit);
       card.appendChild(actions);
     } else {
       card.innerHTML = `
-        <div class="oc-dock-hdr"><span>${escapeHtml(dock.title)}</span></div>
-        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(dock.description || "")}</div>
+        <div class="oc-dock-hdr"><span>${escapeHtml(liveReq.title || "Input requested")}</span></div>
+        <div style="font-size:12.5px;color:var(--v2-text-text-muted);">${escapeHtml(liveReq.prompt || "")}</div>
       `;
+      const valInput = document.createElement("input");
+      valInput.type = "text";
+      valInput.className = "oc-select";
+      valInput.style.width = "100%";
+      valInput.placeholder = "Enter response...";
+      card.appendChild(valInput);
       const actions = document.createElement("div");
       actions.className = "oc-dock-actions";
       const dismiss = document.createElement("button");
       dismiss.type = "button";
       dismiss.className = "oc-btn-neutral";
       dismiss.textContent = "Cancel";
-      dismiss.onclick = () => store.set({ composerDock: null });
+      dismiss.onclick = () => void shell.cancelRequest(liveReq.id);
       const submit = document.createElement("button");
       submit.type = "button";
       submit.className = "oc-btn-accent";
       submit.textContent = "Submit";
       submit.onclick = () => {
-        store.set({ composerDock: null });
+        void shell.respondForm(liveReq.id, { value: valInput.value.trim() });
         store.toast("Form submitted", "success");
       };
       actions.append(dismiss, submit);
@@ -437,7 +471,16 @@ export function renderComposer(
         ? [
             { label: "/model", detail: "Select model", run: () => store.set({ paletteOpen: true, composerPopover: null }) },
             { label: "/agent", detail: "Cycle agent", run: () => cycleAgent(store) },
-            { label: "/compact", detail: "Compact session context", run: () => { store.toast("Compaction queued", "info"); store.set({ composerPopover: null, composerText: "" }); } },
+            {
+              label: "/compact",
+              detail: "Compact session context",
+              run: () => {
+                const id = st.activeDurableId || st.activeSessionId;
+                if (id && typeof shell.compactSession === "function") void shell.compactSession(id);
+                store.toast("Compaction requested", "info");
+                store.set({ composerPopover: null, composerText: "" });
+              },
+            },
             { label: "/review", detail: "Toggle review side panel", run: () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen, composerPopover: null, composerText: "" })) },
             { label: "/settings", detail: "Open settings", run: () => store.set({ view: "settings", composerPopover: null, composerText: "" }) },
           ].filter((it) => it.label.includes(q) || it.detail.toLowerCase().includes(q))
@@ -498,8 +541,10 @@ export function renderComposer(
   const doSubmit = async () => {
     const text = textarea.value.trim();
     if (!text) return;
-    if (st.streaming) {
-      store.toast(ui.followUpBehavior === "steer" ? "Steering queued" : "Follow-up queued", "info");
+    if (st.streaming && st.activeRunId && typeof shell.steerRun === "function") {
+      store.set({ composerText: "", composerPopover: null });
+      await shell.steerRun(st.activeRunId, text, ui.followUpBehavior);
+      store.toast(ui.followUpBehavior === "steer" ? "Steering sent" : "Follow-up queued", "info");
       return;
     }
     const prompt = ui.composerMode === "shell" ? `! ${text}` : text;
@@ -511,9 +556,9 @@ export function renderComposer(
       model: st.activeModel || undefined,
       sessionPath: st.activeSessionPath || undefined,
       durableConversationId: st.activeDurableId || undefined,
+      interactive: true,
     });
   };
-
   textarea.oninput = () => {
     const val = textarea.value;
     let pop: OpenCodeUIState["composerPopover"] = null;
@@ -764,10 +809,17 @@ export function renderSessionScreen(
       more.type = "button";
       more.className = "oc-msg-more";
       more.setAttribute("aria-label", "More actions");
+      more.title = "Copy or revert to this turn";
       more.innerHTML = iconSvg("dot-grid", 14);
       more.onclick = () => {
-        navigator.clipboard?.writeText(msg.content || "").catch(() => {});
-        store.toast("Message copied", "success");
+        const convId = st.activeDurableId || st.activeSessionId;
+        if (convId && msg.entryId && typeof shell.revertTurn === "function") {
+          void shell.revertTurn(convId, msg.entryId);
+          store.toast("Reverted to turn", "info");
+        } else {
+          navigator.clipboard?.writeText(msg.content || "").catch(() => {});
+          store.toast("Message copied", "success");
+        }
       };
       bubble.append(span, more);
       wrap.appendChild(bubble);
@@ -781,16 +833,23 @@ export function renderSessionScreen(
       timeline.appendChild(wrap);
       continue;
     }
-    if (msg.role === "system") {
+    if (msg.role === "system" || msg.kind === "notice" || msg.kind === "compaction" || msg.kind === "error" || msg.kind === "retry") {
       const notice = document.createElement("div");
-      notice.setAttribute("data-opencode-msg", "notice");
-      notice.style.cssText =
-        "font-size:12px;color:var(--v2-text-text-faint);padding:4px 0;border-top:1px solid var(--v2-border-border-muted);";
-      notice.textContent = msg.content || "";
+      notice.setAttribute("data-opencode-msg", msg.kind || "notice");
+      const isErr = msg.kind === "error";
+      const isRetry = msg.kind === "retry";
+      notice.style.cssText = isErr
+        ? "font-size:12.5px;color:var(--v2-state-fg-danger);background:var(--v2-state-bg-danger);border:1px solid var(--v2-state-border-danger);border-radius:8px;padding:8px 12px;"
+        : isRetry
+          ? "font-size:12.5px;color:var(--v2-state-fg-warning);background:var(--v2-state-bg-warning);border:1px solid var(--v2-state-border-warning);border-radius:8px;padding:8px 12px;"
+          : "font-size:12px;color:var(--v2-text-text-faint);padding:4px 0;border-top:1px solid var(--v2-border-border-muted);";
+      notice.textContent =
+        isRetry && msg.retry
+          ? `Retrying (attempt ${msg.retry.attempt})${msg.retry.message ? `: ${msg.retry.message}` : ""}`
+          : msg.content || "";
       timeline.appendChild(notice);
       continue;
     }
-
     // Assistant message: optional thinking block, grouped tool calls, markdown body, copy action
     const asst = document.createElement("div");
     asst.className = "oc-msg-assistant";
@@ -837,9 +896,16 @@ export function renderSessionScreen(
         store.toast("Response copied", "success");
       };
       actions.appendChild(copyBtn);
+      if (msg.tokens && (msg.tokens.input || msg.tokens.output)) {
+        const usage = document.createElement("span");
+        usage.setAttribute("data-opencode-msg-usage", "1");
+        usage.style.cssText = "font-size:11.5px;color:var(--v2-text-text-faint);font-variant-numeric:tabular-nums;";
+        const costTxt = typeof msg.cost === "number" && msg.cost > 0 ? ` · $${msg.cost.toFixed(4)}` : "";
+        usage.textContent = `${msg.tokens.input || 0} in / ${msg.tokens.output || 0} out${costTxt}`;
+        actions.appendChild(usage);
+      }
       asst.appendChild(actions);
     }
-
     timeline.appendChild(asst);
   }
 
@@ -916,9 +982,37 @@ export function renderSessionScreen(
     const content = document.createElement("div");
     content.style.cssText = "flex:1;min-height:0;overflow-y:auto;padding:12px;";
     if (ui.sidePanelTab === "review") {
-      content.innerHTML = st.gitDiff
+      const gitBar = document.createElement("div");
+      gitBar.setAttribute("data-opencode-review-git-bar", "1");
+      gitBar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;";
+      const mkGitBtn = (label: string, fn: () => Promise<unknown>) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "oc-btn-neutral";
+        b.textContent = label;
+        b.onclick = () => {
+          void fn().then(() => store.toast(`Git: ${label}`, "success"));
+        };
+        return b;
+      };
+      if (typeof shell.gitStage === "function") gitBar.appendChild(mkGitBtn("Stage all", () => shell.gitStage(".")));
+      if (typeof shell.gitUnstage === "function") gitBar.appendChild(mkGitBtn("Unstage all", () => shell.gitUnstage(".")));
+      if (typeof shell.gitDiscard === "function") gitBar.appendChild(mkGitBtn("Discard", () => shell.gitDiscard(".")));
+      if (typeof shell.gitCommit === "function") {
+        gitBar.appendChild(
+          mkGitBtn("Commit", () => {
+            const m = window.prompt("Commit message:");
+            if (!m) return Promise.resolve();
+            return shell.gitCommit(m, { stageAll: true });
+          })
+        );
+      }
+      content.appendChild(gitBar);
+      const diffWrap = document.createElement("div");
+      diffWrap.innerHTML = st.gitDiff
         ? `<pre style="margin:0;font-family:var(--font-family-mono);font-size:12px;white-space:pre-wrap;">${escapeHtml(st.gitDiff)}</pre>`
         : `<div style="color:var(--v2-text-text-faint);font-size:12.5px;">No uncommitted changes.</div>`;
+      content.appendChild(diffWrap);
     } else if (ui.sidePanelTab === "files") {
       for (const f of (st.workspaceFiles || []).slice(0, 80)) {
         const row = document.createElement("button");

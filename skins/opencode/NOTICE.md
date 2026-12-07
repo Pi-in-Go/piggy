@@ -16,6 +16,15 @@ Design tokens, SVG icon glyphs, layout geometry, and interaction patterns were p
 | `session.ts` | `packages/app/src/session/screen.tsx`, `packages/session-ui/src/timeline/`, `packages/session-ui/src/tools/tool-renderer.tsx`, `packages/app/src/composer/` | MIT | Clean-room TypeScript DOM implementation of grouped timeline, tool cards, composer, and interactive docks. |
 | `overlays.ts` | `packages/app/src/shell/commands/dialog.tsx`, `packages/app/src/settings/shell.tsx` | MIT | Clean-room TypeScript DOM implementation of Command Palette, Settings navigation/tabs, and web-honourable keybinds. |
 
-## Fonts
+## Bundled Fonts
 
-- **Inter** (variable sans-serif, SIL OFL 1.1) and **OpenMono** (Iosevka-based monospace, SIL OFL 1.1; `packages/app/public/assets/OpenMono-OFL.txt`, Copyright (c) 2015–2026 Renzhi Li, 2025 Ahmed Hatem, 2026 Anomaly) are both licensed under SIL OFL 1.1, which permits bundling. Because Piggy's external plugin loader compiles TypeScript entrypoints without serving static plugin font assets yet (see `SHELL-REQUESTS.md`), `tokens.ts` references `"Inter"` and `"OpenMono"` first in the font stacks and falls back cleanly to system UI sans (`ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`) and system monospace (`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`).
+Both upstream fonts are licensed under the **SIL Open Font License, Version 1.1**, which permits bundling and redistribution with copyright and full licence text intact. Embedded OpenType `name` table entries (IDs 0, 13, 14) were inspected directly on the upstream font binaries before bundling under `skins/opencode/assets/` and serving via `shell.pluginAssetUrl`:
+
+- **Inter** (`assets/Inter.ttf`, full licence in `assets/Inter-OFL.txt`):
+  - Upstream path: `packages/app/public/assets/Inter.ttf`
+  - Embedded `name` ID 0: `Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)`
+  - Embedded `name` ID 13/14: `SIL Open Font License, Version 1.1` (`https://openfontlicense.org`)
+- **OpenMono** (`assets/OpenMono-{Regular,Bold,Italic}-latin.woff2`, full licence in `assets/OpenMono-OFL.txt`):
+  - Upstream paths: `packages/app/src/assets/fonts/OpenMono-{Regular,Bold,Italic}-latin.woff2`, `packages/app/public/assets/OpenMono-OFL.txt`
+  - Embedded `name` ID 0: `Copyright 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net). Copyright 2025, Ahmed Hatem (https://github.com/ahatem). Copyright 2026, Anomaly.`
+  - Licence: SIL Open Font License, Version 1.1 (with exact upstream metric overrides `ascent-override: 96.5%; descent-override: 28.5%; line-gap-override: 0%`).

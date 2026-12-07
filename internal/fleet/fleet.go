@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,42 @@ type Harness struct {
 	Description  string    `json:"description"`
 	Capabilities []string  `json:"capabilities"`
 	Accent       string    `json:"accent"`
+	Args         []string  `json:"args,omitempty"`
+	Source       string    `json:"source,omitempty"`
+}
+
+// HarnessDecl describes a harness declared by a plugin manifest (harness.json).
+type HarnessDecl struct {
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	Binary       string   `json:"binary"`
+	Args         []string `json:"args,omitempty"`
+	Description  string   `json:"description,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Accent       string   `json:"accent,omitempty"`
+	PluginName   string   `json:"-"`
+}
+
+// Validate checks that a plugin-declared harness manifest has a safe ID, label, and binary name.
+func (d HarnessDecl) Validate() error {
+	id := strings.TrimSpace(d.ID)
+	if id == "" {
+		return fmt.Errorf("harness manifest missing required field \"id\"")
+	}
+	if !validHarnessIDRe.MatchString(id) {
+		return fmt.Errorf("harness manifest id %q must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$", id)
+	}
+	if strings.TrimSpace(d.Label) == "" {
+		return fmt.Errorf("harness manifest %q missing required field \"label\"", id)
+	}
+	bin := strings.TrimSpace(d.Binary)
+	if bin == "" {
+		return fmt.Errorf("harness manifest %q missing required field \"binary\"", id)
+	}
+	if strings.ContainsAny(bin, `/\`) || bin == "." || bin == ".." {
+		return fmt.Errorf("harness manifest %q binary %q must be a bare executable name", id, bin)
+	}
+	return nil
 }
 
 type harnessMeta struct {
@@ -132,6 +169,7 @@ var knownHarnesses = map[string]harnessMeta{
 }
 
 var versionedBinaryRe = regexp.MustCompile(`^pig-\d+\.\d+`)
+var validHarnessIDRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
 // DefaultBinDirs returns the default binary search directories for pig* harnesses.
 func DefaultBinDirs() []string {
@@ -197,6 +235,117 @@ func DiscoverHarnesses(binDirs ...string) []Harness {
 	})
 
 	return out
+}
+
+// DiscoverHarnessesWithDecls scans binDirs for installed pig* binaries and also resolves
+// any plugin-declared harnesses whose binary is present in binDirs.
+func DiscoverHarnessesWithDecls(decls []HarnessDecl, binDirs ...string) []Harness {
+	if len(binDirs) == 0 {
+		binDirs = DefaultBinDirs()
+	}
+	base := DiscoverHarnesses(binDirs...)
+	if len(decls) == 0 {
+		return base
+	}
+	byID := make(map[string]int, len(base))
+	for i, h := range base {
+		byID[h.ID] = i
+	}
+	for _, d := range decls {
+		if err := d.Validate(); err != nil {
+			continue
+		}
+		id := strings.TrimSpace(d.ID)
+		binPath, info, ok := findBinaryInDirs(strings.TrimSpace(d.Binary), binDirs)
+		if !ok {
+			continue
+		}
+		argsCopy := append([]string(nil), d.Args...)
+		caps := append([]string(nil), d.Capabilities...)
+		if len(caps) == 0 {
+			caps = []string{"cli", "json-stream"}
+		}
+		desc := strings.TrimSpace(d.Description)
+		if desc == "" {
+			desc = "Plugin-declared harness (" + strings.TrimSpace(d.Binary) + ")"
+		}
+		accent := strings.TrimSpace(d.Accent)
+		if accent == "" {
+			accent = "#64748b"
+		}
+		source := "plugin"
+		if strings.TrimSpace(d.PluginName) != "" {
+			source = "plugin:" + strings.TrimSpace(d.PluginName)
+		}
+		h := Harness{
+			ID:           id,
+			Name:         strings.TrimSpace(d.Label),
+			BinaryPath:   binPath,
+			Size:         info.Size(),
+			ModTime:      info.ModTime().UTC(),
+			Description:  desc,
+			Capabilities: caps,
+			Accent:       accent,
+			Args:         argsCopy,
+			Source:       source,
+		}
+		if idx, exists := byID[id]; exists {
+			base[idx] = h
+		} else {
+			byID[id] = len(base)
+			base = append(base, h)
+		}
+	}
+	sort.Slice(base, func(i, j int) bool {
+		oi, oki := harnessOrder(base[i].ID)
+		oj, okj := harnessOrder(base[j].ID)
+		if oki && okj {
+			return oi < oj
+		}
+		if oki != okj {
+			return oki
+		}
+		return base[i].ID < base[j].ID
+	})
+	return base
+}
+
+// ResolveHarnessWithDecls looks up an installed harness by ID, including plugin-declared harnesses.
+func ResolveHarnessWithDecls(id string, decls []HarnessDecl, binDirs ...string) (Harness, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Harness{}, false
+	}
+	for _, h := range DiscoverHarnessesWithDecls(decls, binDirs...) {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return Harness{}, false
+}
+
+func findBinaryInDirs(binaryName string, binDirs []string) (string, os.FileInfo, bool) {
+	candidates := []string{binaryName}
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(binaryName), ".exe") {
+		candidates = append(candidates, binaryName+".exe")
+	}
+	for _, dir := range binDirs {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		for _, cand := range candidates {
+			fullPath := filepath.Join(dir, cand)
+			info, err := os.Stat(fullPath)
+			if err != nil || info.IsDir() {
+				continue
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+				continue
+			}
+			return fullPath, info, true
+		}
+	}
+	return "", nil, false
 }
 
 // ResolveHarness looks up an installed harness by ID from the allowed binDirs.

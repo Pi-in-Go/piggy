@@ -535,7 +535,7 @@ export interface ChatMessage {
 
 export interface ShellState {
   theme: "dark" | "light";
-  activeRoute: "home" | "coding" | "admin" | "sessions" | "plugins";
+  activeRoute: string;
   activeHarness: string;
   models: ModelInfo[];
   activeModel: string;
@@ -561,6 +561,8 @@ export interface ShellState {
   lastApplySteps: string[];
   hotReloadCount: number;
   loadedPlugins: string[];
+  activeSkin: string | null;
+  missingHarness: string | null;
 }
 
 export interface ViewContext {
@@ -668,6 +670,41 @@ export interface TranscriptHeaderExtSpec {
     ctx: { shell: PiggyShell; getDurableId: () => string; showMessage: (msg: string) => void }
   ) => void | (() => void);
 }
+export interface SkinRouteSpec {
+  id: string;
+  label: string;
+  render(el: HTMLElement, ctx: ViewContext): void | (() => void);
+}
+
+export interface SkinSpec {
+  id: string;
+  label: string;
+  description?: string;
+  harnessId?: string;
+  tokens?: {
+    dark?: Record<string, string>;
+    light?: Record<string, string>;
+  };
+  css?: string;
+  slots?: Partial<Record<SlotName, (el: HTMLElement, ctx: ViewContext) => void | (() => void)>>;
+  routes?: SkinRouteSpec[];
+}
+
+export interface SkinInfo {
+  id: string;
+  label: string;
+  description?: string;
+  harnessId?: string;
+  pluginName: string;
+  slots: SlotName[];
+  routes: Array<{ id: string; label: string }>;
+}
+
+export interface BrandMarkOptions {
+  compact?: boolean;
+  onClick?: () => void;
+}
+
 
 export interface FacetHost {
   shell: PiggyShell;
@@ -681,6 +718,7 @@ export interface FacetHost {
   registerSessionSidebarExt: (spec: SessionSidebarExtSpec) => () => void;
   registerComposerExt: (spec: ComposerExtSpec) => () => void;
   registerTranscriptHeaderExt: (spec: TranscriptHeaderExtSpec) => () => void;
+  registerSkin: (spec: SkinSpec) => () => void;
   onDispose: (fn: () => void) => void;
 }
 
@@ -704,6 +742,11 @@ export interface PiggyShell {
   getComposerExts(): Array<ComposerExtSpec & { pluginName: string }>;
   registerTranscriptHeaderExt(spec: TranscriptHeaderExtSpec): () => void;
   getTranscriptHeaderExts(): Array<TranscriptHeaderExtSpec & { pluginName: string }>;
+  registerSkin(spec: SkinSpec): () => void;
+  listSkins(): SkinInfo[];
+  getActiveSkin(): SkinInfo | null;
+  setActiveSkin(skinId: string | null): void;
+  renderBrandMark(container?: HTMLElement, opts?: BrandMarkOptions): HTMLElement;
   getViews(slot?: SlotName): Array<ViewSpec & { pluginName: string }>;
   getState(): ShellState;
   setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)): void;
@@ -780,6 +823,26 @@ export function registerComposerExt(spec: ComposerExtSpec): () => void {
 export function registerTranscriptHeaderExt(spec: TranscriptHeaderExtSpec): () => void {
   return getShell().registerTranscriptHeaderExt(spec);
 }
+export function registerSkin(spec: SkinSpec): () => void {
+  return getShell().registerSkin(spec);
+}
+
+export function listSkins(): SkinInfo[] {
+  return getShell().listSkins();
+}
+
+export function getActiveSkin(): SkinInfo | null {
+  return getShell().getActiveSkin();
+}
+
+export function setActiveSkin(skinId: string | null): void {
+  return getShell().setActiveSkin(skinId);
+}
+
+export function renderBrandMark(container?: HTMLElement, opts?: BrandMarkOptions): HTMLElement {
+  return getShell().renderBrandMark(container, opts);
+}
+
 
 export function getState(): ShellState {
   return getShell().getState();
@@ -830,6 +893,10 @@ import type {
   ShellState,
   SlotName,
   ToolCardSpec,
+  BrandMarkOptions,
+  SkinInfo,
+  SkinRouteSpec,
+  SkinSpec,
   ViewSpec,
 } from "./piggy-web-api.ts";
 
@@ -861,6 +928,9 @@ interface RegisteredComposerExt extends ComposerExtSpec {
 interface RegisteredTranscriptHeaderExt extends TranscriptHeaderExtSpec {
   pluginName: string;
 }
+interface RegisteredSkin extends SkinSpec {
+  pluginName: string;
+}
 interface PluginRecord {
   name: string;
   digest: string;
@@ -887,6 +957,10 @@ function createPiggyShell(): PiggyShell & {
 } {
   const savedModel = (() => {
     try { return localStorage.getItem("piggy.model") || ""; } catch { return ""; }
+  })();
+  const SKIN_KEY = "piggy.skin";
+  let desiredSkinId: string | null = (() => {
+    try { return localStorage.getItem(SKIN_KEY) || null; } catch { return null; }
   })();
   let state: ShellState = {
     theme: (localStorage.getItem("piggy.theme") === "light" ? "light" : "dark"),
@@ -916,6 +990,8 @@ function createPiggyShell(): PiggyShell & {
     lastApplySteps: [],
     hotReloadCount: 0,
     loadedPlugins: [],
+    activeSkin: null,
+    missingHarness: null,
   };
 
   const listeners = new Set<(s: ShellState) => void>();
@@ -930,6 +1006,10 @@ function createPiggyShell(): PiggyShell & {
   const composerExts = new Map<string, RegisteredComposerExt>();
   const transcriptHeaderExts = new Map<string, RegisteredTranscriptHeaderExt>();
   const plugins = new Map<string, PluginRecord>();
+  const skins = new Map<string, RegisteredSkin>();
+  let appliedSkinTokenBackup: Map<string, string> | null = null;
+  let activeSkinStyleEl: HTMLStyleElement | null = null;
+  let skinRouteCleanup: (() => void) | null = null;
   const renderCleanups = new Map<string, () => void>();
   let currentPluginName = "core";
   let currentPluginDisposers: Array<() => void> | null = null;
@@ -943,6 +1023,197 @@ function createPiggyShell(): PiggyShell & {
     document.documentElement.setAttribute("data-theme", state.theme);
   }
   applyThemeAttr();
+  function applyActiveSkinVisuals() {
+    const rootStyle = document.documentElement.style;
+    if (appliedSkinTokenBackup) {
+      for (const [prop, oldVal] of appliedSkinTokenBackup.entries()) {
+        if (oldVal) rootStyle.setProperty(prop, oldVal);
+        else rootStyle.removeProperty(prop);
+      }
+      appliedSkinTokenBackup = null;
+    }
+    if (activeSkinStyleEl) {
+      activeSkinStyleEl.remove();
+      activeSkinStyleEl = null;
+    }
+    const skin = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+    if (!skin) {
+      document.documentElement.removeAttribute("data-skin");
+      return;
+    }
+    document.documentElement.setAttribute("data-skin", skin.id);
+    const tokenMap = state.theme === "light"
+      ? (skin.tokens?.light || skin.tokens?.dark)
+      : (skin.tokens?.dark || skin.tokens?.light);
+    if (tokenMap && Object.keys(tokenMap).length > 0) {
+      const backup = new Map<string, string>();
+      for (const [k, v] of Object.entries(tokenMap)) {
+        const prop = k.startsWith("--") ? k : "--" + k;
+        backup.set(prop, rootStyle.getPropertyValue(prop));
+        rootStyle.setProperty(prop, String(v));
+      }
+      appliedSkinTokenBackup = backup;
+    }
+    if (skin.css && skin.css.trim()) {
+      const styleEl = document.createElement("style");
+      styleEl.id = "piggy-skin-stylesheet";
+      styleEl.dataset.skinId = skin.id;
+      styleEl.textContent = skin.css;
+      document.head.appendChild(styleEl);
+      activeSkinStyleEl = styleEl;
+    }
+  }
+
+  function resolveSkinHarness(skin: RegisteredSkin | undefined, harnesses: Array<{ id: string }>): { activeHarness?: string; missingHarness: string | null } {
+    if (!skin || !skin.harnessId) {
+      return { missingHarness: null };
+    }
+    const wanted = skin.harnessId.trim();
+    if (!wanted) return { missingHarness: null };
+    if (harnesses.some((h) => h.id === wanted)) {
+      return { activeHarness: wanted, missingHarness: null };
+    }
+    return { missingHarness: wanted };
+  }
+
+  function bumpAllSlotVersions() {
+    const allSlots: SlotName[] = ["chrome", "layout", "home", "sidebar", "main", "inspector", "transcript", "composer"];
+    for (const sl of allSlots) bumpSlotVersion(sl);
+  }
+
+  function skinInfoOf(skin: RegisteredSkin): SkinInfo {
+    return {
+      id: skin.id,
+      label: skin.label,
+      description: skin.description,
+      harnessId: skin.harnessId,
+      pluginName: skin.pluginName,
+      slots: skin.slots ? (Object.keys(skin.slots) as SlotName[]) : [],
+      routes: Array.isArray(skin.routes) ? skin.routes.map((r) => ({ id: r.id, label: r.label })) : [],
+    };
+  }
+
+  function listSkins(): SkinInfo[] {
+    return Array.from(skins.values())
+      .map(skinInfoOf)
+      .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  }
+
+  function getActiveSkin(): SkinInfo | null {
+    if (!state.activeSkin) return null;
+    const skin = skins.get(state.activeSkin);
+    return skin ? skinInfoOf(skin) : null;
+  }
+
+  function setActiveSkin(skinId: string | null) {
+    const nextId = skinId && String(skinId).trim() ? String(skinId).trim() : null;
+    desiredSkinId = nextId;
+    try {
+      if (nextId) localStorage.setItem(SKIN_KEY, nextId);
+      else localStorage.removeItem(SKIN_KEY);
+    } catch {}
+    const nextSkin = nextId ? skins.get(nextId) : undefined;
+    const resolvedId = nextSkin ? nextSkin.id : null;
+    const hRes = resolveSkinHarness(nextSkin, state.harnesses);
+    const patch: Partial<ShellState> = {
+      activeSkin: resolvedId,
+      missingHarness: hRes.missingHarness,
+    };
+    if (hRes.activeHarness) {
+      patch.activeHarness = hRes.activeHarness;
+    }
+    // If current route belonged to a previous skin and is not built-in or in the new skin, fall back to coding.
+    const builtinRoutes = ["home", "coding", "admin", "sessions", "plugins"];
+    if (!builtinRoutes.includes(state.activeRoute)) {
+      const stillValid = Boolean(nextSkin?.routes?.some((r) => r.id === state.activeRoute));
+      if (!stillValid) {
+        patch.activeRoute = "coding";
+      }
+    }
+    state = { ...state, ...patch };
+    applyThemeAttr();
+    applyActiveSkinVisuals();
+    bumpAllSlotVersions();
+    notifyRegistryChange("skins");
+    emit(true);
+  }
+
+  function registerSkin(spec: SkinSpec): () => void {
+    const pluginName = currentPluginName;
+    const id = String(spec?.id || "").trim();
+    if (!id) throw new Error("registerSkin requires a non-empty id");
+    const rec: RegisteredSkin = { ...spec, id, pluginName };
+    skins.set(id, rec);
+    const shouldActivate = desiredSkinId === id || state.activeSkin === id;
+    if (shouldActivate) {
+      const hRes = resolveSkinHarness(rec, state.harnesses);
+      const patch: Partial<ShellState> = {
+        activeSkin: id,
+        missingHarness: hRes.missingHarness,
+      };
+      if (hRes.activeHarness) patch.activeHarness = hRes.activeHarness;
+      state = { ...state, ...patch };
+      applyActiveSkinVisuals();
+      bumpAllSlotVersions();
+      emit(true);
+    }
+    notifyRegistryChange("skins");
+    const dispose = () => {
+      if (skins.get(id) === rec) {
+        skins.delete(id);
+      }
+      if (state.activeSkin === id) {
+        const builtinRoutes = ["home", "coding", "admin", "sessions", "plugins"];
+        const nextRoute = builtinRoutes.includes(state.activeRoute) ? state.activeRoute : "coding";
+        state = {
+          ...state,
+          activeSkin: null,
+          missingHarness: null,
+          activeRoute: nextRoute,
+        };
+        applyActiveSkinVisuals();
+        bumpAllSlotVersions();
+        emit(true);
+      }
+      notifyRegistryChange("skins");
+    };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    return dispose;
+  }
+
+  function renderBrandMark(container?: HTMLElement, opts?: BrandMarkOptions): HTMLElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "piggy-brand-mark";
+    btn.setAttribute("data-piggy-brand", "1");
+    btn.title = "PiG · Piggy";
+    btn.style.cssText =
+      "display:inline-flex;align-items:center;gap:7px;cursor:pointer;flex-shrink:0;" +
+      "background:transparent;border:0;padding:2px 4px;border-radius:7px;color:var(--text);";
+    btn.onclick = () => {
+      if (opts && typeof opts.onClick === "function") {
+        opts.onClick();
+      } else {
+        setRoute("home");
+      }
+    };
+    const logo = document.createElement("img");
+    logo.src = "/logo.png";
+    logo.alt = "PiG";
+    logo.width = opts?.compact ? 18 : 22;
+    logo.height = opts?.compact ? 18 : 22;
+    logo.style.cssText = "image-rendering:pixelated;border-radius:5px;display:block;";
+    const label = document.createElement("span");
+    label.textContent = "Piggy";
+    label.style.cssText =
+      "font-weight:700;font-size:" + (opts?.compact ? "13px" : "14.5px") + ";letter-spacing:-0.015em;color:var(--text);";
+    btn.append(logo, label);
+    if (container) {
+      container.appendChild(btn);
+    }
+    return btn;
+  }
+
 
   function emit(structural = false) {
     for (const fn of Array.from(listeners)) {
@@ -957,8 +1228,12 @@ function createPiggyShell(): PiggyShell & {
     const delta = typeof patch === "function" ? patch(state) : patch;
     if (!delta) return;
     const prevRoute = state.activeRoute;
+    const prevTheme = state.theme;
     state = { ...state, ...delta };
     applyThemeAttr();
+    if (state.theme !== prevTheme && state.activeSkin) {
+      applyActiveSkinVisuals();
+    }
     const routeChanged = state.activeRoute !== prevRoute;
     const fallbackActive = mountedShellMode === "fallback";
     emit(routeChanged || fallbackActive);
@@ -1149,6 +1424,20 @@ function createPiggyShell(): PiggyShell & {
   }
 
   function getViews(slot?: SlotName): RegisteredView[] {
+    if (slot && state.activeSkin) {
+      const skin = skins.get(state.activeSkin);
+      const skinRender = skin?.slots?.[slot];
+      if (skin && typeof skinRender === "function") {
+        return [{
+          id: "skin::" + skin.id + "::" + slot,
+          slot,
+          title: skin.label,
+          order: 0,
+          pluginName: skin.pluginName,
+          render: skinRender,
+        }];
+      }
+    }
     const out: RegisteredView[] = [];
     for (const v of views.values()) {
       if (!slot || v.slot === slot) out.push(v);
@@ -1223,6 +1512,7 @@ function createPiggyShell(): PiggyShell & {
         registerSessionSidebarExt,
         registerComposerExt,
         registerTranscriptHeaderExt,
+        registerSkin,
         onDispose(fn: () => void) { disposers.push(fn); },
       };
       if (exported && typeof exported.setup === "function") {
@@ -1327,6 +1617,15 @@ function createPiggyShell(): PiggyShell & {
       ]);
       const harnesses = Array.isArray(fl?.harnesses) ? fl.harnesses : state.harnesses;
       let activeHarness = state.activeHarness;
+      let missingHarness: string | null = state.missingHarness;
+      const activeSkinObj = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+      if (activeSkinObj && activeSkinObj.harnessId) {
+        const hRes = resolveSkinHarness(activeSkinObj, harnesses);
+        missingHarness = hRes.missingHarness;
+        if (hRes.activeHarness) {
+          activeHarness = hRes.activeHarness;
+        }
+      }
       if (harnesses.length > 0 && !harnesses.some((h: any) => h.id === activeHarness)) {
         const pig = harnesses.find((h: any) => h.id === "pig");
         activeHarness = pig ? pig.id : harnesses[0].id;
@@ -1349,6 +1648,7 @@ function createPiggyShell(): PiggyShell & {
         runtime: rt ?? state.runtime,
         harnesses,
         activeHarness,
+        missingHarness,
         models,
         activeModel,
         cwd,
@@ -1863,7 +2163,13 @@ function createPiggyShell(): PiggyShell & {
 
   function applyNavigationTarget(detail: { route?: string; tab?: string; session?: string; viewId?: string }) {
     if (!detail) return;
-    const validRoutes: Array<ShellState["activeRoute"]> = ["home", "coding", "admin", "sessions", "plugins"];
+    const validRoutes = ["home", "coding", "admin", "sessions", "plugins"];
+    const activeSkinObj = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+    if (activeSkinObj && Array.isArray(activeSkinObj.routes)) {
+      for (const r of activeSkinObj.routes) {
+        if (r && r.id) validRoutes.push(r.id);
+      }
+    }
     if (detail.viewId) {
       activeInspectorId = String(detail.viewId);
     }
@@ -1876,8 +2182,8 @@ function createPiggyShell(): PiggyShell & {
         window.dispatchEvent(new CustomEvent("piggy:coding-tab", { detail: { tab: tabStr } }));
       }
     }
-    if (detail.route && validRoutes.includes(detail.route as ShellState["activeRoute"])) {
-      const targetRoute = detail.route as ShellState["activeRoute"];
+    if (detail.route && validRoutes.includes(detail.route)) {
+      const targetRoute = detail.route;
       if (state.activeRoute !== targetRoute) {
         setState({ activeRoute: targetRoute });
       } else {
@@ -2381,7 +2687,28 @@ function createPiggyShell(): PiggyShell & {
 
   function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
     disposeAdminPaneCleanups();
+    if (skinRouteCleanup) {
+      const fn = skinRouteCleanup;
+      skinRouteCleanup = null;
+      try { fn(); } catch (_) {}
+    }
     mainEl.innerHTML = "";
+    const activeSkinObj = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+    const skinRoute = activeSkinObj?.routes?.find((r) => r.id === state.activeRoute);
+    if (activeSkinObj && skinRoute) {
+      const routeScroll = document.createElement("div");
+      routeScroll.className = "pg-skin-route";
+      routeScroll.dataset.skinRoute = skinRoute.id;
+      routeScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
+      try {
+        const cleanup = skinRoute.render(routeScroll, { shell, state, slot: "main", pluginName: activeSkinObj.pluginName });
+        if (typeof cleanup === "function") skinRouteCleanup = cleanup;
+      } catch (err) {
+        routeScroll.textContent = "Skin route render error (" + skinRoute.id + "): " + String(err);
+      }
+      mainEl.appendChild(routeScroll);
+      return;
+    }
     if (state.activeRoute === "home" && getViews("home").length > 0) {
       const homeScroll = document.createElement("div");
       homeScroll.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;";
@@ -2446,6 +2773,53 @@ function createPiggyShell(): PiggyShell & {
     mountedInspectorKey = "";
   }
 
+  function ensureBrandMarkAndHarnessNotice(chromeHost: HTMLElement, outer: HTMLElement) {
+    // Guarantee PiG branding stays visible when a skin replaces chrome without placing renderBrandMark().
+    const hasBrand = Boolean(outer.querySelector('[data-piggy-brand="1"]'));
+    const existingFallback = chromeHost.querySelector<HTMLElement>('[data-piggy-brand-fallback="1"]');
+    if (!hasBrand && state.activeSkin) {
+      if (!existingFallback) {
+        const strip = document.createElement("div");
+        strip.setAttribute("data-piggy-brand-fallback", "1");
+        strip.style.cssText =
+          "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 12px;" +
+          "background:var(--bg-elev);border-bottom:1px solid var(--border);font-size:12px;";
+        renderBrandMark(strip, { compact: true });
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.textContent = "Default UI";
+        clearBtn.title = "Clear active skin and restore default Piggy UI";
+        clearBtn.style.cssText =
+          "background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
+          "border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+        clearBtn.onclick = () => setActiveSkin(null);
+        strip.appendChild(clearBtn);
+        chromeHost.prepend(strip);
+      }
+    } else if (existingFallback) {
+      existingFallback.remove();
+    }
+
+    // Show missing harness banner when the active skin requests a harness that is not installed.
+    const existingBanner = outer.querySelector<HTMLElement>('[data-piggy-missing-harness="1"]');
+    if (state.missingHarness) {
+      const msg = "Skin requests harness \"" + state.missingHarness + "\" (not installed). Using \"" + (state.activeHarness || "pig") + "\".";
+      if (existingBanner) {
+        existingBanner.textContent = msg;
+      } else {
+        const banner = document.createElement("div");
+        banner.setAttribute("data-piggy-missing-harness", "1");
+        banner.style.cssText =
+          "padding:5px 12px;font-size:12px;font-weight:500;background:rgba(240,198,116,0.16);" +
+          "color:var(--warn, #f0c674);border-bottom:1px solid var(--border);flex-shrink:0;";
+        banner.textContent = msg;
+        chromeHost.appendChild(banner);
+      }
+    } else if (existingBanner) {
+      existingBanner.remove();
+    }
+  }
+
   function renderDefaultShell(root: HTMLElement) {
     const layoutViews = getViews("layout");
     if (layoutViews.length > 0) {
@@ -2494,6 +2868,10 @@ function createPiggyShell(): PiggyShell & {
         const ins = layoutHost.querySelector<HTMLElement>('[data-slot="inspector"]');
         if (ins) renderTabbedInspector(ins);
         outer.appendChild(layoutHost);
+        ensureBrandMarkAndHarnessNotice(chromeHost, outer);
+        if (chromeHost.childElementCount > 0 && !chromeHost.isConnected) {
+          outer.insertBefore(chromeHost, layoutHost);
+        }
         root.appendChild(outer);
 
         mountedShellMode = "layout";
@@ -2510,12 +2888,15 @@ function createPiggyShell(): PiggyShell & {
 
       if (mountedChromeHost && mountedOuterEl && mountedChromeKey !== chromeViewsKey) {
         const count = renderSlotViews(mountedChromeHost, "chrome");
-        if (count > 0 && !mountedChromeHost.isConnected) {
+        ensureBrandMarkAndHarnessNotice(mountedChromeHost, mountedOuterEl);
+        if ((count > 0 || mountedChromeHost.childElementCount > 0) && !mountedChromeHost.isConnected) {
           mountedOuterEl.insertBefore(mountedChromeHost, mountedLayoutHost);
-        } else if (count === 0 && mountedChromeHost.isConnected) {
+        } else if (count === 0 && mountedChromeHost.childElementCount === 0 && mountedChromeHost.isConnected) {
           mountedChromeHost.remove();
         }
         mountedChromeKey = chromeViewsKey;
+      } else if (mountedChromeHost && mountedOuterEl) {
+        ensureBrandMarkAndHarnessNotice(mountedChromeHost, mountedOuterEl);
       }
 
       if (mountedLayoutHost && mountedSidebarKey !== sidebarViewsKey) {
@@ -2750,6 +3131,11 @@ function createPiggyShell(): PiggyShell & {
     getComposerExts,
     registerTranscriptHeaderExt,
     getTranscriptHeaderExts,
+    registerSkin,
+    listSkins,
+    getActiveSkin,
+    setActiveSkin,
+    renderBrandMark,
     getViews,
     getState: () => state,
     setState,

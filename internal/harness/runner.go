@@ -36,6 +36,7 @@ type RunRequest struct {
 	CWD         string
 	SessionPath string
 	Model       string
+	ExtraArgs   []string
 }
 
 // Runner manages active harness turns and supports cancellation by run ID.
@@ -112,7 +113,9 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		cancel()
 	}()
 
-	args := []string{"-p", "--mode", "json", "--no-stdin"}
+	args := make([]string, 0, len(req.ExtraArgs)+8)
+	args = append(args, req.ExtraArgs...)
+	args = append(args, "-p", "--mode", "json", "--no-stdin")
 	if req.SessionPath != "" {
 		args = append(args, "--session", req.SessionPath)
 	}

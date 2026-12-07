@@ -217,6 +217,7 @@ export default defineFacet(() => {
 
 			const brand = document.createElement("button");
 			brand.type = "button";
+			brand.setAttribute("data-piggy-brand", "1");
 			brand.title = "Go to Home";
 			brand.style.cssText =
 				"display:inline-flex;align-items:center;gap:7px;cursor:pointer;flex-shrink:0;" +
@@ -1995,6 +1996,42 @@ export default defineFacet(() => {
 				};
 				summary.append(metaWrap, applyBtn);
 				body.append(summary);
+				const availableSkins = sh && typeof sh.listSkins === "function" ? sh.listSkins() : [];
+				const activeSkin = sh && typeof sh.getActiveSkin === "function" ? sh.getActiveSkin() : null;
+				if (availableSkins.length > 0 || activeSkin) {
+					const skinBox = document.createElement("div");
+					skinBox.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;" +
+						"padding:8px 10px;margin-bottom:10px;background:var(--bg-panel);" +
+						"border:1px solid var(--border);border-radius:8px;";
+					const skinLbl = document.createElement("label");
+					skinLbl.textContent = "Active Skin";
+					skinLbl.style.cssText = "font-size:12px;font-weight:600;color:var(--text);";
+					const skinSel = document.createElement("select");
+					skinSel.setAttribute("data-piggy-skin-picker", "1");
+					skinSel.style.cssText =
+						"background:var(--bg);color:var(--text);border:1px solid var(--border);" +
+						"border-radius:7px;padding:4px 8px;font-size:12px;cursor:pointer;";
+					const defOpt = document.createElement("option");
+					defOpt.value = "";
+					defOpt.textContent = "Default (Piggy)";
+					if (!activeSkin) defOpt.selected = true;
+					skinSel.append(defOpt);
+					for (const sk of availableSkins) {
+						const opt = document.createElement("option");
+						opt.value = sk.id;
+						opt.textContent = sk.label + (sk.harnessId ? " (" + sk.harnessId + ")" : "");
+						if (activeSkin && activeSkin.id === sk.id) opt.selected = true;
+						skinSel.append(opt);
+					}
+					skinSel.onchange = () => {
+						if (sh && typeof sh.setActiveSkin === "function") {
+							sh.setActiveSkin(skinSel.value || null);
+						}
+					};
+					skinBox.append(skinLbl, skinSel);
+					body.append(skinBox);
+				}
 				const plugins = Array.isArray(pl?.plugins) ? pl.plugins : [];
 				for (const p of plugins) {
 					const card = document.createElement("div");

@@ -24,6 +24,7 @@ import (
 	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
 	"github.com/Pi-in-Go/piggy/internal/backup"
 	"github.com/Pi-in-Go/piggy/internal/base"
+	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness/control"
 	"github.com/Pi-in-Go/piggy/internal/harness/environments"
 	"github.com/Pi-in-Go/piggy/internal/notes"
@@ -136,12 +137,14 @@ type InstanceMetadata struct {
 
 // PluginInfo describes one discovered built-in or user plugin.
 type PluginInfo struct {
-	Name   string `json:"name"`
-	Dir    string `json:"dir"`
-	Path   string `json:"path"`
-	Source string `json:"source"` // "builtin" | "user"
-	Dirty  bool   `json:"dirty"`
-	Status string `json:"status"` // "clean" | "dirty" | "error"
+	Name         string             `json:"name"`
+	Dir          string             `json:"dir"`
+	Path         string             `json:"path"`
+	Source       string             `json:"source"` // "builtin" | "user"
+	Dirty        bool               `json:"dirty"`
+	Status       string             `json:"status"` // "clean" | "dirty" | "error"
+	Harness      *fleet.HarnessDecl `json:"harness,omitempty"`
+	HarnessError string             `json:"harnessError,omitempty"`
 }
 
 // WebScriptEntry describes one compiled browser plugin script/stylesheet.
@@ -1167,6 +1170,11 @@ func (r *Runtime) Plugins() PluginsStatus {
 	}
 }
 
+// PluginHarnesses returns all valid harness declarations discovered from built-in and user plugin manifests.
+func (r *Runtime) PluginHarnesses() []fleet.HarnessDecl {
+	return discoverPluginHarnesses(r.builtinPluginsDir, r.userPluginsDir)
+}
+
 // Apply runs a live Chord hot plugin build + rollout (with automatic per-plugin rollback on failure),
 // updates apply metrics, and refreshes instance.json without dropping the HTTP server or active sessions.
 func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
@@ -1552,21 +1560,29 @@ func discoverPluginsOnDisk(builtinDir, userDir string, dirtySet map[string]bool,
 			}
 			pluginPath := filepath.Join(root, entry.Name())
 			name := readPluginPackageName(pluginPath, entry.Name())
+			decl, hErr := readPluginHarnessManifest(pluginPath, name)
 			isDirty := dirtySet[name]
 			status := "clean"
 			if _, hasErr := failed[name]; hasErr {
 				status = "error"
+			} else if hErr != nil {
+				status = "error"
 			} else if isDirty {
 				status = "dirty"
 			}
-			out = append(out, PluginInfo{
-				Name:   name,
-				Dir:    entry.Name(),
-				Path:   pluginPath,
-				Source: source,
-				Dirty:  isDirty,
-				Status: status,
-			})
+			info := PluginInfo{
+				Name:    name,
+				Dir:     entry.Name(),
+				Path:    pluginPath,
+				Source:  source,
+				Dirty:   isDirty,
+				Status:  status,
+				Harness: decl,
+			}
+			if hErr != nil {
+				info.HarnessError = hErr.Error()
+			}
+			out = append(out, info)
 		}
 	}
 	scan(builtinDir, "builtin")
@@ -1592,6 +1608,56 @@ func readPluginPackageName(pluginDir, fallback string) string {
 		return fallback
 	}
 	return strings.TrimSpace(pkg.Name)
+}
+
+// HarnessManifestFile is the optional harness declaration file inside a plugin directory.
+const HarnessManifestFile = "harness.json"
+
+func readPluginHarnessManifest(pluginDir, pluginName string) (*fleet.HarnessDecl, error) {
+	manifestPath := filepath.Join(pluginDir, HarnessManifestFile)
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", HarnessManifestFile, err)
+	}
+	var decl fleet.HarnessDecl
+	if err := json.Unmarshal(raw, &decl); err != nil {
+		return nil, fmt.Errorf("invalid %s: %w", HarnessManifestFile, err)
+	}
+	decl.PluginName = pluginName
+	if err := decl.Validate(); err != nil {
+		return nil, err
+	}
+	return &decl, nil
+}
+
+func discoverPluginHarnesses(builtinDir, userDir string) []fleet.HarnessDecl {
+	var out []fleet.HarnessDecl
+	scan := func(root string) {
+		if strings.TrimSpace(root) == "" {
+			return
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			pluginPath := filepath.Join(root, entry.Name())
+			name := readPluginPackageName(pluginPath, entry.Name())
+			decl, err := readPluginHarnessManifest(pluginPath, name)
+			if err == nil && decl != nil {
+				out = append(out, *decl)
+			}
+		}
+	}
+	scan(builtinDir)
+	scan(userDir)
+	return out
 }
 
 func countDurableConversations(storage *durablesqlite.SqliteStorage) int {

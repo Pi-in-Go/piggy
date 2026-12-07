@@ -1189,6 +1189,31 @@ function getBuiltinActions(): PaletteActionSpec[] {
 			keywords: "appearance color dark light mode",
 			run: () => { shell.toggleTheme(); },
 		},
+		...(() => {
+			const skinActions: PaletteActionSpec[] = [];
+			const skins = typeof shell.listSkins === "function" ? shell.listSkins() : [];
+			const active = typeof shell.getActiveSkin === "function" ? shell.getActiveSkin() : null;
+			if (skins.length > 0 || active) {
+				skinActions.push({
+					id: "skin-default",
+					label: active ? "Skin: Reset to Default Piggy UI" : "Skin: Default Piggy UI (Active)",
+					category: "Skin",
+					keywords: "skin theme default reset clear ui",
+					run: () => { shell.setActiveSkin(null); },
+				});
+				for (const sk of skins) {
+					const isCurrent = active && active.id === sk.id;
+					skinActions.push({
+						id: "skin-" + sk.id,
+						label: "Skin: " + sk.label + (isCurrent ? " (Active)" : ""),
+						category: "Skin",
+						keywords: "skin theme " + sk.id + " " + sk.label + " " + (sk.harnessId || ""),
+						run: () => { shell.setActiveSkin(sk.id); },
+					});
+				}
+			}
+			return skinActions;
+		})(),
 		{
 			id: "apply-plugins",
 			label: "Apply Plugins",

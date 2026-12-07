@@ -500,3 +500,30 @@ func TestGitStatusAndGitDiffFile(t *testing.T) {
 		t.Fatalf("expected path containment error for ../outside.txt")
 	}
 }
+
+func TestDiscoverHarnessesWithDecls(t *testing.T) {
+	dir := t.TempDir()
+	binName := "custom-agent"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, binName), []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	decls := []HarnessDecl{
+		{ID: "custom-agent", Label: "Custom Agent", Binary: "custom-agent", Args: []string{"--flag"}, PluginName: "@piggy/custom"},
+		{ID: "missing-agent", Label: "Missing", Binary: "does-not-exist"},
+		{ID: "bad-path", Label: "Bad", Binary: "../escape"},
+	}
+	got := DiscoverHarnessesWithDecls(decls, dir)
+	if len(got) != 1 || got[0].ID != "custom-agent" || got[0].Name != "Custom Agent" || len(got[0].Args) != 1 || got[0].Args[0] != "--flag" {
+		t.Fatalf("DiscoverHarnessesWithDecls() = %+v, want single custom-agent", got)
+	}
+	if h, ok := ResolveHarnessWithDecls("custom-agent", decls, dir); !ok || h.Source != "plugin:@piggy/custom" {
+		t.Fatalf("ResolveHarnessWithDecls() = (%+v, %v), want plugin:@piggy/custom", h, ok)
+	}
+	if err := (HarnessDecl{ID: "ok", Label: "OK", Binary: "a/b"}).Validate(); err == nil {
+		t.Fatalf("expected validation error for binary with path separator")
+	}
+}

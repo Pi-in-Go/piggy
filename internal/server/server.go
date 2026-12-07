@@ -358,12 +358,28 @@ func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+func (s *Server) discoverHarnesses() []fleet.Harness {
+	var decls []fleet.HarnessDecl
+	if s.cfg.Runtime != nil {
+		decls = s.cfg.Runtime.PluginHarnesses()
+	}
+	return fleet.DiscoverHarnessesWithDecls(decls, s.cfg.BinDirs...)
+}
+
+func (s *Server) resolveHarness(id string) (fleet.Harness, bool) {
+	var decls []fleet.HarnessDecl
+	if s.cfg.Runtime != nil {
+		decls = s.cfg.Runtime.PluginHarnesses()
+	}
+	return fleet.ResolveHarnessWithDecls(id, decls, s.cfg.BinDirs...)
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	harnesses := fleet.DiscoverHarnesses(s.cfg.BinDirs...)
+	harnesses := s.discoverHarnesses()
 	resp := map[string]any{
 		"ok":           true,
 		"service":      "piggy",
@@ -473,7 +489,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	harnesses := fleet.DiscoverHarnesses(s.cfg.BinDirs...)
+	harnesses := s.discoverHarnesses()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"harnesses": harnesses,
 		"count":     len(harnesses),
@@ -765,13 +781,13 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	var h fleet.Harness
 	var ok bool
 	if harnessID == "" {
-		all := fleet.DiscoverHarnesses(s.cfg.BinDirs...)
+		all := s.discoverHarnesses()
 		if len(all) > 0 {
 			h = all[0]
 			ok = true
 		}
 	} else {
-		h, ok = fleet.ResolveHarness(harnessID, s.cfg.BinDirs...)
+		h, ok = s.resolveHarness(harnessID)
 	}
 	if !ok {
 		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("harness %q not found", harnessID))
@@ -808,6 +824,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		CWD:         s.resolveRequestCWD(req.CWD),
 		SessionPath: strings.TrimSpace(req.SessionPath),
 		Model:       strings.TrimSpace(req.Model),
+		ExtraArgs:   h.Args,
 	}, func(ev harness.StreamEvent) {
 		if ev.Type == "text_delta" && ev.Text != "" {
 			assistantText.WriteString(ev.Text)

@@ -1,0 +1,7 @@
+{
+  "name": "@piggy/example-skin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Example external Piggy skin plugin replacing chrome and layout, adding a route, and binding a harness"
+}

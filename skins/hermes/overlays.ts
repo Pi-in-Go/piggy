@@ -465,6 +465,11 @@ function renderSettingsOverlay(
   // Right Settings Content
   const main = document.createElement("div");
   main.style.cssText = "flex:1;min-width:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px;";
+  const activeNavLabel = SETTINGS_NAV.find((t) => t.id === s.settingsTab)?.label || s.settingsTab;
+  const crumb = document.createElement("div");
+  crumb.className = "hd-settings-p";
+  crumb.textContent = `Settings  ›  ${activeNavLabel}`;
+  main.appendChild(crumb);
 
   if (s.settingsTab === "model") {
     const activeMod = (shellState.models || []).find((m) => m.id === shellState.activeModel);

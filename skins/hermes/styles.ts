@@ -34,12 +34,32 @@ export const HERMES_SKIN_CSS = `
   height: var(--titlebar-height, 34px);
   min-height: var(--titlebar-height, 34px);
   padding: 0;
-  background: var(--ui-chat-surface-background);
+  background: var(--ui-sidebar-surface-background);
   border-bottom: 0;
   color: var(--dt-foreground);
   user-select: none;
   flex-shrink: 0;
   z-index: 30;
+}
+
+@media (max-width: 640px) {
+  [data-skin="hermes.desktop"] .hd-pane-tab {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-skin="hermes.desktop"] .hd-composer-textarea {
+    font-size: 13px;
+    line-height: 20px;
+    min-height: 24px;
+  }
+  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-model-pill="1"] span,
+  [data-skin="hermes.desktop"] .hd-pill-btn[data-hermes-reasoning-pill="1"] span {
+    display: none;
+  }
+  [data-skin="hermes.desktop"] .hd-pill-btn {
+    padding: 0 4px;
+  }
 }
 
 @media (pointer: coarse) {

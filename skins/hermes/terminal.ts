@@ -246,9 +246,12 @@ export function createTerminalDeckController(shell: PiggyShell, store: HermesSto
         } catch {}
       });
       (mountEl as any).__hermesXterm = term;
+      const shellBase = (res.terminal as { shell?: string } | undefined)?.shell
+        ? String((res.terminal as { shell?: string }).shell).split(/[\\/]/).filter(Boolean).pop()
+        : "";
       const live: LiveTerminal = {
         id: res.id,
-        title: `Terminal ${sessions.length + 1}`,
+        title: shellBase || `Terminal ${sessions.length + 1}`,
         cwd: res.terminal?.cwd || st.cwd || ".",
         ws,
         term,

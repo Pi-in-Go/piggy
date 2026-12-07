@@ -745,12 +745,19 @@ function renderSingleToolCard(
       : variant === "edit"
       ? ICONS.file(12)
       : ICONS.search(12);
-
+  const toolDurMs =
+    (tc as { startedAt?: string; endedAt?: string }).startedAt && (tc as { endedAt?: string }).endedAt
+      ? Date.parse((tc as { endedAt?: string }).endedAt!) - Date.parse((tc as { startedAt?: string }).startedAt!)
+      : NaN;
+  const durBadge =
+    Number.isFinite(toolDurMs) && toolDurMs >= 0
+      ? `<span class="hd-text-quat">${toolDurMs >= 1000 ? `${(toolDurMs / 1000).toFixed(1)}s` : `${Math.round(toolDurMs)}ms`}</span>`
+      : "";
   const statusBadge = isRunning
     ? `<span class="hd-badge-run">running</span>`
     : isErr
     ? `<span class="hd-badge-err">error</span>`
-    : "";
+    : durBadge;
 
   header.innerHTML = `${icon} <span class="hd-trunc">${escapeHtml(
     summarizeToolCall(tc)

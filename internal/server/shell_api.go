@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -381,7 +382,32 @@ func (s *Server) handlePluginAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, assetPath)
+	servePluginAsset(w, r, assetPath)
+}
+
+// maxInMemoryPluginAsset bounds what servePluginAsset reads into memory.
+const maxInMemoryPluginAsset = 32 << 20
+
+// servePluginAsset sends a plugin's asset without keeping the file open while
+// the response is written. On Windows an open file cannot be deleted, so a
+// plugin directory could not be removed or replaced while a browser was still
+// fetching one of its fonts or stylesheets. Larger files are streamed.
+func servePluginAsset(w http.ResponseWriter, r *http.Request, assetPath string) {
+	info, err := os.Stat(assetPath)
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	if info.Size() > maxInMemoryPluginAsset {
+		http.ServeFile(w, r, assetPath)
+		return
+	}
+	data, err := os.ReadFile(assetPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, filepath.Base(assetPath), info.ModTime(), bytes.NewReader(data))
 }
 
 func pluginAssetContentType(path string) string {

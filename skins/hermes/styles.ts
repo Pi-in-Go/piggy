@@ -1414,6 +1414,97 @@ export const HERMES_SKIN_CSS = `
   gap: 6px;
   color: var(--ui-text-tertiary);
 }
+[data-skin="hermes.desktop"] .hd-settings-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+[data-skin="hermes.desktop"] .hd-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--dt-card);
+  font-size: 0.78rem;
+}
+[data-skin="hermes.desktop"] .hd-settings-row + .hd-settings-row {
+  border-top: 1px solid var(--ui-stroke-quaternary);
+}
+[data-skin="hermes.desktop"] .hd-settings-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+[data-skin="hermes.desktop"] .hd-settings-row-title {
+  font-weight: 500;
+  color: var(--dt-foreground);
+}
+[data-skin="hermes.desktop"] .hd-settings-row-detail {
+  font-size: 0.72rem;
+  color: var(--ui-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-skin="hermes.desktop"] .hd-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 500;
+  border: 1px solid var(--dt-border);
+  color: var(--ui-text-secondary);
+  background: var(--dt-background);
+  flex-shrink: 0;
+}
+[data-skin="hermes.desktop"] .hd-pill[data-tone="ok"] {
+  color: var(--ui-green);
+  border-color: color-mix(in srgb, var(--ui-green) 40%, var(--dt-border));
+}
+[data-skin="hermes.desktop"] .hd-pill[data-tone="err"] {
+  color: var(--dt-destructive);
+  border-color: color-mix(in srgb, var(--dt-destructive) 40%, var(--dt-border));
+}
+[data-skin="hermes.desktop"] .hd-settings-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+[data-skin="hermes.desktop"] .hd-settings-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dt-border);
+  border-radius: 4px;
+  background: var(--dt-input);
+  color: var(--dt-foreground);
+  font-size: 0.78rem;
+  min-width: 140px;
+  flex: 1;
+}
+[data-skin="hermes.desktop"] .hd-settings-err {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--dt-destructive) 45%, var(--dt-border));
+  background: color-mix(in srgb, var(--dt-destructive) 8%, transparent);
+  color: var(--dt-destructive);
+  font-size: 0.76rem;
+}
+[data-skin="hermes.desktop"] .hd-settings-ok {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ui-green) 45%, var(--dt-border));
+  background: color-mix(in srgb, var(--ui-green) 8%, transparent);
+  color: var(--ui-green);
+  font-size: 0.76rem;
+}
 [data-skin="hermes.desktop"] .hd-card-hdr {
   display: flex;
   align-items: center;

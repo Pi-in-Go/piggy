@@ -9,11 +9,13 @@ export type SettingsTab =
   | "appearance"
   | "workspace"
   | "providers"
+  | "gateways"
+  | "keys"
   | "sessions"
+  | "backup"
   | "keybinds"
   | "plugins"
   | "about";
-
 export type OverlayKind =
   | null
   | "settings"

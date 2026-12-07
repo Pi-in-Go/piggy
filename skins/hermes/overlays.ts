@@ -47,7 +47,10 @@ const SETTINGS_NAV: Array<{ id: SettingsTab; label: string; group: string }> = [
   { id: "appearance", label: "Appearance", group: "General" },
   { id: "workspace", label: "Workspace", group: "General" },
   { id: "providers", label: "Providers", group: "Connections" },
+  { id: "gateways", label: "Gateways", group: "Connections" },
+  { id: "keys", label: "Tools & Keys", group: "System" },
   { id: "sessions", label: "Sessions", group: "System" },
+  { id: "backup", label: "Backup & Transfer", group: "System" },
   { id: "keybinds", label: "Keybinds", group: "System" },
   { id: "plugins", label: "Plugins", group: "System" },
   { id: "about", label: "About", group: "System" },
@@ -579,6 +582,371 @@ function renderSettingsOverlay(
       <ul class="hd-settings-ul">${(shellState.harnesses || [])
         .map((h) => `<li><code>${escapeHtml(h.id)}</code> — ${h.available ? "available" : "unavailable"}${h.version ? ` (${escapeHtml(h.version)})` : ""}</li>`)
         .join("")}</ul>`;
+  } else if (s.settingsTab === "gateways") {
+    // Ported from upstream gateway-settings.tsx ListRow/Pill/EmptyState pattern over Piggy's harness roster.
+    main.innerHTML = `<h3 class="hd-settings-h3">Gateways &amp; Harnesses</h3>
+      <p class="hd-settings-p">Discovered local agent harnesses available to this workspace.</p>`;
+    const harnesses = shellState.harnesses || [];
+    if (harnesses.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hd-settings-p";
+      empty.textContent = "No harnesses discovered.";
+      main.appendChild(empty);
+    } else {
+      const list = document.createElement("div");
+      list.className = "hd-settings-list";
+      list.setAttribute("data-hermes-gateways-list", "1");
+      for (const h of harnesses) {
+        const row = document.createElement("div");
+        row.className = "hd-settings-row";
+        const detail = [h.binaryPath, h.version ? `v${h.version}` : ""].filter(Boolean).join(" · ") || h.id;
+        row.innerHTML = `
+          <div class="hd-settings-row-main">
+            <span class="hd-settings-row-title">${escapeHtml(h.name || h.id)}</span>
+            <span class="hd-settings-row-detail">${escapeHtml(detail)}</span>
+          </div>
+          <span class="hd-pill" data-tone="${h.available ? "ok" : "err"}">${h.available ? "Ready" : "Unavailable"}</span>
+        `;
+        list.appendChild(row);
+      }
+      main.appendChild(list);
+    }
+  } else if (s.settingsTab === "keys") {
+    // Ported from upstream keys-settings.tsx (vault list with add/replace/remove; masked values only)
+    // and toolset-config-panel.tsx (tool toggles backed by Piggy's tools policy).
+    main.innerHTML = `<h3 class="hd-settings-h3">Tools &amp; Keys</h3>
+      <p class="hd-settings-p">Manage encrypted API keys and workspace tool permissions.</p>`;
+
+    const vaultSection = document.createElement("div");
+    vaultSection.setAttribute("data-hermes-vault-section", "1");
+    const vaultHeading = document.createElement("div");
+    vaultHeading.className = "hd-settings-row-title";
+    vaultHeading.textContent = "API Keys & Secrets";
+    const vaultBody = document.createElement("div");
+    vaultBody.className = "hd-settings-p";
+    vaultBody.textContent = "Loading keys…";
+
+    const addForm = document.createElement("form");
+    addForm.className = "hd-settings-form";
+    const keyInput = document.createElement("input");
+    keyInput.type = "text";
+    keyInput.className = "hd-settings-input";
+    keyInput.placeholder = "Key name (e.g. OPENAI_API_KEY)";
+    keyInput.setAttribute("data-hermes-secret-key", "1");
+    const valInput = document.createElement("input");
+    valInput.type = "password";
+    valInput.className = "hd-settings-input";
+    valInput.placeholder = "Secret value";
+    valInput.setAttribute("data-hermes-secret-value", "1");
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "submit";
+    saveBtn.className = "hd-btn hd-btn-primary";
+    saveBtn.textContent = "Save Key";
+    addForm.append(keyInput, valInput, saveBtn);
+
+    const loadSecrets = () => {
+      vaultBody.className = "hd-settings-p";
+      vaultBody.textContent = "Loading keys…";
+      shell
+        .apiFetch<{ secrets?: Array<{ key: string; maskedValue?: string }> }>("/api/secrets")
+        .then((res) => {
+          const items = Array.isArray(res?.secrets) ? res.secrets : [];
+          vaultBody.innerHTML = "";
+          if (items.length === 0) {
+            vaultBody.className = "hd-settings-p";
+            vaultBody.textContent = "No keys stored yet.";
+            return;
+          }
+          vaultBody.className = "hd-settings-list";
+          for (const item of items) {
+            const row = document.createElement("div");
+            row.className = "hd-settings-row";
+            row.setAttribute("data-secret-key", item.key);
+            const info = document.createElement("div");
+            info.className = "hd-settings-row-main";
+            info.innerHTML = `<span class="hd-settings-row-title">${escapeHtml(item.key)}</span><span class="hd-settings-row-detail">${escapeHtml(
+              item.maskedValue || "Configured"
+            )}</span>`;
+            const actions = document.createElement("div");
+            actions.className = "hd-inline-row";
+            const replaceBtn = document.createElement("button");
+            replaceBtn.type = "button";
+            replaceBtn.className = "hd-btn";
+            replaceBtn.textContent = "Replace";
+            replaceBtn.onclick = () => {
+              keyInput.value = item.key;
+              valInput.value = "";
+              valInput.focus();
+            };
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "hd-btn";
+            delBtn.textContent = "Remove";
+            // Removing a key cannot be undone: the first click arms the button, the second removes.
+            let armed = false;
+            delBtn.onclick = () => {
+              if (!armed) {
+                armed = true;
+                delBtn.textContent = "Confirm remove";
+                setTimeout(() => {
+                  armed = false;
+                  delBtn.textContent = "Remove";
+                }, 4000);
+                return;
+              }
+              delBtn.disabled = true;
+              shell
+                .apiFetch(`/api/secrets?key=${encodeURIComponent(item.key)}`, { method: "DELETE" })
+                .then(() => {
+                  store.notify(`Removed ${item.key}`);
+                  loadSecrets();
+                })
+                .catch((err) => {
+                  delBtn.disabled = false;
+                  store.notify(err instanceof Error ? err.message : "Failed to remove key", "error");
+                });
+            };
+            actions.append(replaceBtn, delBtn);
+            row.append(info, actions);
+            vaultBody.appendChild(row);
+          }
+        })
+        .catch((err) => {
+          vaultBody.className = "hd-settings-err";
+          vaultBody.textContent = `Could not load keys: ${err instanceof Error ? err.message : String(err)}`;
+        });
+    };
+
+    addForm.onsubmit = (e) => {
+      e.preventDefault();
+      const k = keyInput.value.trim();
+      const v = valInput.value;
+      if (!k || !v) {
+        store.notify("Key name and secret value are required", "warn");
+        return;
+      }
+      saveBtn.disabled = true;
+      shell
+        .apiFetch("/api/secrets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: k, value: v }),
+        })
+        .then(() => {
+          keyInput.value = "";
+          valInput.value = "";
+          store.notify(`Saved ${k}`);
+          loadSecrets();
+        })
+        .catch((err) => {
+          store.notify(err instanceof Error ? err.message : "Failed to save key", "error");
+        })
+        .finally(() => {
+          saveBtn.disabled = false;
+        });
+    };
+    vaultSection.append(vaultHeading, addForm, vaultBody);
+
+    const toolsSection = document.createElement("div");
+    toolsSection.setAttribute("data-hermes-toolsets-section", "1");
+    const toolsHeading = document.createElement("div");
+    toolsHeading.className = "hd-settings-row-title";
+    toolsHeading.textContent = "Workspace Toolsets";
+    const toolsBody = document.createElement("div");
+    toolsBody.className = "hd-settings-p";
+    toolsBody.textContent = "Loading toolsets…";
+
+    const TOOL_META: Array<{ key: "read" | "write" | "edit" | "bash" | "mcp"; label: string; desc: string }> = [
+      { key: "read", label: "Read", desc: "Read workspace files and directory listings" },
+      { key: "write", label: "Write", desc: "Create or overwrite files in the workspace" },
+      { key: "edit", label: "Edit", desc: "Apply targeted edits to existing files" },
+      { key: "bash", label: "Shell", desc: "Run terminal commands in the workspace" },
+      { key: "mcp", label: "MCP", desc: "Call connected Model Context Protocol tools" },
+    ];
+
+    const loadTools = () => {
+      toolsBody.className = "hd-settings-p";
+      toolsBody.textContent = "Loading toolsets…";
+      shell
+        .apiFetch<{ ticks?: Record<string, boolean> }>("/api/tools")
+        .then((res) => {
+          const ticks = res?.ticks;
+          if (!ticks || typeof ticks !== "object") {
+            toolsBody.className = "hd-settings-err";
+            toolsBody.textContent = "Unexpected toolset response from server.";
+            return;
+          }
+          toolsBody.innerHTML = "";
+          toolsBody.className = "hd-settings-list";
+          for (const tm of TOOL_META) {
+            const enabled = Boolean(ticks[tm.key]);
+            const row = document.createElement("div");
+            row.className = "hd-settings-row";
+            row.setAttribute("data-toolset-key", tm.key);
+            const info = document.createElement("div");
+            info.className = "hd-settings-row-main";
+            info.innerHTML = `<span class="hd-settings-row-title">${escapeHtml(tm.label)}</span><span class="hd-settings-row-detail">${escapeHtml(
+              tm.desc
+            )}</span>`;
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.className = enabled ? "hd-btn hd-btn-primary" : "hd-btn";
+            toggleBtn.textContent = enabled ? "Enabled" : "Disabled";
+            toggleBtn.onclick = () => {
+              toggleBtn.disabled = true;
+              shell
+                .apiFetch<{ ticks?: Record<string, boolean> }>("/api/tools", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ [tm.key]: !enabled }),
+                })
+                .then(() => {
+                  store.notify(`${tm.label} ${!enabled ? "enabled" : "disabled"}`);
+                  loadTools();
+                })
+                .catch((err) => {
+                  toggleBtn.disabled = false;
+                  store.notify(err instanceof Error ? err.message : "Failed to update toolset", "error");
+                });
+            };
+            row.append(info, toggleBtn);
+            toolsBody.appendChild(row);
+          }
+        })
+        .catch((err) => {
+          toolsBody.className = "hd-settings-err";
+          toolsBody.textContent = `Could not load toolsets: ${err instanceof Error ? err.message : String(err)}`;
+        });
+    };
+
+    toolsSection.append(toolsHeading, toolsBody);
+    main.append(vaultSection, toolsSection);
+    loadSecrets();
+    loadTools();
+  } else if (s.settingsTab === "backup") {
+    // Ported from upstream backup-settings.tsx: Export backup + Import with file picker, confirmation, and result banner.
+    main.innerHTML = `<h3 class="hd-settings-h3">Backup &amp; Transfer</h3>
+      <p class="hd-settings-p">Save a snapshot of your workspace data or restore from a backup file.</p>`;
+
+    const list = document.createElement("div");
+    list.className = "hd-settings-list";
+    list.setAttribute("data-hermes-backup-section", "1");
+
+    const statusEl = document.createElement("div");
+    statusEl.setAttribute("data-hermes-backup-status", "1");
+
+    // Export row
+    const expRow = document.createElement("div");
+    expRow.className = "hd-settings-row";
+    expRow.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">Export Backup</span><span class="hd-settings-row-detail">Download conversations, settings, and workspace state as JSON.</span></div>`;
+    const expBtn = document.createElement("button");
+    expBtn.type = "button";
+    expBtn.className = "hd-btn";
+    expBtn.textContent = "Export Backup";
+    expBtn.onclick = () => {
+      expBtn.disabled = true;
+      statusEl.className = "hd-settings-p";
+      statusEl.textContent = "Preparing backup…";
+      fetch("/api/backup/export")
+        .then(async (resp) => {
+          if (!resp.ok) throw new Error(`Export failed (${resp.status})`);
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "piggy-backup.json";
+          a.click();
+          URL.revokeObjectURL(url);
+          statusEl.className = "hd-settings-ok";
+          statusEl.textContent = `Backup downloaded (${blob.size.toLocaleString()} bytes).`;
+        })
+        .catch((err) => {
+          statusEl.className = "hd-settings-err";
+          statusEl.textContent = err instanceof Error ? err.message : "Export failed.";
+        })
+        .finally(() => {
+          expBtn.disabled = false;
+        });
+    };
+    expRow.appendChild(expBtn);
+
+    // Import row (file picker + confirm panel + result)
+    const impRow = document.createElement("div");
+    impRow.className = "hd-settings-row";
+    impRow.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">Import Backup</span><span class="hd-settings-row-detail">Restore workspace data from a previously exported JSON backup.</span></div>`;
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "application/json,.json";
+    fileInput.style.display = "none";
+    fileInput.setAttribute("data-hermes-backup-file", "1");
+    const pickBtn = document.createElement("button");
+    pickBtn.type = "button";
+    pickBtn.className = "hd-btn";
+    pickBtn.textContent = "Choose Backup File…";
+    pickBtn.onclick = () => fileInput.click();
+    impRow.append(fileInput, pickBtn);
+
+    const confirmBox = document.createElement("div");
+    confirmBox.style.display = "none";
+    confirmBox.className = "hd-settings-row";
+    confirmBox.setAttribute("data-hermes-backup-confirm", "1");
+
+    fileInput.onchange = () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      confirmBox.innerHTML = "";
+      confirmBox.style.display = "flex";
+      const info = document.createElement("div");
+      info.className = "hd-settings-row-main";
+      info.innerHTML = `<span class="hd-settings-row-title">Restore from ${escapeHtml(file.name)}?</span><span class="hd-settings-row-detail">${file.size.toLocaleString()} bytes — existing workspace data may be overwritten.</span>`;
+      const actions = document.createElement("div");
+      actions.className = "hd-inline-row";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "hd-btn";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.onclick = () => {
+        confirmBox.style.display = "none";
+        fileInput.value = "";
+      };
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "hd-btn hd-btn-primary";
+      confirmBtn.textContent = "Confirm Import";
+      confirmBtn.onclick = () => {
+        confirmBtn.disabled = true;
+        statusEl.className = "hd-settings-p";
+        statusEl.textContent = `Importing ${file.name}…`;
+        file
+          .text()
+          .then((raw) =>
+            shell.apiFetch<Record<string, unknown>>("/api/backup/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: raw,
+            })
+          )
+          .then(() => {
+            confirmBox.style.display = "none";
+            fileInput.value = "";
+            statusEl.className = "hd-settings-ok";
+            statusEl.textContent = `Backup imported from ${file.name}.`;
+            shell.refreshData();
+          })
+          .catch((err) => {
+            statusEl.className = "hd-settings-err";
+            statusEl.textContent = `Import failed: ${err instanceof Error ? err.message : String(err)}`;
+          })
+          .finally(() => {
+            confirmBtn.disabled = false;
+          });
+      };
+      actions.append(cancelBtn, confirmBtn);
+      confirmBox.append(info, actions);
+    };
+
+    list.append(expRow, impRow, confirmBox);
+    main.append(list, statusEl);
   } else if (s.settingsTab === "sessions") {
     const durable = shellState.durableConversations || [];
     const hist = shellState.sessions || [];

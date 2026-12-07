@@ -226,6 +226,11 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-timeline-rail",
 		"data-hermes-drop-overlay",
 		"durableConversationId",
+		"data-hermes-gateways-list",
+		"data-hermes-vault-section",
+		"data-hermes-toolsets-section",
+		"data-hermes-backup-section",
+		"data-hermes-backup-file",
 		"What should we tackle?",
 	}
 	for _, want := range requiredTokensAndContracts {

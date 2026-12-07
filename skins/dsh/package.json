@@ -1,0 +1,7 @@
+{
+  "name": "@piggy/skin-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unofficial look-alike skin of the DSH web GUI layout for Piggy, bound to the pig-dsh harness"
+}

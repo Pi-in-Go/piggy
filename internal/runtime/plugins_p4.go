@@ -2374,14 +2374,14 @@ function renderBasicMarkdown(text: string): string {
 				i++;
 			}
 			const ths = headers
-				.map((h, idx) => "<th" + (aligns[idx] ? ' align="' + aligns[idx] + '"' : "") + ">" + formatInline(h) + "</th>")
+				.map((h, idx) => "<th" + (aligns[idx] ? ' data-align="' + aligns[idx] + '"' : "") + ">" + formatInline(h) + "</th>")
 				.join("");
 			const trs = rows
 				.map(
 					(r) =>
 						"<tr>" +
 						r
-							.map((c, idx) => "<td" + (aligns[idx] ? ' align="' + aligns[idx] + '"' : "") + ">" + formatInline(c) + "</td>")
+							.map((c, idx) => "<td" + (aligns[idx] ? ' data-align="' + aligns[idx] + '"' : "") + ">" + formatInline(c) + "</td>")
 							.join("") +
 						"</tr>",
 				)
@@ -3396,17 +3396,14 @@ export default defineFacet(() => {
 				}
 				if (turn.thinking) {
 					const details = document.createElement("details");
+					details.className = "pg-thought-details";
 					details.dataset.transcriptThought = "";
-					details.style.cssText =
-						"align-self:flex-start;max-width:100%;padding:5px 10px;border:1px solid var(--border);" +
-						"border-radius:9px;background:var(--bg-elev);font-size:12px;color:var(--text-muted);";
 					const summary = document.createElement("summary");
 					summary.textContent = "Thought";
-					summary.style.cssText = "cursor:pointer;font-weight:600;user-select:none;";
 					const pre = document.createElement("pre");
 					pre.textContent = turn.thinking;
 					pre.style.cssText =
-						"white-space:pre-wrap;margin:8px 0 2px;font-family:var(--pg-font-mono, monospace);font-size:11.5px;color:var(--text-muted);";
+						"white-space:pre-wrap;margin:6px 0 2px;font-family:var(--pg-font-mono, monospace);font-size:11.5px;color:var(--text-muted);";
 					details.append(summary, pre);
 					wrap.append(details);
 				}
@@ -3465,27 +3462,25 @@ export default defineFacet(() => {
 					const keepFocus = (ev: Event) => ev.preventDefault();
 					const copyBtn = document.createElement("button");
 					copyBtn.type = "button";
-					copyBtn.textContent = "Copy";
+					copyBtn.className = "pg-answer-icon-btn";
+					copyBtn.setAttribute("aria-label", "Copy answer");
 					copyBtn.title = "Copy markdown answer";
-					copyBtn.style.cssText =
-						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
-						"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+					copyBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 					copyBtn.onpointerdown = keepFocus;
 					copyBtn.onmousedown = keepFocus;
 					copyBtn.onclick = () => {
 						copyTextToClipboard(turn.text, () => {
-							copyBtn.textContent = "Copied";
-							window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+							copyBtn.title = "Copied";
+							window.setTimeout(() => { copyBtn.title = "Copy markdown answer"; }, 1400);
 						});
 					};
 					const quoteBtn = document.createElement("button");
 					quoteBtn.type = "button";
+					quoteBtn.className = "pg-answer-icon-btn";
 					quoteBtn.dataset.transcriptQuote = "";
-					quoteBtn.textContent = "Quote";
+					quoteBtn.setAttribute("aria-label", "Quote");
 					quoteBtn.title = "Quote this answer in composer";
-					quoteBtn.style.cssText =
-						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
-						"border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+					quoteBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>';
 					quoteBtn.onpointerdown = keepFocus;
 					quoteBtn.onmousedown = keepFocus;
 					quoteBtn.onclick = () => {
@@ -3516,59 +3511,52 @@ export default defineFacet(() => {
 				const wrap = document.createElement("article");
 				wrap.dataset.turnId = turn.id;
 				wrap.style.cssText = isUser
-					? "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:5px;"
+					? "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;"
 					: "align-self:flex-start;width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px;";
 
-				const head = document.createElement("div");
-				head.style.cssText =
-					"display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-dim);";
-
-				const headLabel = document.createElement("span");
-				headLabel.textContent = isUser ? "You" : ("Assistant · " + turn.harness);
-				headLabel.style.fontWeight = "600";
-				head.append(headLabel);
-
 				const timeInfo = formatShortTime(turn.timestamp);
-				if (timeInfo) {
-					const timeEl = document.createElement("time");
-					timeEl.dateTime = timeInfo.iso;
-					timeEl.textContent = timeInfo.label;
-					timeEl.style.fontSize = "11px";
-					head.append(timeEl);
-				}
-
-				if (activeDurId && turn.entryId) {
-					const forkBtn = document.createElement("button");
-					forkBtn.type = "button";
-					forkBtn.textContent = "Fork";
-					forkBtn.title = "Fork durable conversation from this turn";
-					forkBtn.style.cssText =
-						"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
-						"border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:600;cursor:pointer;";
-					forkBtn.onclick = async () => {
-						forkBtn.disabled = true;
-						forkBtn.textContent = "Forking...";
-						try {
-							await forkFromEntry(activeDurId, turn.entryId!);
-						} catch {
-							forkBtn.disabled = false;
-							forkBtn.textContent = "Fork";
-						}
-					};
-					head.append(forkBtn);
-				}
-
-				wrap.append(head);
-
 				if (isUser) {
 					const bubble = document.createElement("div");
 					bubble.style.cssText =
 						"padding:10px 14px;border-radius:14px 14px 4px 14px;" +
 						"background:var(--bg-hover);border:1px solid var(--border);" +
-						"color:var(--text);font-size:14px;line-height:1.55;word-break:break-word;";
-					bubble.innerHTML = renderBasicMarkdown(turn.text);
+						"color:var(--text);font-size:14px;line-height:1.55;word-break:break-word;display:flex;flex-direction:column;gap:4px;";
+					const body = document.createElement("div");
+					body.innerHTML = renderBasicMarkdown(turn.text);
+					bubble.append(body);
+					if (timeInfo) {
+						const timeEl = document.createElement("time");
+						timeEl.dateTime = timeInfo.iso;
+						timeEl.textContent = timeInfo.label;
+						timeEl.style.cssText = "align-self:flex-end;font-size:11px;color:var(--text-dim);";
+						bubble.append(timeEl);
+					}
 					wrap.append(bubble);
 				} else {
+					const head = document.createElement("div");
+					head.style.cssText =
+						"display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-dim);";
+					if (activeDurId && turn.entryId) {
+						const forkBtn = document.createElement("button");
+						forkBtn.type = "button";
+						forkBtn.textContent = "Fork";
+						forkBtn.title = "Fork durable conversation from this turn";
+						forkBtn.style.cssText =
+							"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+							"border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:600;cursor:pointer;";
+						forkBtn.onclick = async () => {
+							forkBtn.disabled = true;
+							forkBtn.textContent = "Forking...";
+							try {
+								await forkFromEntry(activeDurId, turn.entryId!);
+							} catch {
+								forkBtn.disabled = false;
+								forkBtn.textContent = "Fork";
+							}
+						};
+						head.append(forkBtn);
+					}
+					wrap.append(head);
 					fillAssistantBody(wrap, turn, shNow, isLastTurn);
 				}
 				return wrap;
@@ -3962,7 +3950,7 @@ export default defineFacet(() => {
 				"background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;padding:10px 12px;";
 			const textarea = document.createElement("textarea");
 			textarea.rows = 1;
-			textarea.placeholder = "Ask Piggy anything... (Enter to send, Shift+Enter for newline)";
+			textarea.placeholder = "Message the agent…";
 			textarea.style.cssText =
 				"flex:1;border:0;background:transparent;color:var(--text);font-family:var(--pg-font-sans, sans-serif);" +
 				"font-size:14px;line-height:24px;height:28px;padding:2px 4px;margin:0;box-sizing:border-box;max-height:180px;resize:none;outline:none;overflow-y:auto;";
@@ -4181,11 +4169,13 @@ export default defineFacet(() => {
 			};
 			const sendBtn = document.createElement("button");
 			sendBtn.type = "button";
-			sendBtn.textContent = "Send";
+			sendBtn.setAttribute("aria-label", "Send");
+			sendBtn.title = "Send message";
+			sendBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
 			sendBtn.style.cssText =
-				"background:var(--accent);color:var(--on-accent);border:0;border-radius:9px;" +
-				"padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;flex-shrink:0;";
-
+				"display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;" +
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;" +
+				"cursor:pointer;flex-shrink:0;padding:0;";
 			const stopBtn = document.createElement("button");
 			stopBtn.type = "button";
 			stopBtn.textContent = "Stop";

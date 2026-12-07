@@ -399,11 +399,11 @@ html, body {
   50% { opacity: 0.45; transform: scale(0.85); }
 }
 .pg-prose pre {
-  margin: 10px 0;
+  margin: 12px 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-elev);
-  border: 1px solid var(--border);
+  border: 0;
   font-family: var(--pg-font-mono);
   font-size: 12.5px;
   line-height: 1.5;
@@ -413,7 +413,7 @@ html, body {
   font-family: var(--pg-font-mono);
   font-size: 12.5px;
   background: var(--bg-elev);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 5px;
   padding: 1px 5px;
 }
@@ -422,14 +422,14 @@ html, body {
   border: 0;
   padding: 0;
 }
-.pg-prose h1, .pg-prose h2, .pg-prose h3 {
-  margin: 12px 0 6px;
+.pg-prose h1, .pg-prose h2, .pg-prose h3, .pg-prose h4 {
+  margin: 14px 0 6px;
   line-height: 1.3;
   color: var(--text);
 }
-.pg-prose h1 { font-size: 1.3em; }
-.pg-prose h2 { font-size: 1.15em; }
-.pg-prose h3 { font-size: 1.05em; }
+.pg-prose h2 { font-size: 1.35em; font-weight: 700; }
+.pg-prose h3 { font-size: 1.2em; font-weight: 700; }
+.pg-prose h4 { font-size: 1.05em; font-weight: 600; }
 .pg-prose ul, .pg-prose ol {
   margin: 6px 0;
   padding-left: 22px;
@@ -449,7 +449,6 @@ html, body {
 }
 .pg-code {
   position: relative;
-  padding-top: 34px !important;
 }
 .pg-code-copy {
   position: absolute;
@@ -464,6 +463,12 @@ html, body {
   font-weight: 600;
   cursor: pointer;
   line-height: 1.3;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.pg-code:hover .pg-code-copy,
+.pg-code:focus-within .pg-code-copy {
+  opacity: 1;
 }
 .pg-code-copy:hover {
   color: var(--text);
@@ -505,17 +510,22 @@ html, body {
   width: 100%;
   border-collapse: collapse;
   margin: 12px 0;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 .pg-prose th, .pg-prose td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
-  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 10px;
 }
 .pg-prose th {
-  background: var(--bg-elev);
+  background: transparent;
   font-weight: 600;
+  color: var(--text);
 }
+.pg-prose td[data-align="left"], .pg-prose th[data-align="left"] { text-align: left; }
+.pg-prose td[data-align="center"], .pg-prose th[data-align="center"] { text-align: center; }
+.pg-prose td[data-align="right"], .pg-prose th[data-align="right"] { text-align: right; }
+.pg-prose th:not([data-align]), .pg-prose td:not([data-align]) { text-align: left; }
 .pg-prose hr {
   border: 0;
   border-top: 1px solid var(--border);
@@ -524,29 +534,62 @@ html, body {
 .pg-prose del {
   opacity: 0.72;
 }
+.pg-thought-details {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.pg-thought-details > summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: 500;
+  user-select: none;
+}
+.pg-thought-details > summary::-webkit-details-marker { display: none; }
 .pg-activity-ticker {
   align-self: flex-start;
   width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-elev);
-  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
 }
 .pg-activity-ticker > summary {
+  list-style: none;
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--text-muted);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   user-select: none;
 }
+.pg-activity-ticker > summary::-webkit-details-marker { display: none; }
 .pg-activity-ticker-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 6px;
+  padding-left: 12px;
+}
+.pg-answer-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+}
+.pg-answer-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .pg-approval-dock {
   display: flex;

@@ -46,10 +46,18 @@ func runGitCmd(ctx context.Context, root string, args ...string) (string, error)
 	fullArgs = append(fullArgs, "-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false", "-C", root)
 	fullArgs = append(fullArgs, args...)
 	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	configureShellProcessGroup(cmd)
+	cmd.WaitDelay = 500 * time.Millisecond
+	cmd.Cancel = func() error {
+		killShellProcessGroup(cmd)
+		return nil
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	killShellProcessGroup(cmd)
+	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())

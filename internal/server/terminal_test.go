@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -390,6 +389,8 @@ func TestRemoteSignOutClosesTerminalsInvalidatesTicketsAndCancelsRuns(t *testing
 	isolatedRoot := t.TempDir()
 	workDir := t.TempDir()
 	binDir := t.TempDir()
+	// Deliberately fork `sleep 30` (without exec) so the sign-out test exercises process-tree
+	// cancellation of a harness that spawns child processes.
 	slowPig := "#!/bin/sh\necho '{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"START\"}}'\nsleep 30\n"
 	if err := os.WriteFile(filepath.Join(binDir, "pig"), []byte(slowPig), 0o755); err != nil {
 		t.Fatalf("write slow pig: %v", err)
@@ -502,7 +503,9 @@ func TestRemoteSignOutClosesTerminalsInvalidatesTicketsAndCancelsRuns(t *testing
 	}
 	defer func() { _ = conn1.Close() }()
 
-	// 4. Start an in-progress agent run under the same remote sign-in.
+	// 4. Start an in-progress agent run under the same remote sign-in and wait for the first
+	// observable SSE event ("START") before signing out.
+	runStarted := make(chan struct{}, 1)
 	runDone := make(chan error, 1)
 	go func() {
 		req, _ := http.NewRequest(http.MethodPost, remoteTS.URL+"/api/chat/stream", strings.NewReader(`{"harness":"pig","prompt":"hold"}`))
@@ -514,14 +517,27 @@ func TestRemoteSignOutClosesTerminalsInvalidatesTicketsAndCancelsRuns(t *testing
 			runDone <- err
 			return
 		}
-		_, _ = io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
+		buf := make([]byte, 4096)
+		signaled := false
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 && !signaled && strings.Contains(string(buf[:n]), "START") {
+				signaled = true
+				runStarted <- struct{}{}
+			}
+			if rerr != nil {
+				break
+			}
+		}
 		runDone <- nil
 	}()
-	// Wait briefly for the remote run to start.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && srv.runner.ActiveCount() == 0 {
-		time.Sleep(25 * time.Millisecond)
+	select {
+	case <-runStarted:
+	case err := <-runDone:
+		t.Fatalf("remote agent run exited before emitting START: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for remote agent run to emit START")
 	}
 
 	// 5. Sign out via POST /_p4/sign-out.

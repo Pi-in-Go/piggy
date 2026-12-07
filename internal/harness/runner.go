@@ -297,6 +297,10 @@ func (r *Runner) Steer(runID, text, mode string) error {
 	})
 }
 
+// defaultStopGrace is the grace period given to a cancelled harness process group after
+// SIGTERM before escalating to SIGKILL (lets PiG print/JSON mode run disposeRuntime()).
+const defaultStopGrace = 500 * time.Millisecond
+
 // Run executes the harness binary in `-p --mode json` mode and invokes emit for each normalized event.
 func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)) error {
 	if strings.TrimSpace(req.BinaryPath) == "" {
@@ -332,7 +336,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	if req.CWD != "" {
 		cmd.Dir = req.CWD
 	}
-
+	procGuard := configureHarnessProcessTree(cmd, defaultStopGrace)
 	stdinPipe, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -386,6 +390,8 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", req.HarnessID, err)
 	}
+	cleanupProc := procGuard.onStart(cmd)
+	defer cleanupProc()
 
 	if !req.Interactive {
 		// Close stdin immediately for non-interactive runs so binaries waiting on EOF do not hang.
@@ -407,46 +413,73 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		scanStderr(stderr, safeEmit)
 	}()
 
-	scanNDJSON(stdout, func(ev StreamEvent) {
-		now := time.Now()
-		if ev.TimestampMs == 0 {
-			ev.TimestampMs = now.UnixMilli()
-		}
-		switch ev.Type {
-		case "tool_start":
-			if ev.StartedAt == "" {
-				ev.StartedAt = now.UTC().Format(time.RFC3339Nano)
+	scanDone := make(chan struct{})
+	go func() {
+		defer close(scanDone)
+		scanNDJSON(stdout, func(ev StreamEvent) {
+			now := time.Now()
+			if ev.TimestampMs == 0 {
+				ev.TimestampMs = now.UnixMilli()
 			}
-		case "tool_end":
-			if ev.EndedAt == "" {
-				ev.EndedAt = now.UTC().Format(time.RFC3339Nano)
+			switch ev.Type {
+			case "tool_start":
+				if ev.StartedAt == "" {
+					ev.StartedAt = now.UTC().Format(time.RFC3339Nano)
+				}
+			case "tool_end":
+				if ev.EndedAt == "" {
+					ev.EndedAt = now.UTC().Format(time.RFC3339Nano)
+				}
+			case "message_end":
+				dur := now.Sub(turnStart).Milliseconds()
+				if dur < 0 {
+					dur = 0
+				}
+				ev.DurationMs = &dur
+				turnStart = now
 			}
-		case "message_end":
-			dur := now.Sub(turnStart).Milliseconds()
-			if dur < 0 {
-				dur = 0
+			if ev.Type == "interactive_request" && ev.Request != nil {
+				ev.Request.RunID = runID
+				if ev.Request.CreatedAt == "" {
+					ev.Request.CreatedAt = now.UTC().Format(time.RFC3339)
+				}
+				r.mu.Lock()
+				ar.pending[ev.Request.ID] = *ev.Request
+				r.mu.Unlock()
+			} else if ev.Type == "interactive_resolved" && ev.RequestID != "" {
+				r.mu.Lock()
+				delete(ar.pending, ev.RequestID)
+				r.mu.Unlock()
 			}
-			ev.DurationMs = &dur
-			turnStart = now
-		}
-		if ev.Type == "interactive_request" && ev.Request != nil {
-			ev.Request.RunID = runID
-			if ev.Request.CreatedAt == "" {
-				ev.Request.CreatedAt = now.UTC().Format(time.RFC3339)
-			}
-			r.mu.Lock()
-			ar.pending[ev.Request.ID] = *ev.Request
-			r.mu.Unlock()
-		} else if ev.Type == "interactive_resolved" && ev.RequestID != "" {
-			r.mu.Lock()
-			delete(ar.pending, ev.RequestID)
-			r.mu.Unlock()
-		}
-		safeEmit(ev)
-	})
-	wg.Wait()
+			safeEmit(ev)
+		})
+	}()
 
+	// Wait for stdout/stderr readers to drain first (required by os/exec.StdoutPipe contract
+	// on normal exits). If the context is cancelled and a descendant holds a pipe open past
+	// the grace period, force-kill the process group/job and close the pipes so Wait returns.
+	pipesDone := make(chan struct{})
+	go func() {
+		<-scanDone
+		wg.Wait()
+		close(pipesDone)
+	}()
+	select {
+	case <-pipesDone:
+	case <-runCtx.Done():
+		select {
+		case <-pipesDone:
+		case <-time.After(defaultStopGrace + 250*time.Millisecond):
+			procGuard.forceKillTree()
+			_ = stdout.Close()
+			_ = stderr.Close()
+			<-pipesDone
+		}
+	}
 	waitErr := cmd.Wait()
+	// Always clean up any orphaned descendants in the process group / job after the parent exits
+	// (covers both cancellation and a parent exiting while a background grandchild outlives it).
+	procGuard.forceKillTree()
 	if runCtx.Err() != nil {
 		safeEmit(StreamEvent{Type: "done", Error: "cancelled"})
 		return runCtx.Err()

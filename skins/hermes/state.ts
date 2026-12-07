@@ -1,7 +1,7 @@
 // Persistent skin UI state (layout, sidebar, composer draft/history, overlays).
 // Rule: no invented metrics, no inert local-only harness controls.
 
-export type LayoutPreset = "default" | "focus" | "basic";
+export type LayoutPreset = "default" | "focus" | "code" | "full" | "basic";
 export type RightPaneTab = "files" | "review" | "preview";
 export type SettingsTab = "model" | "chat" | "appearance" | "keybinds" | "plugins" | "about";
 
@@ -35,6 +35,9 @@ export interface HermesSkinState {
   leftOpen: boolean;
   rightOpen: boolean;
   rightTab: RightPaneTab;
+  terminalOpen: boolean;
+  terminalHeight: number;
+  terminalSupported: boolean;
   statusbarVisible: boolean;
   panesFlipped: boolean;
   layoutPreset: LayoutPreset;
@@ -42,7 +45,6 @@ export interface HermesSkinState {
   leftWidth: number;
   rightWidth: number;
   hiddenStatusbarIds: string[];
-
   // Sidebar state
   sidebarSearch: string;
   sidebarGrouping: "flat" | "project";
@@ -108,6 +110,9 @@ export function createHermesStore(): HermesStore {
     leftOpen: saved.leftOpen ?? true,
     rightOpen: saved.rightOpen ?? false,
     rightTab: saved.rightTab ?? "files",
+    terminalOpen: saved.terminalOpen ?? false,
+    terminalHeight: saved.terminalHeight ?? 200,
+    terminalSupported: false,
     statusbarVisible: saved.statusbarVisible ?? true,
     panesFlipped: saved.panesFlipped ?? false,
     layoutPreset: saved.layoutPreset ?? "default",
@@ -115,7 +120,6 @@ export function createHermesStore(): HermesStore {
     leftWidth: saved.leftWidth ?? 260,
     rightWidth: saved.rightWidth ?? 237,
     hiddenStatusbarIds: saved.hiddenStatusbarIds ?? [],
-
     sidebarSearch: "",
     sidebarGrouping: saved.sidebarGrouping ?? "flat",
     sidebarSort: saved.sidebarSort ?? "recent",
@@ -159,6 +163,8 @@ export function createHermesStore(): HermesStore {
         leftOpen: state.leftOpen,
         rightOpen: state.rightOpen,
         rightTab: state.rightTab,
+        terminalOpen: state.terminalOpen,
+        terminalHeight: state.terminalHeight,
         statusbarVisible: state.statusbarVisible,
         panesFlipped: state.panesFlipped,
         layoutPreset: state.layoutPreset,
@@ -214,6 +220,7 @@ export function createHermesStore(): HermesStore {
         layoutPreset: "default",
         leftOpen: true,
         rightOpen: false,
+        terminalOpen: false,
         simpleMode: false,
         leftWidth: 260,
         rightWidth: 237,
@@ -223,12 +230,31 @@ export function createHermesStore(): HermesStore {
         layoutPreset: "focus",
         leftOpen: true,
         rightOpen: false,
+        terminalOpen: false,
+      });
+    } else if (preset === "code") {
+      set({
+        layoutPreset: "code",
+        leftOpen: true,
+        rightOpen: true,
+        rightTab: "files",
+        terminalOpen: state.terminalSupported,
+        simpleMode: false,
+      });
+    } else if (preset === "full") {
+      set({
+        layoutPreset: "full",
+        leftOpen: true,
+        rightOpen: true,
+        terminalOpen: state.terminalSupported,
+        simpleMode: false,
       });
     } else if (preset === "basic") {
       set({
         layoutPreset: "basic",
         leftOpen: true,
         rightOpen: false,
+        terminalOpen: false,
         simpleMode: true,
       });
     }

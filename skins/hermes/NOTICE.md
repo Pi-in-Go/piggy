@@ -12,6 +12,7 @@ Design tokens, geometry constants, and interaction patterns were ported from the
 | `panes.ts` | `apps/desktop/src/app/chat/sidebar/*`, `apps/desktop/src/app/right-sidebar/*`, `apps/desktop/src/app/chat/right-rail/*` | MIT | Clean-room TypeScript DOM implementation of left sidebar, Files, Review, Preview, and Terminal panes. |
 | `overlays.ts` | `apps/desktop/src/app/command-palette/*`, `apps/desktop/src/app/session-switcher.tsx`, `apps/desktop/src/app/settings/*`, `apps/desktop/src/lib/keybinds/actions.ts` | MIT | Clean-room TypeScript DOM implementation of overlays and web-honourable keybinds. |
 | `icons.ts` | `@tabler/icons-react` (Tabler Icons) & `@vscode/codicons` (Microsoft VS Code Codicons) | MIT / CC-BY-4.0 | Exact SVG path glyphs from Tabler Icons (MIT, https://tabler.io/icons) and VS Code Codicons (CC-BY-4.0, https://github.com/microsoft/vscode-codicons) matching upstream `src/lib/icons.ts` and `codicon.tsx`. |
+| `terminal.ts`, `assets/xterm.mjs`, `assets/addon-fit.mjs`, `assets/xterm.css` | `@xterm/xterm@6.0.0` & `@xterm/addon-fit@0.11.0` (bundled by upstream `apps/desktop/package.json:113,118`) | MIT | Full MIT licence text in `assets/LICENSE-xterm.txt`; vendored under `assets/`, statically bundled by esbuild, with xterm's 3 internal `<style>` injections routed to `document.adoptedStyleSheets` via `documentOverride` for 0 CSP violations under `style-src 'self'`. |
 
 ## Fonts
 

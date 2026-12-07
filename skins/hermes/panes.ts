@@ -108,6 +108,7 @@ export function renderLeftSidebar(
     title: string;
     project: string;
     updatedAt: string;
+    pinned: boolean;
     rawSession?: SessionInfo;
   }> = [];
 
@@ -118,6 +119,7 @@ export function renderLeftSidebar(
       title: d.title || `Conversation ${d.id.slice(0, 8)}`,
       project: (shellState.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace",
       updatedAt: d.updatedAt || d.createdAt || "",
+      pinned: Boolean((d as { pinned?: boolean }).pinned),
     });
   }
   for (const sess of shellState.sessions || []) {
@@ -127,10 +129,10 @@ export function renderLeftSidebar(
       title: sess.title || sess.id.slice(0, 12),
       project: sess.project || (sess.cwd || ".").split(/[\\/]/).filter(Boolean).pop() || "workspace",
       updatedAt: sess.updatedAt || "",
+      pinned: Boolean((sess as { pinned?: boolean }).pinned),
       rawSession: sess,
     });
   }
-
   const showSessionSections = allRows.length > 0 || Boolean(s.sidebarSearch.trim());
 
   if (!showSessionSections) {
@@ -270,6 +272,16 @@ export function renderLeftSidebar(
           ...(durableId
             ? [
                 {
+                  id: "pin",
+                  label: r.pinned ? "Unpin session" : "Pin session",
+                  onSelect: () => {
+                    shell
+                      .pinSession(durableId, !r.pinned)
+                      .then(() => store.notify(r.pinned ? "Unpinned session" : "Pinned session"))
+                      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                  },
+                },
+                {
                   id: "rename",
                   label: "Rename session…",
                   onSelect: () => {
@@ -358,7 +370,14 @@ export function renderLeftSidebar(
       empty.textContent = `No sessions matching "${s.sidebarSearch}"`;
       scroll.appendChild(empty);
     } else {
-      scroll.appendChild(renderCollapsibleSection("recents", "Sessions", filtered.map(renderRow), store));
+      const pinnedRows = filtered.filter((r) => r.pinned);
+      const regularRows = filtered.filter((r) => !r.pinned);
+      if (pinnedRows.length > 0) {
+        scroll.appendChild(renderCollapsibleSection("pinned", "Pinned", pinnedRows.map(renderRow), store));
+      }
+      if (regularRows.length > 0 || pinnedRows.length === 0) {
+        scroll.appendChild(renderCollapsibleSection("recents", "Sessions", regularRows.map(renderRow), store));
+      }
     }
     el.appendChild(scroll);
   }

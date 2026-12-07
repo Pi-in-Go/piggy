@@ -22,6 +22,7 @@ import { ICONS } from "./icons";
 import { attachKeybinds, renderOverlays, WEB_KEYBINDS } from "./overlays";
 import { renderLeftSidebar, renderRightRail } from "./panes";
 import { createHermesStore, type HermesStore } from "./state";
+import { createTerminalDeckController } from "./terminal";
 import { HERMES_SKIN_CSS } from "./styles";
 import { HARNESS_ID, NOUS_DARK_TOKENS, NOUS_LIGHT_TOKENS, SKIN_ID, THEME_PRESETS } from "./tokens";
 function buildFontFaceCss(shell: PiggyShell): string {
@@ -353,6 +354,12 @@ export default defineFacet((host) => {
                 items: [
                   { id: "lay-def", label: "Preset: Default", checked: s.layoutPreset === "default", onSelect: () => store.applyPreset("default") },
                   { id: "lay-foc", label: "Preset: Focus", checked: s.layoutPreset === "focus", onSelect: () => store.applyPreset("focus") },
+                  ...(s.terminalSupported
+                    ? [
+                        { id: "lay-cod", label: "Preset: Code", checked: s.layoutPreset === "code", onSelect: () => store.applyPreset("code") },
+                        { id: "lay-ful", label: "Preset: Full", checked: s.layoutPreset === "full", onSelect: () => store.applyPreset("full") },
+                      ]
+                    : []),
                   { id: "lay-bas", label: "Preset: Basic", checked: s.layoutPreset === "basic", onSelect: () => store.applyPreset("basic") },
                 ],
               },
@@ -409,8 +416,30 @@ export default defineFacet((host) => {
         mainCol.className = "hd-main-col";
         const mainContent = document.createElement("div");
         mainContent.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
-        mainCol.append(mainContent);
 
+        const termSash = document.createElement("div");
+        termSash.className = "hd-sash-h";
+        termSash.onmousedown = (ev) => {
+          ev.preventDefault();
+          const startY = ev.clientY;
+          const startH = store.get().terminalHeight;
+          const onMove = (m: MouseEvent) => {
+            const nextH = Math.max(100, Math.min(window.innerHeight * 0.6, startH - (m.clientY - startY)));
+            store.set({ terminalHeight: Math.round(nextH) });
+          };
+          const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        };
+
+        const termDeck = document.createElement("section");
+        const termCtrl = createTerminalDeckController(shell, store);
+        termCtrl.mount(termDeck);
+
+        mainCol.append(mainContent, termSash, termDeck);
         const rightSash = document.createElement("div");
         rightSash.className = "hd-sash-v";
         attachHorizontalSash(rightSash, "right", store);
@@ -436,11 +465,13 @@ export default defineFacet((host) => {
           row.setAttribute("data-flipped", String(s.panesFlipped));
           leftSash.style.display = s.leftOpen ? "" : "none";
           rightSash.style.display = s.rightOpen ? "" : "none";
+          const showTerm = s.terminalSupported && s.terminalOpen;
+          termSash.style.display = showTerm ? "" : "none";
+          termCtrl.sync(showTerm, s.terminalHeight, st.theme);
 
           renderLeftSidebar(leftAside, shell, st, store);
           renderRightRail(rightAside, shell, st, store);
           renderStatusbar(statusbar, shell, store);
-
           if (st.activeRoute === "hermes-capabilities") {
             renderWorkspaceSubpage(
               mainContent,
@@ -472,6 +503,18 @@ export default defineFacet((host) => {
         };
 
         render();
+        if (typeof shell.listTerminals === "function") {
+          shell
+            .listTerminals()
+            .then((info) => {
+              if (info && typeof info.supported === "boolean") {
+                store.set({ terminalSupported: info.supported });
+              }
+            })
+            .catch(() => {
+              store.set({ terminalSupported: false });
+            });
+        }
         const unsubShell = shell.subscribe(render);
         const unsubStore = store.subscribe(render);
         const unsubKeys = attachKeybinds(shell, store);
@@ -479,6 +522,7 @@ export default defineFacet((host) => {
         window.addEventListener("piggy:interactive-request", onInteractive);
         window.addEventListener("piggy:interactive-resolved", onInteractive);
         return () => {
+          termCtrl.dispose();
           unsubShell();
           unsubStore();
           unsubKeys();

@@ -257,6 +257,16 @@ function renderCommandPalette(
         meta: "⌘\\",
         run: () => store.set({ panesFlipped: !s.panesFlipped, overlay: null }),
       },
+      ...(s.terminalSupported
+        ? [
+            {
+              id: "toggle-terminal",
+              label: "Toggle Terminal Deck",
+              meta: "⌃`",
+              run: () => store.set({ terminalOpen: !s.terminalOpen, overlay: null }),
+            },
+          ]
+        : []),
       {
         id: "restore-default-ui",
         label: "Restore Default Piggy UI (clear skin)",
@@ -267,7 +277,10 @@ function renderCommandPalette(
         },
       },
     ];
-    for (const preset of ["default", "focus", "basic"] as LayoutPreset[]) {
+    const presets: LayoutPreset[] = s.terminalSupported
+      ? ["default", "focus", "code", "full", "basic"]
+      : ["default", "focus", "basic"];
+    for (const preset of presets) {
       baseActions.push({
         id: `layout:${preset}`,
         label: `Layout preset: ${preset}`,
@@ -404,17 +417,13 @@ function renderSettingsOverlay(
   card.className = "hd-overlay-card";
   card.setAttribute("data-hermes-settings", "1");
 
-  const header = document.createElement("div");
-  header.style.cssText =
-    "display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--dt-border);";
-  header.innerHTML = `<div class="hd-card-hdr-lg">${ICONS.settings(15)}<span>Settings</span></div>`;
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
-  closeBtn.className = "hd-icon-btn";
+  closeBtn.className = "hd-icon-btn hd-overlay-close-float";
+  closeBtn.title = "Close (Esc)";
   closeBtn.innerHTML = ICONS.close(14);
   closeBtn.onclick = () => store.set({ overlay: null });
-  header.appendChild(closeBtn);
-
+  card.appendChild(closeBtn);
   const split = document.createElement("div");
   split.style.cssText = "display:flex;flex:1;min-height:0;overflow:hidden;";
 
@@ -592,7 +601,7 @@ function renderSettingsOverlay(
   }
 
   split.append(nav, main);
-  card.append(header, split);
+  card.append(split);
   return card;
 }
 
@@ -731,6 +740,14 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
     if (mod && !e.shiftKey && e.key === "\\") {
       e.preventDefault();
       store.set({ panesFlipped: !store.get().panesFlipped });
+      return;
+    }
+    // Ctrl+` -> Toggle Terminal Deck (only when supported by server)
+    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "`" || e.code === "Backquote")) {
+      if (store.get().terminalSupported) {
+        e.preventDefault();
+        store.set({ terminalOpen: !store.get().terminalOpen });
+      }
       return;
     }
     // Cmd+Shift+M -> Model picker

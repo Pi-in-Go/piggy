@@ -1051,18 +1051,70 @@ export const HERMES_SKIN_CSS = `
   color: var(--ui-text-secondary);
   flex-shrink: 0;
 }
-
-[data-skin="hermes.desktop"] .hd-terminal-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 10px;
-  font-family: var(--dt-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.45;
+[data-skin="hermes.desktop"] .hd-sash-h {
+  height: 4px;
+  cursor: row-resize;
+  flex-shrink: 0;
+  background: transparent;
+}
+[data-skin="hermes.desktop"] .hd-sash-h:hover {
+  background: var(--dt-primary);
+}
+[data-skin="hermes.desktop"] .hd-term-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+[data-skin="hermes.desktop"] .hd-term-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+[data-skin="hermes.desktop"] .hd-term-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ui-text-tertiary);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+[data-skin="hermes.desktop"] .hd-term-tab[data-active="true"] {
+  background: var(--ui-control-active-background);
+  border-color: var(--ui-stroke-tertiary);
   color: var(--dt-foreground);
 }
-
+[data-skin="hermes.desktop"] .hd-term-tab-close {
+  display: inline-flex;
+  opacity: 0.65;
+}
+[data-skin="hermes.desktop"] .hd-term-tab-close:hover {
+  opacity: 1;
+}
+[data-skin="hermes.desktop"] .hd-terminal-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  padding: 4px 6px;
+  background: var(--ui-terminal-surface-background);
+}
+[data-skin="hermes.desktop"] .hd-term-instance {
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+[data-skin="hermes.desktop"] .hd-term-instance[data-active="true"] {
+  display: block;
+}
 /* ── Right Rail (Files / Review / Preview, default 237px) ─────────────────── */
 [data-skin="hermes.desktop"] .hd-right-rail {
   width: var(--hd-right-width, 237px);
@@ -1227,10 +1279,10 @@ export const HERMES_SKIN_CSS = `
 }
 
 [data-skin="hermes.desktop"] .hd-overlay-card {
+  position: relative;
   z-index: 130;
   width: 100%;
   height: 100%;
-  max-width: 75rem;
   background: var(--dt-background);
   border: 1px solid var(--dt-border);
   border-radius: 12px;
@@ -1239,6 +1291,12 @@ export const HERMES_SKIN_CSS = `
   flex-direction: column;
   overflow: hidden;
   color: var(--dt-foreground);
+}
+[data-skin="hermes.desktop"] .hd-overlay-close-float {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 10;
 }
 
 [data-skin="hermes.desktop"] .hd-palette-card {

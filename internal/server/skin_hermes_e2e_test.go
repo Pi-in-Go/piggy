@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"github.com/gorilla/websocket"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
 func TestSkinHermesEndToEnd(t *testing.T) {
@@ -214,6 +214,14 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"gitCommit",
 		"pluginAssetUrl",
 		"JetBrainsMono-Regular.woff2",
+		"xterm.css",
+		"xterm-helper-textarea",
+		"listTerminals",
+		"openTerminal",
+		"resizeTerminal",
+		"closeTerminal",
+		"pinSession",
+		"data-hermes-terminal-deck",
 		"What should we tackle?",
 	}
 	for _, want := range requiredTokensAndContracts {
@@ -229,6 +237,8 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 	for _, assetPath := range []string{
 		"/plugins/@piggy/skin-hermes/assets/JetBrainsMono-Regular.woff2",
 		"/plugins/@piggy/skin-hermes/assets/LICENSE-JetBrainsMono.txt",
+		"/plugins/@piggy/skin-hermes/assets/xterm.css",
+		"/plugins/@piggy/skin-hermes/assets/LICENSE-xterm.txt",
 	} {
 		respAsset, err := http.Get(ts.URL + assetPath)
 		if err != nil {
@@ -440,5 +450,148 @@ func TestSkinHermesThinkingLevelReachesHarness(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "--thinking high") {
 		t.Fatalf("expected --thinking high in harness args, got: %s", string(body))
+	}
+}
+
+func TestSkinHermesTerminalPTYAndPinSessionEndToEnd(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("integrated PTY terminal is macOS/Linux only (ConPTY not yet implemented)")
+	}
+
+	isoRoot := t.TempDir()
+	workDir := filepath.Join(isoRoot, "workspace")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("mkdir workDir: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "e2e-hermes-term",
+		IsolatedRoot: isoRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18824",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isoRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// 1. Verify listTerminals reports supported=true on macOS/Linux loopback.
+	respList, err := http.Get(ts.URL + "/api/terminals")
+	if err != nil {
+		t.Fatalf("GET /api/terminals: %v", err)
+	}
+	var listRes struct {
+		Supported bool `json:"supported"`
+	}
+	if err := json.NewDecoder(respList.Body).Decode(&listRes); err != nil {
+		_ = respList.Body.Close()
+		t.Fatalf("decode /api/terminals: %v", err)
+	}
+	_ = respList.Body.Close()
+	if !listRes.Supported {
+		t.Fatalf("expected GET /api/terminals supported=true on %s", goruntime.GOOS)
+	}
+
+	// 2. Open PTY terminal via POST /api/terminals, attach WebSocket, send resize + echo, read marker back.
+	respOpen, err := http.Post(ts.URL+"/api/terminals", "application/json", bytes.NewBufferString(`{"cols":80,"rows":24}`))
+	if err != nil {
+		t.Fatalf("POST /api/terminals: %v", err)
+	}
+	var openRes struct {
+		ID    string `json:"id"`
+		WSURL string `json:"wsUrl"`
+	}
+	openBody, _ := io.ReadAll(respOpen.Body)
+	_ = respOpen.Body.Close()
+	if respOpen.StatusCode != http.StatusCreated || json.Unmarshal(openBody, &openRes) != nil || openRes.ID == "" || openRes.WSURL == "" {
+		t.Fatalf("POST /api/terminals failed (%d): %s", respOpen.StatusCode, string(openBody))
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + openRes.WSURL
+	hdr := http.Header{"Origin": {ts.URL}}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("websocket dial %s: %v", wsURL, err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"resize","cols":100,"rows":30}`)); err != nil {
+		t.Fatalf("ws resize: %v", err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, []byte("echo HERMES_PTY_ROUND8_OK\n")); err != nil {
+		t.Fatalf("ws echo write: %v", err)
+	}
+
+	deadline := time.Now().Add(8 * time.Second)
+	var acc strings.Builder
+	for time.Now().Before(deadline) {
+		_ = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+		_, data, rerr := conn.ReadMessage()
+		if rerr != nil {
+			break
+		}
+		acc.Write(data)
+		if strings.Contains(acc.String(), "HERMES_PTY_ROUND8_OK") {
+			break
+		}
+	}
+	if !strings.Contains(acc.String(), "HERMES_PTY_ROUND8_OK") {
+		t.Fatalf("expected HERMES_PTY_ROUND8_OK from PTY websocket, got: %q", acc.String())
+	}
+
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/terminals/"+openRes.ID, nil)
+	delResp, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatalf("DELETE /api/terminals/%s: %v", openRes.ID, err)
+	}
+	_ = delResp.Body.Close()
+	if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE /api/terminals/%s = %d", openRes.ID, delResp.StatusCode)
+	}
+
+	// 3. Verify pinSession persistence round-trip on durable conversations.
+	respCreate, err := http.Post(ts.URL+"/api/durable/conversations", "application/json", bytes.NewBufferString(`{"title":"Pin test"}`))
+	if err != nil {
+		t.Fatalf("POST /api/durable/conversations: %v", err)
+	}
+	var created struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+	}
+	cb, _ := io.ReadAll(respCreate.Body)
+	_ = respCreate.Body.Close()
+	if respCreate.StatusCode != http.StatusOK && respCreate.StatusCode != http.StatusCreated {
+		t.Fatalf("create conversation = %d: %s", respCreate.StatusCode, string(cb))
+	}
+	_ = json.Unmarshal(cb, &created)
+	if created.Conversation.ID == "" {
+		t.Fatalf("expected conversation id in %s", string(cb))
+	}
+
+	respPin, err := http.Post(ts.URL+"/api/durable/conversations/"+created.Conversation.ID+"/pin", "application/json", bytes.NewBufferString(`{"pinned":true}`))
+	if err != nil {
+		t.Fatalf("POST pin: %v", err)
+	}
+	pinBody, _ := io.ReadAll(respPin.Body)
+	_ = respPin.Body.Close()
+	if respPin.StatusCode != http.StatusOK || !strings.Contains(string(pinBody), `"pinned":true`) {
+		t.Fatalf("expected pinned:true, got (%d): %s", respPin.StatusCode, string(pinBody))
 	}
 }

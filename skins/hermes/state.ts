@@ -26,11 +26,26 @@ export type OverlayKind =
   | "model-picker";
 export interface ComposerAttachment {
   id: string;
-  kind: "file" | "url" | "text";
+  kind: "file" | "url" | "text" | "uploaded";
   label: string;
   value: string;
+  path?: string;
+  mime?: string;
+  size?: number;
 }
 
+export interface ComposerContextSnippet {
+  id: string;
+  path: string;
+  startLine?: number;
+  endLine?: number;
+  text: string;
+}
+
+export interface ComposerQuote {
+  messageId?: string;
+  text: string;
+}
 export interface ContextMenuItem {
   id: string;
   label: string;
@@ -77,6 +92,8 @@ export interface HermesSkinState {
   draftRedoStack: string[];
   transcriptRenderLimit: number;
   attachments: ComposerAttachment[];
+  contextSnippets: ComposerContextSnippet[];
+  quote: ComposerQuote | null;
   promptHistory: string[];
   historyIndex: number;
   statusStackExpanded: boolean;
@@ -120,8 +137,9 @@ function loadPersisted(): Partial<HermesSkinState> {
 
 export function createHermesStore(): HermesStore {
   const saved = loadPersisted();
+  const defaultLeftOpen = typeof window !== "undefined" ? window.innerWidth > 640 : true;
   let state: HermesSkinState = {
-    leftOpen: saved.leftOpen ?? true,
+    leftOpen: saved.leftOpen ?? defaultLeftOpen,
     rightOpen: saved.rightOpen ?? false,
     rightTab: saved.rightTab ?? "files",
     terminalOpen: saved.terminalOpen ?? false,
@@ -151,6 +169,8 @@ export function createHermesStore(): HermesStore {
     draftRedoStack: [],
     transcriptRenderLimit: 60,
     attachments: [],
+    contextSnippets: [],
+    quote: null,
     promptHistory: saved.promptHistory ?? [],
     historyIndex: -1,
     statusStackExpanded: false,

@@ -7,9 +7,11 @@ import (
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/gorilla/websocket"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -197,6 +199,14 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-review-ship-bar",
 		"data-hermes-msg-usage",
 		"data-hermes-tool-group",
+		"data-hermes-loading-session",
+		"data-hermes-parent-session",
+		"data-hermes-sb-session-timer",
+		"data-hermes-sb-context-usage",
+		"data-hermes-quote-btn",
+		"data-hermes-file-create",
+		"data-hermes-worktrees-section",
+		"data-hermes-projects-section",
 		"thinkingLevels",
 		"thinkingLevel",
 		"setThinkingLevel",
@@ -231,7 +241,7 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-toolsets-section",
 		"data-hermes-backup-section",
 		"data-hermes-backup-file",
-		"What should we tackle?",
+		"Ask anything",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {
@@ -723,5 +733,347 @@ func TestSkinHermesEmojiCompletionsParity(t *testing.T) {
 				t.Fatalf("query %q[%d] = %q, want %q (full got=%v)", q, i, got[i], want[i], got)
 			}
 		}
+	}
+}
+
+// TestSkinHermesShellSection9AndRemotePeer exercises every §9 shell API endpoint newly wired
+// into @piggy/skin-hermes (file create/rename/delete, worktree list/create/remove, attachment
+// upload + sendPrompt with attachments/contextSnippets/quote, session fork/export, projects,
+// and backup export) plus a non-loopback remote peer loading the skin and performing an action.
+func TestSkinHermesShellSection9AndRemotePeer(t *testing.T) {
+	homeDir := t.TempDir()
+	parentDir := t.TempDir()
+	workDir := filepath.Join(parentDir, "repo")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("mkdir workDir: %v", err)
+	}
+	binDir := t.TempDir()
+	writeFakeHarnessBinary(t, binDir, "pig-hermes")
+
+	// Initialize a real git repo in workDir so worktree list/create/remove work end-to-end.
+	if _, err := exec.LookPath("git"); err == nil {
+		if err := os.WriteFile(filepath.Join(workDir, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+			t.Fatalf("write README: %v", err)
+		}
+		for _, args := range [][]string{
+			{"init"},
+			{"config", "user.email", "test@example.com"},
+			{"config", "user.name", "Test"},
+			{"add", "README.md"},
+			{"commit", "-m", "init"},
+		} {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = workDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v (%s)", args, err, string(out))
+			}
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:    "e2e-skin-hermes-s9",
+		HomeDir: homeDir,
+		CWD:     workDir,
+		URL:     "http://127.0.0.1:18824",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		_ = rt.Close(closeCtx)
+	}()
+
+	srv, err := New(Config{
+		Host:                "127.0.0.1",
+		Port:                0,
+		CWD:                 workDir,
+		HomeDir:             homeDir,
+		BinDirs:             []string{binDir},
+		Runtime:             rt,
+		AllowRemote:         true,
+		AllowRemoteTerminal: false,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	skinSrc := filepath.Join(repoRootForTest(t), "skins", "hermes")
+	copyDirForTest(t, skinSrc, filepath.Join(rt.PluginsDir(), "hermes"))
+
+	applyResp, err := http.Post(ts.URL+"/api/plugins/apply", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST /api/plugins/apply: %v", err)
+	}
+	applyBytes, _ := io.ReadAll(applyResp.Body)
+	_ = applyResp.Body.Close()
+	var applyRes runtime.ApplyResult
+	if applyResp.StatusCode != http.StatusOK || json.Unmarshal(applyBytes, &applyRes) != nil || !applyRes.OK {
+		t.Fatalf("apply failed (%d): %s", applyResp.StatusCode, string(applyBytes))
+	}
+
+	postJSON := func(path string, body string) (int, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", ts.URL)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+
+	// 1. File create -> rename -> delete
+	if code, b := postJSON("/api/workspace/file/create", `{"path":"notes.txt","content":"hello"}`); code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("file/create = %d body=%s", code, string(b))
+	}
+	if code, b := postJSON("/api/workspace/file/rename", `{"from":"notes.txt","to":"notes-renamed.txt"}`); code != http.StatusOK {
+		t.Fatalf("file/rename = %d body=%s", code, string(b))
+	}
+	if code, b := postJSON("/api/workspace/file/delete", `{"path":"notes-renamed.txt"}`); code != http.StatusOK {
+		t.Fatalf("file/delete = %d body=%s", code, string(b))
+	}
+
+	// 2. Projects list & select
+	projResp, err := http.Get(ts.URL + "/api/workspace/recent")
+	if err != nil {
+		t.Fatalf("GET /api/workspace/recent: %v", err)
+	}
+	_ = projResp.Body.Close()
+	if projResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workspace/recent = %d", projResp.StatusCode)
+	}
+	selBody, _ := json.Marshal(map[string]string{"path": workDir})
+	if code, b := postJSON("/api/workspace/select", string(selBody)); code != http.StatusOK {
+		t.Fatalf("workspace/select = %d body=%s", code, string(b))
+	}
+
+	// 3. Git worktrees list -> create -> remove (when git is available)
+	if _, err := exec.LookPath("git"); err == nil {
+		wtResp, err := http.Get(ts.URL + "/api/workspace/worktrees")
+		if err != nil {
+			t.Fatalf("GET /api/workspace/worktrees: %v", err)
+		}
+		_ = wtResp.Body.Close()
+		if wtResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/workspace/worktrees = %d", wtResp.StatusCode)
+		}
+		code, b := postJSON("/api/workspace/worktrees", `{"path":"wt-hermes-e2e","branch":"wt-hermes-e2e"}`)
+		if code != http.StatusOK && code != http.StatusCreated {
+			t.Fatalf("POST /api/workspace/worktrees = %d body=%s", code, string(b))
+		}
+		var wtCreated struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(b, &wtCreated)
+		if wtCreated.Path == "" {
+			t.Fatalf("expected created worktree path, got %s", string(b))
+		}
+		delBody, _ := json.Marshal(map[string]any{"path": wtCreated.Path, "force": true})
+		delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/workspace/worktrees", bytes.NewReader(delBody))
+		delReq.Header.Set("Content-Type", "application/json")
+		delReq.Header.Set("Origin", ts.URL)
+		delResp, err := http.DefaultClient.Do(delReq)
+		if err != nil {
+			t.Fatalf("DELETE /api/workspace/worktrees: %v", err)
+		}
+		delBytes, _ := io.ReadAll(delResp.Body)
+		_ = delResp.Body.Close()
+		if delResp.StatusCode != http.StatusOK {
+			t.Fatalf("DELETE /api/workspace/worktrees = %d body=%s", delResp.StatusCode, string(delBytes))
+		}
+	}
+
+	// 4. Upload file reference attachment + sendPrompt with attachments/contextSnippets/quote + fork + export
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	fw, err := mw.CreateFormFile("file", "spec.txt")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	_, _ = fw.Write([]byte("attachment payload"))
+	_ = mw.Close()
+	attReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/attachments", &mpBuf)
+	attReq.Header.Set("Content-Type", mw.FormDataContentType())
+	attReq.Header.Set("Origin", ts.URL)
+	attResp, err := http.DefaultClient.Do(attReq)
+	if err != nil {
+		t.Fatalf("POST /api/attachments: %v", err)
+	}
+	attBytes, _ := io.ReadAll(attResp.Body)
+	_ = attResp.Body.Close()
+	if attResp.StatusCode != http.StatusOK && attResp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/attachments = %d body=%s", attResp.StatusCode, string(attBytes))
+	}
+	var attMeta struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Mime string `json:"mime"`
+	}
+	if err := json.Unmarshal(attBytes, &attMeta); err != nil || attMeta.ID == "" {
+		t.Fatalf("unexpected /api/attachments response: %s", string(attBytes))
+	}
+
+	// Create durable conversation -> send prompt with attachment, contextSnippet, quote -> fork -> export
+	code, convBytes := postJSON("/api/durable/conversations", `{"title":"Hermes S9"}`)
+	if code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("create durable conversation = %d body=%s", code, string(convBytes))
+	}
+	var convResp struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(convBytes, &convResp)
+	convID := convResp.Conversation.ID
+	if convID == "" {
+		convID = convResp.ID
+	}
+	if convID == "" {
+		t.Fatalf("missing conversation id in %s", string(convBytes))
+	}
+	if goruntime.GOOS != "windows" {
+		streamPayload, _ := json.Marshal(map[string]any{
+			"harness":               "pig-hermes",
+			"prompt":                "check attachment",
+			"durableConversationId": convID,
+			"attachments":           []map[string]string{{"id": attMeta.ID, "name": attMeta.Name, "path": attMeta.Path, "mime": attMeta.Mime}},
+			"contextSnippets":       []map[string]any{{"path": "README.md", "startLine": 1, "endLine": 1, "text": "# demo"}},
+			"quote":                 map[string]string{"messageId": "m1", "text": "quoted line"},
+		})
+		if sc, sb := postJSON("/api/chat/stream", string(streamPayload)); sc != http.StatusOK {
+			t.Fatalf("POST /api/chat/stream with attachments/snippets/quote = %d body=%s", sc, string(sb))
+		}
+	}
+	// Fetch entries to obtain latest entryId for fork (matches shell.forkSession default behavior).
+	entResp, err := http.Get(ts.URL + "/api/durable/conversations/" + convID + "/entries")
+	if err != nil {
+		t.Fatalf("GET entries: %v", err)
+	}
+	entBytes, _ := io.ReadAll(entResp.Body)
+	_ = entResp.Body.Close()
+	var entList struct {
+		Entries []struct {
+			ID string `json:"id"`
+		} `json:"entries"`
+	}
+	_ = json.Unmarshal(entBytes, &entList)
+	if len(entList.Entries) > 0 {
+		forkBody, _ := json.Marshal(map[string]string{"entryId": entList.Entries[len(entList.Entries)-1].ID})
+		if fc, fb := postJSON("/api/durable/conversations/"+convID+"/fork", string(forkBody)); fc != http.StatusOK && fc != http.StatusCreated {
+			t.Fatalf("POST fork = %d body=%s", fc, string(fb))
+		}
+	}
+	expResp, err := http.Get(ts.URL + "/api/durable/conversations/" + convID + "/export?format=markdown")
+	if err != nil {
+		t.Fatalf("GET export: %v", err)
+	}
+	expBytes, _ := io.ReadAll(expResp.Body)
+	_ = expResp.Body.Close()
+	if expResp.StatusCode != http.StatusOK || len(expBytes) == 0 {
+		t.Fatalf("GET export = %d len=%d", expResp.StatusCode, len(expBytes))
+	}
+
+	// 5. Non-loopback remote peer: public skin asset loads without auth; data/action routes require
+	// Bearer sign-in token; once signed in, remote peer loads the skin bundle and performs an action.
+	var skinScriptURL string
+	for _, p := range applyRes.WebScripts.Plugins {
+		if p.Name == "@piggy/skin-hermes" {
+			skinScriptURL = p.URL
+			break
+		}
+	}
+	if skinScriptURL == "" {
+		t.Fatalf("missing @piggy/skin-hermes script URL")
+	}
+
+	// Unauthenticated remote peer: jailed static plugin asset is public (200), /api/backup/export is 401.
+	assetRec := httptest.NewRecorder()
+	assetReq := httptest.NewRequest(http.MethodGet, "/plugins/@piggy/skin-hermes/assets/xterm.css", nil)
+	assetReq.Host = "hermes.remote.example:8799"
+	assetReq.RemoteAddr = "203.0.113.25:54321"
+	srv.Handler().ServeHTTP(assetRec, assetReq)
+	if assetRec.Code != http.StatusOK {
+		t.Fatalf("remote GET public skin asset = %d, want 200", assetRec.Code)
+	}
+
+	unauthRec := httptest.NewRecorder()
+	unauthReq := httptest.NewRequest(http.MethodGet, "/api/backup/export", nil)
+	unauthReq.Host = "hermes.remote.example:8799"
+	unauthReq.RemoteAddr = "203.0.113.25:54321"
+	srv.Handler().ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated remote GET /api/backup/export = %d, want 401", unauthRec.Code)
+	}
+
+	// Sign in as remote owner via one-time owner link.
+	ol := rt.SignInOwnerLink()
+	if ol == nil {
+		t.Fatalf("SignInOwnerLink() is nil")
+	}
+	ownerLink, err := ol.Renew("http://hermes.remote.example:8799")
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	hashIdx := strings.IndexByte(ownerLink, '#')
+	linkTok := ownerLink[hashIdx+1:]
+	redeemPath := strings.TrimPrefix(ownerLink[:hashIdx], "http://hermes.remote.example:8799")
+	redeemBody, _ := json.Marshal(map[string]string{"token": linkTok})
+	redeemRec := httptest.NewRecorder()
+	redeemReq := httptest.NewRequest(http.MethodPost, redeemPath, bytes.NewReader(redeemBody))
+	redeemReq.Host = "hermes.remote.example:8799"
+	redeemReq.RemoteAddr = "203.0.113.25:54321"
+	redeemReq.Header.Set("Content-Type", "application/json")
+	srv.Handler().ServeHTTP(redeemRec, redeemReq)
+	var redeemResp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(redeemRec.Body.Bytes(), &redeemResp)
+	if redeemRec.Code != http.StatusOK || redeemResp.Token == "" {
+		t.Fatalf("remote sign-in redeem = %d body=%s", redeemRec.Code, redeemRec.Body.String())
+	}
+
+	// Authenticated remote peer loads the skin web bundle and performs a real action (pin session + backup export).
+	bundleRec := httptest.NewRecorder()
+	bundleReq := httptest.NewRequest(http.MethodGet, skinScriptURL, nil)
+	bundleReq.Host = "hermes.remote.example:8799"
+	bundleReq.RemoteAddr = "203.0.113.25:54321"
+	bundleReq.Header.Set("Authorization", "Bearer "+redeemResp.Token)
+	srv.Handler().ServeHTTP(bundleRec, bundleReq)
+	if bundleRec.Code != http.StatusOK || !strings.Contains(bundleRec.Body.String(), "hermes.desktop") {
+		t.Fatalf("authenticated remote GET skin bundle = %d", bundleRec.Code)
+	}
+
+	pinRec := httptest.NewRecorder()
+	pinReq := httptest.NewRequest(http.MethodPost, "/api/durable/conversations/"+convID+"/pin", strings.NewReader(`{"pinned":true}`))
+	pinReq.Host = "hermes.remote.example:8799"
+	pinReq.RemoteAddr = "203.0.113.25:54321"
+	pinReq.Header.Set("Content-Type", "application/json")
+	pinReq.Header.Set("Origin", "http://hermes.remote.example:8799")
+	pinReq.Header.Set("Authorization", "Bearer "+redeemResp.Token)
+	srv.Handler().ServeHTTP(pinRec, pinReq)
+	if pinRec.Code != http.StatusOK {
+		t.Fatalf("authenticated remote POST pin = %d body=%s", pinRec.Code, pinRec.Body.String())
+	}
+
+	bakRec := httptest.NewRecorder()
+	bakReq := httptest.NewRequest(http.MethodGet, "/api/backup/export", nil)
+	bakReq.Host = "hermes.remote.example:8799"
+	bakReq.RemoteAddr = "203.0.113.25:54321"
+	bakReq.Header.Set("Authorization", "Bearer "+redeemResp.Token)
+	srv.Handler().ServeHTTP(bakRec, bakReq)
+	if bakRec.Code != http.StatusOK {
+		t.Fatalf("authenticated remote GET /api/backup/export = %d body=%s", bakRec.Code, bakRec.Body.String())
 	}
 }

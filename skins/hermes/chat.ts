@@ -175,7 +175,12 @@ function sendToCurrentSession(
   shell: PiggyShell,
   shellState: ShellState,
   store: HermesStore,
-  text: string
+  text: string,
+  extra?: {
+    attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>;
+    contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>;
+    quote?: { messageId?: string; text: string };
+  }
 ): void {
   shell
     .sendPrompt(text, {
@@ -184,10 +189,12 @@ function sendToCurrentSession(
       cwd: shellState.cwd,
       durableConversationId: shellState.activeDurableId || undefined,
       interactive: true,
+      attachments: extra?.attachments?.length ? extra.attachments : undefined,
+      contextSnippets: extra?.contextSnippets?.length ? extra.contextSnippets : undefined,
+      quote: extra?.quote,
     })
     .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
 }
-
 export function renderChatPane(
   container: HTMLElement,
   shell: PiggyShell,
@@ -240,8 +247,32 @@ export function renderChatPane(
   const threadCol = document.createElement("div");
   threadCol.className = "hd-thread-col";
 
+  // Fork lineage banner when viewing a forked conversation (ShellState.parentSessionId)
+  if (shellState.parentSessionId) {
+    const parentBanner = document.createElement("div");
+    parentBanner.className = "hd-system-note";
+    parentBanner.setAttribute("data-hermes-parent-session", shellState.parentSessionId);
+    parentBanner.innerHTML = `${ICONS.gitBranch(12)}<span>Branched from session <code>${escapeHtml(shellState.parentSessionId.slice(0, 12))}</code></span>`;
+    const jumpBtn = document.createElement("button");
+    jumpBtn.type = "button";
+    jumpBtn.className = "hd-btn";
+    jumpBtn.textContent = "Open parent";
+    jumpBtn.onclick = () => {
+      void shell.selectDurableConversation(shellState.parentSessionId!);
+    };
+    parentBanner.appendChild(jumpBtn);
+    threadCol.appendChild(parentBanner);
+  }
+
   const messages = shellState.messages || [];
-  if (messages.length === 0) {
+  // Ported from upstream thread/index.tsx:202-204 (`loading === 'session' && <CenteredThreadSpinner />`)
+  if (shellState.loadingSession) {
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "hd-empty-intro";
+    loadingEl.setAttribute("data-hermes-loading-session", "1");
+    loadingEl.innerHTML = `<span class="hd-spin-dim">⠋</span><p class="hd-empty-sub">Loading session…</p>`;
+    threadCol.appendChild(loadingEl);
+  } else if (messages.length === 0) {
     // Upstream Intro hero (`components/chat/intro.tsx:161-184`) using PiG's own name & honest copy.
     const empty = document.createElement("div");
     empty.className = "hd-empty-intro";
@@ -338,13 +369,36 @@ export function renderChatPane(
     const droppedText = e.dataTransfer?.getData("text/plain")?.trim();
     const files = e.dataTransfer?.files;
     if (files && files.length > 0) {
-      const added = Array.from(files).map((f, i) => ({
-        id: `${Date.now()}-${i}`,
-        kind: "file" as const,
-        label: `@${f.name}`,
-        value: f.name,
-      }));
-      store.set({ attachments: [...store.get().attachments, ...added] });
+      const list = Array.from(files);
+      if (typeof shell.uploadAttachment === "function") {
+        void Promise.all(
+          list.map(async (f) => {
+            const res = await shell.uploadAttachment(f);
+            return {
+              id: res.id,
+              kind: "uploaded" as const,
+              label: res.name || f.name,
+              value: res.path,
+              path: res.path,
+              mime: res.mime,
+              size: res.size,
+            };
+          })
+        )
+          .then((uploaded) => {
+            store.set({ attachments: [...store.get().attachments, ...uploaded] });
+            store.notify(`Attached ${uploaded.length} file${uploaded.length === 1 ? "" : "s"}`);
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      } else {
+        const added = list.map((f, i) => ({
+          id: `${Date.now()}-${i}`,
+          kind: "file" as const,
+          label: `@${f.name}`,
+          value: f.name,
+        }));
+        store.set({ attachments: [...store.get().attachments, ...added] });
+      }
     } else if (droppedText) {
       store.set({ draft: store.get().draft ? `${store.get().draft}\n${droppedText}` : droppedText });
     }
@@ -717,6 +771,21 @@ function renderMessageItem(
     };
     actions.appendChild(copyBtn);
 
+    if (msg.content && msg.content.trim()) {
+      const quoteBtn = document.createElement("button");
+      quoteBtn.type = "button";
+      quoteBtn.className = "hd-icon-btn";
+      quoteBtn.setAttribute("data-hermes-quote-btn", "1");
+      quoteBtn.title = "Quote in composer";
+      quoteBtn.innerHTML = `${ICONS.message(12)}<span>Quote</span>`;
+      quoteBtn.onclick = () => {
+        store.set({ quote: { messageId: msg.id, text: msg.content.slice(0, 600) } });
+        const ta = document.querySelector<HTMLTextAreaElement>('[data-hermes-composer-input="1"]');
+        ta?.focus();
+      };
+      actions.appendChild(quoteBtn);
+    }
+
     if (shellState.activeDurableId && msg.entryId) {
       const regenBtn = document.createElement("button");
       regenBtn.type = "button";
@@ -745,14 +814,18 @@ function renderMessageItem(
       const forkBtn = document.createElement("button");
       forkBtn.type = "button";
       forkBtn.className = "hd-icon-btn";
+      forkBtn.setAttribute("data-hermes-fork-btn", "1");
       forkBtn.title = "Branch in new chat";
       forkBtn.innerHTML = `${ICONS.gitBranch(12)}<span>Branch</span>`;
       forkBtn.onclick = () => {
-        void shell.revertTurn(shellState.activeDurableId!, msg.entryId!);
+        const forkFn = typeof shell.forkSession === "function" ? shell.forkSession : shell.revertTurn;
+        forkFn
+          .call(shell, shellState.activeDurableId!, msg.entryId!)
+          .then(() => store.notify("Branched conversation"))
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
       };
       actions.appendChild(forkBtn);
     }
-
     // Transcript detail metadata (uncached input, cacheRead, output, cost, durationMs from ShellState)
     if (msg.tokens || typeof msg.cost === "number" || typeof msg.durationMs === "number") {
       const metaParts: string[] = [];
@@ -953,13 +1026,46 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const surface = document.createElement("div");
   surface.className = "hd-composer-surface";
 
-  // Attachments bar
-  if (s.attachments.length > 0) {
+  // Attachments, context snippets, and quote bar
+  if (s.attachments.length > 0 || s.contextSnippets.length > 0 || s.quote) {
     const attBar = document.createElement("div");
     attBar.className = "hd-composer-attachments";
+    attBar.setAttribute("data-hermes-composer-attachments", "1");
+    if (s.quote) {
+      const qChip = document.createElement("span");
+      qChip.className = "hd-chip";
+      qChip.setAttribute("data-hermes-quote-chip", "1");
+      const preview = s.quote.text.replace(/\s+/g, " ").slice(0, 64);
+      qChip.innerHTML = `${ICONS.message(11)}<span>Quote: ${escapeHtml(preview)}${s.quote.text.length > 64 ? "…" : ""}</span>`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "hd-icon-btn";
+      rm.style.height = "16px";
+      rm.innerHTML = ICONS.close(10);
+      rm.onclick = () => store.set({ quote: null });
+      qChip.appendChild(rm);
+      attBar.appendChild(qChip);
+    }
+    for (const snip of s.contextSnippets) {
+      const chip = document.createElement("span");
+      chip.className = "hd-chip";
+      chip.setAttribute("data-hermes-snippet-chip", "1");
+      const rangeLbl = snip.startLine ? `:${snip.startLine}${snip.endLine ? `-${snip.endLine}` : ""}` : "";
+      chip.innerHTML = `${ICONS.file(11)}<span>${escapeHtml(snip.path + rangeLbl)}</span>`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "hd-icon-btn";
+      rm.style.height = "16px";
+      rm.innerHTML = ICONS.close(10);
+      rm.onclick = () =>
+        store.set({ contextSnippets: store.get().contextSnippets.filter((x) => x.id !== snip.id) });
+      chip.appendChild(rm);
+      attBar.appendChild(chip);
+    }
     for (const att of s.attachments) {
       const chip = document.createElement("span");
       chip.className = "hd-chip";
+      chip.setAttribute("data-hermes-attachment-chip", att.kind);
       chip.innerHTML = `${ICONS.paperclip(11)}<span>${escapeHtml(att.label)}</span>`;
       const rm = document.createElement("button");
       rm.type = "button";
@@ -977,19 +1083,60 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const row = document.createElement("div");
   row.className = "hd-composer-row";
 
+  // Hidden file input for shell.uploadAttachment (file reference upload)
+  const uploadInput = document.createElement("input");
+  uploadInput.type = "file";
+  uploadInput.multiple = true;
+  uploadInput.style.display = "none";
+  uploadInput.setAttribute("data-hermes-upload-input", "1");
+  uploadInput.onchange = () => {
+    const files = uploadInput.files ? Array.from(uploadInput.files) : [];
+    uploadInput.value = "";
+    if (files.length === 0 || typeof shell.uploadAttachment !== "function") return;
+    void Promise.all(
+      files.map(async (f) => {
+        const res = await shell.uploadAttachment(f);
+        return {
+          id: res.id,
+          kind: "uploaded" as const,
+          label: res.name || f.name,
+          value: res.path,
+          path: res.path,
+          mime: res.mime,
+          size: res.size,
+        };
+      })
+    )
+      .then((uploaded) => {
+        store.set({ attachments: [...store.get().attachments, ...uploaded] });
+        store.notify(`Attached ${uploaded.length} file${uploaded.length === 1 ? "" : "s"}`);
+      })
+      .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+  };
+  surface.appendChild(uploadInput);
+
   // Left "+" attachment menu button
   const plusBtn = document.createElement("button");
   plusBtn.type = "button";
   plusBtn.className = "hd-tb-btn";
-  plusBtn.title = "Attach context (@file, URL)";
+  plusBtn.title = "Attach file, snippet, or URL";
   plusBtn.innerHTML = ICONS.plus(14);
   plusBtn.onclick = (e) => {
     const rect = plusBtn.getBoundingClientRect();
     store.set({
       contextMenu: {
         x: rect.left,
-        y: Math.max(12, rect.top - 96),
+        y: Math.max(12, rect.top - 130),
         items: [
+          ...(typeof shell.uploadAttachment === "function"
+            ? [
+                {
+                  id: "upload-file",
+                  label: "Upload file reference…",
+                  onSelect: () => uploadInput.click(),
+                },
+              ]
+            : []),
           {
             id: "attach-selected-file",
             label: shellState.selectedFile ? `Attach ${shellState.selectedFile}` : "Attach workspace file (@)",
@@ -1007,6 +1154,31 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
               });
             },
           },
+          ...(shellState.selectedFile && shellState.selectedFileContent
+            ? [
+                {
+                  id: "attach-snippet",
+                  label: `Attach snippet from ${shellState.selectedFile}`,
+                  onSelect: () => {
+                    const lines = (shellState.selectedFileContent || "").split("\n");
+                    const endLine = Math.min(lines.length, 40);
+                    store.set({
+                      contextSnippets: [
+                        ...store.get().contextSnippets,
+                        {
+                          id: String(Date.now()),
+                          path: shellState.selectedFile!,
+                          startLine: 1,
+                          endLine,
+                          text: lines.slice(0, endLine).join("\n"),
+                        },
+                      ],
+                    });
+                    store.notify(`Attached snippet (${shellState.selectedFile}:1-${endLine})`);
+                  },
+                },
+              ]
+            : []),
           {
             id: "attach-url",
             label: "Add URL reference…",
@@ -1032,7 +1204,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const ta = document.createElement("textarea");
   ta.className = "hd-composer-textarea";
   ta.setAttribute("data-hermes-composer-input", "1");
-  ta.placeholder = shellState.streaming ? "Send follow-up" : "What should we tackle?";
+  ta.placeholder = shellState.streaming ? "Send follow-up" : "Ask anything";
   ta.rows = 1;
   ta.value = s.draft;
   const autoResize = () => {
@@ -1043,10 +1215,17 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
 
   const submitCurrent = () => {
     const raw = ta.value.trim();
-    const curAtts = store.get().attachments;
-    if (!raw && curAtts.length === 0) return;
+    const curState = store.get();
+    const curAtts = curState.attachments;
+    const curSnippets = curState.contextSnippets;
+    const curQuote = curState.quote;
+    if (!raw && curAtts.length === 0 && curSnippets.length === 0 && !curQuote) return;
 
-    const prefix = curAtts.map((a) => (a.kind === "file" ? `\`@${a.value}\`` : a.value)).join(" ");
+    const uploadedAtts = curAtts
+      .filter((a) => a.kind === "uploaded")
+      .map((a) => ({ id: a.id, name: a.label, path: a.path || a.value, mime: a.mime }));
+    const inlineAtts = curAtts.filter((a) => a.kind !== "uploaded");
+    const prefix = inlineAtts.map((a) => (a.kind === "file" ? `\`@${a.value}\`` : a.value)).join(" ");
     const fullText = prefix ? `${prefix}\n${raw}`.trim() : raw;
 
     if (shellState.streaming) {
@@ -1054,7 +1233,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
         shell
           .steerRun(shellState.activeRunId, fullText, "steer")
           .then(() => {
-            store.set({ draft: "", attachments: [] });
+            store.set({ draft: "", attachments: [], contextSnippets: [], quote: null });
             store.notify("Steered active run");
           })
           .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
@@ -1062,11 +1241,19 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       return;
     }
 
-    const hist = [...store.get().promptHistory, raw].slice(-40);
-    store.set({ draft: "", attachments: [], promptHistory: hist, historyIndex: -1 });
-    sendToCurrentSession(shell, shellState, store, fullText);
+    const hist = raw ? [...curState.promptHistory, raw].slice(-40) : curState.promptHistory;
+    store.set({ draft: "", attachments: [], contextSnippets: [], quote: null, promptHistory: hist, historyIndex: -1 });
+    sendToCurrentSession(shell, shellState, store, fullText, {
+      attachments: uploadedAtts,
+      contextSnippets: curSnippets.map((sn) => ({
+        path: sn.path,
+        startLine: sn.startLine,
+        endLine: sn.endLine,
+        text: sn.text,
+      })),
+      quote: curQuote || undefined,
+    });
   };
-
   let lastUndoRecordAt = 0;
   ta.oninput = () => {
     const prev = store.get();
@@ -1247,7 +1434,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const sendBtn = document.createElement("button");
   sendBtn.type = "button";
   sendBtn.className = "hd-send-btn";
-  const hasPayload = Boolean(s.draft.trim() || s.attachments.length > 0);
+  const hasPayload = Boolean(s.draft.trim() || s.attachments.length > 0 || s.contextSnippets.length > 0 || s.quote);
   const isStop = shellState.streaming && !hasPayload;
   sendBtn.setAttribute("data-stop", String(isStop));
   sendBtn.disabled = !shellState.streaming && !hasPayload;

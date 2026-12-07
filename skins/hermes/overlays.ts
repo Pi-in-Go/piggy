@@ -27,6 +27,8 @@ export const WEB_KEYBINDS: KeybindRow[] = [
   { group: "Sessions", keys: "⌘N / Alt+N", label: "New session", action: "session.new" },
   { group: "Sessions", keys: "⌃Tab", label: "Switch recent session (MRU)", action: "session.cycle" },
   { group: "Sessions", keys: "⌘⇧F", label: "Focus sidebar search", action: "session.search" },
+  { group: "Sessions", keys: "⌘⇧B", label: "New git worktree", action: "workspace.newWorktree" },
+  { group: "Sessions", keys: "⌘O", label: "Open project folder", action: "workspace.openFolder" },
   { group: "View", keys: "⌘B", label: "Toggle left sidebar", action: "view.toggleLeft" },
   { group: "View", keys: "⌘J", label: "Toggle right sidebar", action: "view.toggleRight" },
   { group: "View", keys: "⌘G", label: "Toggle Review pane", action: "view.toggleReview" },
@@ -242,6 +244,34 @@ function renderCommandPalette(
         meta: "⌘.",
         run: () => store.set({ overlay: "command-center" }),
       },
+      ...(typeof shell.createWorktree === "function"
+        ? [
+            {
+              id: "new-worktree",
+              label: "New git worktree…",
+              meta: "⌘⇧B",
+              run: () => {
+                store.set({ overlay: null });
+                const name = window.prompt("New sibling worktree name (e.g. feat-branch):");
+                if (!name || !name.trim()) return;
+                shell
+                  .createWorktree({ path: name.trim(), branch: name.trim() })
+                  .then((res) => store.notify(`Created worktree ${res.path}`))
+                  .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+              },
+            },
+          ]
+        : []),
+      ...(typeof shell.selectProject === "function"
+        ? [
+            {
+              id: "open-project",
+              label: "Open project folder…",
+              meta: "⌘O",
+              run: () => store.set({ overlay: "settings", settingsTab: "workspace" }),
+            },
+          ]
+        : []),
       {
         id: "toggle-left",
         label: "Toggle Left Sidebar",
@@ -697,6 +727,203 @@ function renderSettingsOverlay(
     actRow.append(actLbl, refreshWs);
     formGrid.append(dirRow, idxRow, actRow);
     main.appendChild(formGrid);
+
+    // Projects section (shell.listProjects / selectProject / removeProject)
+    if (typeof shell.listProjects === "function") {
+      const projSection = document.createElement("div");
+      projSection.setAttribute("data-hermes-projects-section", "1");
+      projSection.innerHTML = `<h3 class="hd-settings-h3">Projects</h3>`;
+      const projList = document.createElement("div");
+      projList.className = "hd-settings-list";
+      projList.innerHTML = `<div class="hd-settings-p">Loading projects…</div>`;
+
+      const openRow = document.createElement("div");
+      openRow.className = "hd-inline-row";
+      const pathInput = document.createElement("input");
+      pathInput.type = "text";
+      pathInput.className = "hd-search-input";
+      pathInput.setAttribute("data-hermes-project-path-input", "1");
+      pathInput.placeholder = "Folder path to open as project…";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "hd-btn";
+      openBtn.textContent = "Open Project";
+      openBtn.onclick = () => {
+        const p = pathInput.value.trim();
+        if (!p) return;
+        shell
+          .selectProject(p)
+          .then((sel) => {
+            pathInput.value = "";
+            store.notify(`Switched workspace to ${sel}`);
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      openRow.append(pathInput, openBtn);
+      projSection.append(projList, openRow);
+      main.appendChild(projSection);
+
+      const loadProjects = () => {
+        shell
+          .listProjects()
+          .then((projects) => {
+            projList.innerHTML = "";
+            if (!projects || projects.length === 0) {
+              projList.innerHTML = `<div class="hd-settings-p">No recent projects.</div>`;
+              return;
+            }
+            for (const pr of projects) {
+              const row = document.createElement("div");
+              row.className = "hd-settings-row";
+              const isCurrent = pr.path === shellState.cwd;
+              row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(pr.name || pr.path)}</span><span class="hd-settings-row-detail">${escapeHtml(pr.path)}</span></div>`;
+              const acts = document.createElement("div");
+              acts.className = "hd-inline-row";
+              if (isCurrent) {
+                const pill = document.createElement("span");
+                pill.className = "hd-pill";
+                pill.setAttribute("data-tone", "ok");
+                pill.textContent = "Active";
+                acts.appendChild(pill);
+              } else {
+                const swBtn = document.createElement("button");
+                swBtn.type = "button";
+                swBtn.className = "hd-btn";
+                swBtn.textContent = "Open";
+                swBtn.onclick = () => {
+                  shell
+                    .selectProject(pr.path)
+                    .then(() => store.notify(`Switched to ${pr.name || pr.path}`))
+                    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                };
+                acts.appendChild(swBtn);
+              }
+              if (typeof shell.removeProject === "function" && !isCurrent) {
+                const rmBtn = document.createElement("button");
+                rmBtn.type = "button";
+                rmBtn.className = "hd-btn hd-btn-danger";
+                rmBtn.textContent = "Remove";
+                rmBtn.onclick = () => {
+                  shell
+                    .removeProject(pr.path)
+                    .then(() => {
+                      store.notify(`Removed ${pr.name || pr.path}`);
+                      loadProjects();
+                    })
+                    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                };
+                acts.appendChild(rmBtn);
+              }
+              row.appendChild(acts);
+              projList.appendChild(row);
+            }
+          })
+          .catch((err) => {
+            projList.innerHTML = `<div class="hd-settings-err">${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`;
+          });
+      };
+      loadProjects();
+    }
+
+    // Git Worktrees section (shell.listWorktrees / createWorktree / removeWorktree — upstream worktree-dialog.tsx)
+    if (typeof shell.listWorktrees === "function") {
+      const wtSection = document.createElement("div");
+      wtSection.setAttribute("data-hermes-worktrees-section", "1");
+      wtSection.innerHTML = `<h3 class="hd-settings-h3">Git Worktrees</h3>`;
+      const wtList = document.createElement("div");
+      wtList.className = "hd-settings-list";
+      wtList.innerHTML = `<div class="hd-settings-p">Loading worktrees…</div>`;
+
+      const addRow = document.createElement("div");
+      addRow.className = "hd-inline-row";
+      const wtInput = document.createElement("input");
+      wtInput.type = "text";
+      wtInput.className = "hd-search-input";
+      wtInput.setAttribute("data-hermes-worktree-name-input", "1");
+      wtInput.placeholder = "Sibling worktree name (e.g. feat-branch)…";
+      const wtBtn = document.createElement("button");
+      wtBtn.type = "button";
+      wtBtn.className = "hd-btn";
+      wtBtn.setAttribute("data-hermes-worktree-create", "1");
+      wtBtn.textContent = "New worktree";
+      wtBtn.onclick = () => {
+        const name = wtInput.value.trim();
+        if (!name || typeof shell.createWorktree !== "function") return;
+        shell
+          .createWorktree({ path: name, branch: name })
+          .then((res) => {
+            wtInput.value = "";
+            store.notify(`Created worktree ${res.path}`);
+            loadWorktrees();
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      addRow.append(wtInput, wtBtn);
+      wtSection.append(wtList, addRow);
+      main.appendChild(wtSection);
+
+      const loadWorktrees = () => {
+        shell
+          .listWorktrees()
+          .then((wts) => {
+            wtList.innerHTML = "";
+            if (!wts || wts.length === 0) {
+              wtList.innerHTML = `<div class="hd-settings-p">No git worktrees in this workspace.</div>`;
+              return;
+            }
+            for (const wt of wts) {
+              const row = document.createElement("div");
+              row.className = "hd-settings-row";
+              const isCurrent = wt.path === shellState.cwd;
+              row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(wt.branch || wt.path)}</span><span class="hd-settings-row-detail">${escapeHtml(wt.path)}</span></div>`;
+              const acts = document.createElement("div");
+              acts.className = "hd-inline-row";
+              if (isCurrent) {
+                const pill = document.createElement("span");
+                pill.className = "hd-pill";
+                pill.setAttribute("data-tone", "ok");
+                pill.textContent = "Current";
+                acts.appendChild(pill);
+              } else if (typeof shell.selectProject === "function") {
+                const swBtn = document.createElement("button");
+                swBtn.type = "button";
+                swBtn.className = "hd-btn";
+                swBtn.textContent = "Switch";
+                swBtn.onclick = () => {
+                  shell
+                    .selectProject(wt.path)
+                    .then(() => store.notify(`Switched to worktree ${wt.branch || wt.path}`))
+                    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                };
+                acts.appendChild(swBtn);
+              }
+              if (typeof shell.removeWorktree === "function" && !isCurrent && !wt.bare) {
+                const rmBtn = document.createElement("button");
+                rmBtn.type = "button";
+                rmBtn.className = "hd-btn hd-btn-danger";
+                rmBtn.textContent = "Remove";
+                rmBtn.onclick = () => {
+                  if (!window.confirm(`Remove worktree "${wt.path}"?`)) return;
+                  shell
+                    .removeWorktree(wt.path)
+                    .then(() => {
+                      store.notify(`Removed worktree ${wt.path}`);
+                      loadWorktrees();
+                    })
+                    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                };
+                acts.appendChild(rmBtn);
+              }
+              row.appendChild(acts);
+              wtList.appendChild(row);
+            }
+          })
+          .catch((err) => {
+            wtList.innerHTML = `<div class="hd-settings-err">${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`;
+          });
+      };
+      loadWorktrees();
+    }
   } else if (s.settingsTab === "providers") {
     const providers = Array.from(new Set((shellState.models || []).map((m) => m.provider).filter(Boolean)));
     const list = document.createElement("div");
@@ -981,10 +1208,11 @@ function renderSettingsOverlay(
       expBtn.disabled = true;
       statusEl.className = "hd-settings-p";
       statusEl.textContent = "Preparing backup…";
-      fetch("/api/backup/export")
-        .then(async (resp) => {
-          if (!resp.ok) throw new Error(`Export failed (${resp.status})`);
-          const blob = await resp.blob();
+      shell
+        .apiFetch<unknown>("/api/backup/export")
+        .then((payload) => {
+          const jsonStr = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+          const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
@@ -1097,6 +1325,41 @@ function renderSettingsOverlay(
         row.innerHTML = `<div class="hd-settings-row-main"><span class="hd-settings-row-title">${escapeHtml(d.title || d.id)}</span><span class="hd-settings-row-detail">${d.archived ? "Archived" : d.pinned ? "Pinned" : "Active"}</span></div>`;
         const acts = document.createElement("div");
         acts.className = "hd-inline-row";
+        if (typeof shell.forkSession === "function") {
+          const forkBtn = document.createElement("button");
+          forkBtn.type = "button";
+          forkBtn.className = "hd-btn";
+          forkBtn.textContent = "Branch";
+          forkBtn.onclick = () => {
+            shell
+              .forkSession(d.id)
+              .then(() => store.notify("Branched session"))
+              .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+          };
+          acts.appendChild(forkBtn);
+        }
+        if (typeof shell.exportSession === "function") {
+          const expBtn = document.createElement("button");
+          expBtn.type = "button";
+          expBtn.className = "hd-btn";
+          expBtn.textContent = "Export";
+          expBtn.onclick = () => {
+            shell
+              .exportSession(d.id, "markdown")
+              .then((md) => {
+                const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${(d.title || d.id).replace(/[^a-z0-9._-]+/gi, "-")}.md`;
+                a.click();
+                URL.revokeObjectURL(url);
+                store.notify("Exported session");
+              })
+              .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+          };
+          acts.appendChild(expBtn);
+        }
         const archBtn = document.createElement("button");
         archBtn.type = "button";
         archBtn.className = "hd-btn";
@@ -1249,6 +1512,75 @@ function renderCommandCenterOverlay(shell: PiggyShell, shellState: ShellState, s
   }
   body.appendChild(btnRow);
 
+  // Sessions management list with open / pin / export / delete (upstream command-center/index.tsx:425-478)
+  const ccSessions = shellState.durableConversations || [];
+  if (ccSessions.length > 0) {
+    const secTitle = document.createElement("div");
+    secTitle.innerHTML = `<strong>Sessions (${ccSessions.length})</strong>`;
+    const sList = document.createElement("div");
+    sList.className = "hd-settings-list";
+    sList.setAttribute("data-hermes-cc-sessions", "1");
+    for (const d of ccSessions.slice(0, 20)) {
+      const row = document.createElement("div");
+      row.className = "hd-settings-row";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "hd-settings-row-main";
+      openBtn.style.cssText = "background:transparent;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;";
+      openBtn.innerHTML = `<span class="hd-settings-row-title">${escapeHtml(d.title || d.id)}</span><span class="hd-settings-row-detail">${d.pinned ? "Pinned · " : ""}${escapeHtml(d.updatedAt || d.createdAt || "")}</span>`;
+      openBtn.onclick = () => {
+        void shell.selectDurableConversation(d.id);
+        store.set({ overlay: null });
+      };
+      const acts = document.createElement("div");
+      acts.className = "hd-inline-row";
+      if (typeof shell.pinSession === "function") {
+        const pBtn = document.createElement("button");
+        pBtn.type = "button";
+        pBtn.className = "hd-btn";
+        pBtn.textContent = d.pinned ? "Unpin" : "Pin";
+        pBtn.onclick = () => {
+          shell.pinSession(d.id, !d.pinned).catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
+        acts.appendChild(pBtn);
+      }
+      if (typeof shell.exportSession === "function") {
+        const eBtn = document.createElement("button");
+        eBtn.type = "button";
+        eBtn.className = "hd-btn";
+        eBtn.textContent = "Export";
+        eBtn.onclick = () => {
+          shell
+            .exportSession(d.id, "markdown")
+            .then((md) => {
+              const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `${(d.title || d.id).replace(/[^a-z0-9._-]+/gi, "-")}.md`;
+              a.click();
+              URL.revokeObjectURL(url);
+              store.notify("Exported session");
+            })
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        };
+        acts.appendChild(eBtn);
+      }
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "hd-btn hd-btn-danger";
+      delBtn.textContent = "Delete";
+      delBtn.onclick = () => {
+        if (!window.confirm(`Permanently delete "${d.title || d.id}"?`)) return;
+        shell.deleteSession(d.id).catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      acts.appendChild(delBtn);
+      row.append(openBtn, acts);
+      sList.appendChild(row);
+    }
+    body.append(secTitle, sList);
+  }
+
   card.append(header, body);
   return card;
 }
@@ -1308,13 +1640,34 @@ export function attachKeybinds(shell: PiggyShell, store: HermesStore): () => voi
       return;
     }
 
+    // Cmd+Shift+B -> New git worktree (upstream actions.ts:194)
+    if (mod && e.shiftKey && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      if (typeof shell.createWorktree === "function") {
+        const name = window.prompt("New sibling worktree name (e.g. feat-branch):");
+        if (name && name.trim()) {
+          shell
+            .createWorktree({ path: name.trim(), branch: name.trim() })
+            .then((res) => store.notify(`Created worktree ${res.path}`))
+            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+        }
+      }
+      return;
+    }
+
+    // Cmd+O -> Open project folder (upstream actions.ts:199)
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      store.set({ overlay: "settings", settingsTab: "workspace" });
+      return;
+    }
+
     // Cmd+B -> Toggle left sidebar
     if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
       e.preventDefault();
       store.set({ leftOpen: !store.get().leftOpen });
       return;
     }
-
     // Cmd+J -> Toggle right sidebar
     if (mod && !e.shiftKey && e.key.toLowerCase() === "j") {
       e.preventDefault();

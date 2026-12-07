@@ -1,18 +1,18 @@
 # Shell API Requests for `@piggy/skin-hermes`
 
-Items previously requested for interactive approvals/clarify/forms, session mutations/steer, git review helpers, static plugin assets, CSP-safe skin stylesheets, server-backed session pinning (`pinSession`), integrated PTY terminal WebSocket (`openTerminal`/`listTerminals`/`resizeTerminal`/`closeTerminal`), `TerminalInfo.shell`, and per-tool-call `startedAt`/`endedAt` were shipped in Piggy's shell API (`docs/skin-shell-api.md`) and are now adopted by this skin.
+Items previously requested for interactive approvals/clarify/forms, session mutations/steer, git review helpers, static plugin assets, CSP-safe skin stylesheets, server-backed session pinning (`pinSession`), integrated PTY terminal WebSocket (`openTerminal`/`listTerminals`/`resizeTerminal`/`closeTerminal`), `TerminalInfo.shell`, per-tool-call `startedAt`/`endedAt`, `ShellState.sessionStartedAt`, `ShellState.loadingSession`, `ShellState.parentSessionId`, `ShellState.contextUsage` (rendered when a harness emits it), `shell.forkSession`/`shell.exportSession`, `shell.uploadAttachment` (file references) + `contextSnippets`/`quote` on `sendPrompt`, `shell.createFile`/`shell.renameFile`/`shell.deleteFile`, `shell.listWorktrees`/`shell.createWorktree`/`shell.removeWorktree`, and `shell.listProjects`/`shell.selectProject`/`shell.removeProject` were shipped in Piggy's shell API (`docs/skin-shell-api.md` §1–§9) and are now adopted by this skin.
 
-The following request remains open:
+The following requests remain open:
 
-## 1. Subagent, Context-Usage, and Token/TPS Telemetry
-- **Requested API**: `ShellState.contextUsage?: { used: number; window: number; breakdown?: Record<string, number> }`, `ShellState.subagents?: SubagentRun[]`, `ShellState.telemetry?: { tps?: number; cacheHitRate?: number }`.
-- **Why**: Per-message `tokens`, `cost`, and `durationMs` are available on `ChatMessage`, but session-level context-window usage events, live subagent spawn trees, and TPS/cache hit-rate telemetry are not yet emitted by Piggy harnesses.
-- **Blocked rows**: `shell:statusbar:context-usage`, `shell:statusbar:cache-tps`, `shell:statusbar:agents`, `composer:status-stack:subagents`, `overlays:agents:spawn-tree`.
+## 1. Subagent Spawn Trees, Live Context-Usage Emission, and Token/TPS Telemetry
+- **Requested API**: Harness emission of `context_usage` / `message_end.contextUsage` (with optional category `breakdown?: Record<string, number>`); `ShellState.subagents?: SubagentRun[]`; `ShellState.telemetry?: { tps?: number; cacheHitRate?: number }`.
+- **Why**: The skin now wires `ShellState.contextUsage`, but shipped PiG JSON stream harnesses do not yet emit `context_usage` events, and live subagent spawn trees and TPS/cache hit-rate telemetry are not yet exposed by Piggy harnesses.
+- **Blocked rows**: `shell:statusbar:context-usage` (wired, awaiting harness emission), `shell:statusbar:cache-tps`, `shell:statusbar:agents`, `composer:status-stack:subagents`, `overlays:agents:spawn-tree`.
 
-## 2. Session Timer, Worktree Picker, and Image Attachments
-- **Requested API**: `ShellState.sessionStartedAt?: string` (upstream `use-statusbar-items.tsx:760-767`), `shell.openFolderDialog()` / `shell.createWorktree()` (upstream `actions.ts:194-198`), image attachment upload on `shell.sendPrompt()` (`composer:input:paste-image`), and `ShellState.loadingSession?: boolean` (`chat-transcript:state:loading-session`).
-- **Why**: These upstream controls require backend/shell backing and are intentionally left unrendered or omitted rather than faked.
+## 2. Multimodal Image Attachments & In-Place Edit Rewind
+- **Requested API**: Multimodal image payload channel on `shell.sendPrompt()` (beyond `[Attachment: <name> (<path>)]` file references, which require a PiG CLI multimodal stdin/file-image protocol); `shell.editMessageRewind()` for in-place user message edit + rewind without creating a separate branch.
+- **Why**: `shell.uploadAttachment` now backs file-reference attachments, while true vision/image-paste prompts (`composer:input:paste-image`) and in-place edit rewind (`chat-transcript:entry:user-edit-inline`) remain pending harness/shell support.
 
-## 3. Transcript Media/Directives, File Mutations, and Live Logs
-- **Requested API**: `shell.createFile` / `shell.renameFile` / `shell.deleteFile` (upstream `workspace-panes:files:actions`, `app/right-sidebar/files-pane.tsx`); `shell.getLogs()` / SSE log stream (upstream `shell:layout:logs-pane`, `overlays:command-center:system`); `shell.getSkills()` / `shell.getMcpServers()` (upstream `pages:capabilities:skills`, `pages:capabilities:connectors-mcp`); `shell.editMessageRewind()` (`chat-transcript:entry:user-edit-inline`); `ShellState.approvalMode` (`settings:tab:safety`, `shell:statusbar:approval-mode`); `ShellState.systemResources` (`shell:statusbar:system-resources`).
-- **Why**: Skin controls are only wired to existing Piggy shell APIs; these surfaces stay unrendered or partial until the shell exposes them.
+## 3. Live Logs, Skills/MCP Lists, Approval Mode, and System Resources
+- **Requested API**: `shell.getLogs()` / SSE log stream (`shell:layout:logs-pane`, `overlays:command-center:system`); `shell.getSkills()` / `shell.getMcpServers()` (`pages:capabilities:skills`, `pages:capabilities:connectors-mcp`); `ShellState.approvalMode` (`settings:tab:safety`, `shell:statusbar:approval-mode`); `ShellState.systemResources` (`shell:statusbar:system-resources`).
+- **Why**: Skin controls are only rendered when backed by real Piggy shell APIs; these surfaces stay unrendered or partial until the shell exposes them.

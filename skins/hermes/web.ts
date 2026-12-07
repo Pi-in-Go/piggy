@@ -63,6 +63,23 @@ function applyPresetTokens(presetId: string, theme: "dark" | "light") {
     rootStyle.setProperty(k, v);
   }
 }
+function formatElapsedDuration(elapsedMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const hours = Math.floor(totalSeconds / 3600);
+  const ss = String(seconds).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`;
+}
+
+function compactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(Math.round(n));
+}
+
+let statusbarTimerHandle: number | null = null;
 
 function renderStatusbar(
   el: HTMLElement,
@@ -121,7 +138,7 @@ function renderStatusbar(
     left.appendChild(cwdBtn);
   }
 
-  // Right statusbar items: streaming indicator + real sessionTokens + harness version
+  // Right statusbar items: streaming indicator + real contextUsage + real sessionTokens + sessionTimer + harness version
   if (st.streaming) {
     const runItem = document.createElement("span");
     runItem.className = "hd-sb-item";
@@ -129,6 +146,62 @@ function renderStatusbar(
     runItem.innerHTML = `${ICONS.clock(11)}<span>Streaming…</span>`;
     right.appendChild(runItem);
   }
+
+  // Ported from upstream use-statusbar-items.tsx:718-740 & context-usage-panel.tsx:27-98
+  // Rendered strictly when the active harness reports real numeric contextUsage (used >= 0 && window > 0).
+  if (
+    st.contextUsage &&
+    typeof st.contextUsage.used === "number" &&
+    st.contextUsage.used >= 0 &&
+    typeof st.contextUsage.window === "number" &&
+    st.contextUsage.window > 0 &&
+    !hidden.has("context-usage")
+  ) {
+    const pct = Math.max(0, Math.min(100, Math.round((st.contextUsage.used / st.contextUsage.window) * 100)));
+    const filled = Math.round((pct / 100) * 10);
+    const bar = `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+    const ctxBtn = document.createElement("button");
+    ctxBtn.type = "button";
+    ctxBtn.className = "hd-sb-item";
+    ctxBtn.setAttribute("data-hermes-sb-context-usage", "1");
+    ctxBtn.title = `Context usage: ${st.contextUsage.used.toLocaleString()} / ${st.contextUsage.window.toLocaleString()} (${pct}%)`;
+    ctxBtn.innerHTML = `<span>${escapeHtml(compactCount(st.contextUsage.used))}/${escapeHtml(compactCount(st.contextUsage.window))}</span><span class="hd-text-quat">[${bar}] ${pct}%</span>`;
+    ctxBtn.onclick = (e) => {
+      const rect = ctxBtn.getBoundingClientRect();
+      const items = [
+        {
+          id: "ctx-summary",
+          label: `${st.contextUsage!.used.toLocaleString()} / ${st.contextUsage!.window.toLocaleString()} (${pct}%)`,
+          onSelect: () => {},
+        },
+        ...(st.activeDurableId && typeof shell.compactSession === "function"
+          ? [
+              { id: "ctx-sep", label: "", separator: true },
+              {
+                id: "ctx-compact",
+                label: "Compact conversation",
+                onSelect: () => {
+                  shell
+                    .compactSession(st.activeDurableId!)
+                    .then(() => store.notify("Session compacted"))
+                    .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                },
+              },
+            ]
+          : []),
+      ];
+      store.set({
+        contextMenu: {
+          x: Math.max(8, rect.left - 80),
+          y: Math.max(12, rect.top - 72),
+          items,
+        },
+      });
+      e.stopPropagation();
+    };
+    right.appendChild(ctxBtn);
+  }
+
   if (st.sessionTokens && !hidden.has("tokens")) {
     const tin = (st.sessionTokens.input || 0) + (st.sessionTokens.cacheRead || 0);
     const tout = st.sessionTokens.output || 0;
@@ -140,6 +213,36 @@ function renderStatusbar(
       tokSpan.textContent = `${(tin + tout).toLocaleString()} tok`;
       right.appendChild(tokSpan);
     }
+  }
+
+  // Ported from upstream use-statusbar-items.tsx:760-767 & lib/statusbar.tsx:78-88 (`LiveDuration`)
+  // Driven strictly by ShellState.sessionStartedAt; omitted when absent.
+  if (statusbarTimerHandle !== null) {
+    window.clearInterval(statusbarTimerHandle);
+    statusbarTimerHandle = null;
+  }
+  const startedMs = st.sessionStartedAt ? Date.parse(st.sessionStartedAt) : NaN;
+  if (Number.isFinite(startedMs) && !hidden.has("session-timer")) {
+    const timerSpan = document.createElement("span");
+    timerSpan.className = "hd-sb-item";
+    timerSpan.setAttribute("data-hermes-sb-session-timer", "1");
+    timerSpan.title = `Session started ${new Date(startedMs).toLocaleString()}`;
+    const durEl = document.createElement("span");
+    durEl.className = "hd-text-quat";
+    durEl.textContent = formatElapsedDuration(Date.now() - startedMs);
+    timerSpan.innerHTML = `${ICONS.clock(11)}<span>Session</span>`;
+    timerSpan.appendChild(durEl);
+    right.appendChild(timerSpan);
+    statusbarTimerHandle = window.setInterval(() => {
+      if (!durEl.isConnected) {
+        if (statusbarTimerHandle !== null) {
+          window.clearInterval(statusbarTimerHandle);
+          statusbarTimerHandle = null;
+        }
+        return;
+      }
+      durEl.textContent = formatElapsedDuration(Date.now() - startedMs);
+    }, 1000);
   }
 
   const activeH = (st.harnesses || []).find((h) => h.id === st.activeHarness);
@@ -161,9 +264,11 @@ function renderStatusbar(
     store.set({
       contextMenu: {
         x: e.clientX,
-        y: Math.max(12, e.clientY - 120),
+        y: Math.max(12, e.clientY - 140),
         items: [
           { id: "sb-gw", label: "Show Backend Status", checked: !hidden.has("gateway"), onSelect: () => toggleItem("gateway") },
+          { id: "sb-ctx", label: "Show Context Usage", checked: !hidden.has("context-usage"), onSelect: () => toggleItem("context-usage") },
+          { id: "sb-timer", label: "Show Session Timer", checked: !hidden.has("session-timer"), onSelect: () => toggleItem("session-timer") },
           { id: "sb-sep", label: "", separator: true },
           { id: "sb-hide", label: "Hide Statusbar (⌘⇧S)", onSelect: () => store.set({ statusbarVisible: false }) },
         ],
@@ -173,7 +278,6 @@ function renderStatusbar(
 
   el.append(left, right);
 }
-
 function attachHorizontalSash(
   sash: HTMLElement,
   side: "left" | "right",

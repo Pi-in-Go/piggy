@@ -314,6 +314,43 @@ export function renderLeftSidebar(
                     }
                   },
                 },
+                ...(typeof shell.forkSession === "function"
+                  ? [
+                      {
+                        id: "fork",
+                        label: "Branch in new chat",
+                        onSelect: () => {
+                          shell
+                            .forkSession(durableId)
+                            .then(() => store.notify("Branched session"))
+                            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                        },
+                      },
+                    ]
+                  : []),
+                ...(typeof shell.exportSession === "function"
+                  ? [
+                      {
+                        id: "export-md",
+                        label: "Export session (Markdown)",
+                        onSelect: () => {
+                          shell
+                            .exportSession(durableId, "markdown")
+                            .then((md) => {
+                              const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = `${(r.title || durableId).replace(/[^a-z0-9._-]+/gi, "-")}.md`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                              store.notify("Exported session");
+                            })
+                            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                        },
+                      },
+                    ]
+                  : []),
                 {
                   id: "compact",
                   label: "Compact session",
@@ -510,10 +547,45 @@ export function renderRightRail(
 
   if (s.rightTab === "files") {
     const rawFiles = (shellState.workspaceFiles || []) as unknown[];
+    // Files pane action bar: New file (shell.createFile) + Refresh
+    const fileBar = document.createElement("div");
+    fileBar.setAttribute("data-hermes-files-toolbar", "1");
+    fileBar.style.cssText =
+      "display:flex;align-items:center;justify-content:space-between;gap:4px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--ui-stroke-quaternary);";
+    const countLbl = document.createElement("span");
+    countLbl.className = "hd-text-muted";
+    countLbl.textContent = `${rawFiles.length} item${rawFiles.length === 1 ? "" : "s"}`;
+    const barBtns = document.createElement("div");
+    barBtns.style.cssText = "display:flex;gap:4px;";
+    if (typeof shell.createFile === "function") {
+      const newFileBtn = document.createElement("button");
+      newFileBtn.type = "button";
+      newFileBtn.className = "hd-btn";
+      newFileBtn.setAttribute("data-hermes-file-create", "1");
+      newFileBtn.style.height = "22px";
+      newFileBtn.style.padding = "0 7px";
+      newFileBtn.textContent = "+ New file";
+      newFileBtn.onclick = () => {
+        const rel = window.prompt("New relative file path (e.g. src/notes.txt):");
+        if (!rel || !rel.trim()) return;
+        shell
+          .createFile(rel.trim(), "")
+          .then((res) => {
+            store.notify(`Created ${res.path}`);
+            return shell.selectFile(res.path);
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      barBtns.appendChild(newFileBtn);
+    }
+    fileBar.append(countLbl, barBtns);
+    body.appendChild(fileBar);
+
     if (rawFiles.length === 0) {
-      body.innerHTML = `<div class="hd-empty-pad">No workspace files indexed in ${escapeHtml(
-        shellState.cwd || "."
-      )}</div>`;
+      const emptyEl = document.createElement("div");
+      emptyEl.className = "hd-empty-pad";
+      emptyEl.textContent = `No workspace files indexed in ${shellState.cwd || "."}`;
+      body.appendChild(emptyEl);
     } else {
       for (const entry of rawFiles.slice(0, 250)) {
         const relPath = filePathOf(entry);
@@ -566,6 +638,39 @@ export function renderRightRail(
                     store.notify("Copied path");
                   },
                 },
+                ...(typeof shell.renameFile === "function"
+                  ? [
+                      { id: "file-sep", label: "", separator: true },
+                      {
+                        id: "rename-file",
+                        label: "Rename…",
+                        onSelect: () => {
+                          const nextPath = window.prompt("Rename file to:", relPath);
+                          if (!nextPath || !nextPath.trim() || nextPath.trim() === relPath) return;
+                          shell
+                            .renameFile(relPath, nextPath.trim())
+                            .then((res) => store.notify(`Renamed to ${res.path}`))
+                            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                        },
+                      },
+                    ]
+                  : []),
+                ...(typeof shell.deleteFile === "function"
+                  ? [
+                      {
+                        id: "delete-file",
+                        label: "Delete file",
+                        danger: true,
+                        onSelect: () => {
+                          if (!window.confirm(`Permanently delete "${relPath}"?`)) return;
+                          shell
+                            .deleteFile(relPath)
+                            .then(() => store.notify(`Deleted ${relPath}`))
+                            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+                        },
+                      },
+                    ]
+                  : []),
               ],
             },
           });
@@ -695,8 +800,39 @@ export function renderRightRail(
       body.appendChild(frame);
     } else if (shellState.selectedFile) {
       const head = document.createElement("div");
-      head.style.cssText = "font-size:0.6875rem;color:var(--ui-text-tertiary);margin-bottom:4px;font-family:var(--dt-font-mono);";
-      head.textContent = shellState.selectedFile;
+      head.style.cssText =
+        "display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:0.6875rem;color:var(--ui-text-tertiary);margin-bottom:4px;font-family:var(--dt-font-mono);";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "hd-trunc";
+      nameSpan.textContent = shellState.selectedFile;
+      head.appendChild(nameSpan);
+      if (shellState.selectedFileContent) {
+        const snipBtn = document.createElement("button");
+        snipBtn.type = "button";
+        snipBtn.className = "hd-btn";
+        snipBtn.setAttribute("data-hermes-preview-attach-snippet", "1");
+        snipBtn.style.height = "20px";
+        snipBtn.style.padding = "0 6px";
+        snipBtn.textContent = "Attach snippet";
+        snipBtn.onclick = () => {
+          const lines = (shellState.selectedFileContent || "").split("\n");
+          const endLine = Math.min(lines.length, 40);
+          store.set({
+            contextSnippets: [
+              ...store.get().contextSnippets,
+              {
+                id: String(Date.now()),
+                path: shellState.selectedFile!,
+                startLine: 1,
+                endLine,
+                text: lines.slice(0, endLine).join("\n"),
+              },
+            ],
+          });
+          store.notify(`Attached snippet (${shellState.selectedFile}:1-${endLine})`);
+        };
+        head.appendChild(snipBtn);
+      }
       const code = document.createElement("pre");
       code.style.cssText =
         "margin:0;padding:8px;border:1px solid var(--dt-border);border-radius:4px;background:var(--dt-card);font-family:var(--dt-font-mono);font-size:0.6875rem;overflow:auto;white-space:pre;";
@@ -704,7 +840,6 @@ export function renderRightRail(
       body.append(head, code);
     } else {
       const empty = document.createElement("div");
-      empty.style.cssText = "padding:16px 8px;color:var(--ui-text-tertiary);";
       empty.textContent = "Select a file from Files or enter a localhost URL to preview.";
       body.appendChild(empty);
     }

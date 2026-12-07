@@ -864,20 +864,24 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     }
   };
 
-  // Right controls: Upstream-style ghost ModelPill, ghost ReasoningPill, Send/Stop button
+  // Right controls: Upstream-style ghost ModelPill (dim spinner+chevron when unknown, model name when known),
+  // ReasoningPill (shown only when model known), Mic, Voice/Send
   const controls = document.createElement("div");
   controls.className = "hd-composer-controls";
 
   const models = shellState.models || [];
   const activeModelObj = models.find((m) => m.id === shellState.activeModel);
-  const activeModelLabel = activeModelObj?.model || shellState.activeModel || "Default model";
+  const hasModel = Boolean(shellState.activeModel && shellState.activeModel.trim());
+  const activeModelLabel = activeModelObj?.model || shellState.activeModel || "";
 
   const modelPill = document.createElement("button");
   modelPill.type = "button";
   modelPill.className = "hd-pill-btn";
-  modelPill.setAttribute("aria-label", `Model: ${activeModelLabel}`);
+  modelPill.setAttribute("aria-label", hasModel ? `Model: ${activeModelLabel}` : "Select model");
   modelPill.setAttribute("data-hermes-model-pill", "1");
-  modelPill.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(activeModelLabel)}</span>${ICONS.chevronDown(10)}`;
+  modelPill.innerHTML = hasModel
+    ? `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(activeModelLabel)}</span>${ICONS.chevronDown(10)}`
+    : `<span style="opacity:0.5;">⠋</span>${ICONS.chevronDown(10)}`;
   modelPill.onclick = (e) => {
     const rect = modelPill.getBoundingClientRect();
     const items =
@@ -908,31 +912,32 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     high: "High",
     xhigh: "Max",
   };
-  const reasonPill = document.createElement("button");
-  reasonPill.type = "button";
-  reasonPill.className = "hd-pill-btn";
-  reasonPill.setAttribute("aria-label", `Effort: ${effortLabels[s.reasoningEffort] || s.reasoningEffort}`);
-  reasonPill.setAttribute("data-hermes-reasoning-pill", "1");
-  reasonPill.innerHTML = `<span>${escapeHtml(effortLabels[s.reasoningEffort] || s.reasoningEffort)}</span>${ICONS.chevronDown(10)}`;
-  reasonPill.onclick = (e) => {
-    const rect = reasonPill.getBoundingClientRect();
-    const levels = ["off", "low", "medium", "high", "xhigh"] as const;
-    store.set({
-      contextMenu: {
-        x: Math.max(8, rect.left - 20),
-        y: Math.max(12, rect.top - 160),
-        items: levels.map((lvl) => ({
-          id: `eff:${lvl}`,
-          label: effortLabels[lvl],
-          checked: s.reasoningEffort === lvl,
-          onSelect: () => store.set({ reasoningEffort: lvl }),
-        })),
-      },
-    });
-    e.stopPropagation();
-  };
-  controls.appendChild(reasonPill);
-
+  if (hasModel) {
+    const reasonPill = document.createElement("button");
+    reasonPill.type = "button";
+    reasonPill.className = "hd-pill-btn";
+    reasonPill.setAttribute("aria-label", `Effort: ${effortLabels[s.reasoningEffort] || s.reasoningEffort}`);
+    reasonPill.setAttribute("data-hermes-reasoning-pill", "1");
+    reasonPill.innerHTML = `<span>${escapeHtml(effortLabels[s.reasoningEffort] || s.reasoningEffort)}</span>${ICONS.chevronDown(10)}`;
+    reasonPill.onclick = (e) => {
+      const rect = reasonPill.getBoundingClientRect();
+      const levels = ["off", "low", "medium", "high", "xhigh"] as const;
+      store.set({
+        contextMenu: {
+          x: Math.max(8, rect.left - 20),
+          y: Math.max(12, rect.top - 160),
+          items: levels.map((lvl) => ({
+            id: `eff:${lvl}`,
+            label: effortLabels[lvl],
+            checked: s.reasoningEffort === lvl,
+            onSelect: () => store.set({ reasoningEffort: lvl }),
+          })),
+        },
+      });
+      e.stopPropagation();
+    };
+    controls.appendChild(reasonPill);
+  }
   const micBtn = document.createElement("button");
   micBtn.type = "button";
   micBtn.className = "hd-tb-btn";

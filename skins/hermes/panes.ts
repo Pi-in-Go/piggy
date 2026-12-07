@@ -109,11 +109,11 @@ export function renderLeftSidebar(
     btn.setAttribute("data-nav-id", item.id);
     const chipsHtml =
       item.kbdChips.length > 0
-        ? `<span style="margin-left:auto;display:inline-flex;align-items:center;gap:3px;">${item.kbdChips
+        ? `<span style="margin-left:auto;display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${item.kbdChips
             .map((k) => `<kbd class="hd-kbd-chip">${k}</kbd>`)
             .join("")}</span>`
         : "";
-    btn.innerHTML = `${item.icon}<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+    btn.innerHTML = `${item.icon}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
       item.label
     )}</span>${chipsHtml}`;
     btn.onclick = item.onClick;

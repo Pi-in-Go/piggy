@@ -24,18 +24,18 @@ export const ICONS = {
     codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M3 2L2 3v10l1 1h4l1-1V3L7 2H3zm0 11V3h4v10H3zm6-11l1-1h3l1 1v4l-1 1h-3L9 6V2zm1 0v4h3V2h-3zM9 9l1-1h3l1 1v4l-1 1h-3l-1-1V9zm1 0v4h3V9h-3z"/>`, s),
   rootFolder: (s = 20) =>
     codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M7.71 3h5.79l.5.5v1.5h1.5l.5.5v7l-.5.5h-11l-.5-.5V4.5l.5-.5H6.5V3.5l.5-.5h.71zM7 4H5v8h10V6H8.5l-.5-.5V4H7z"/>`, s),
-
-  // Tabler Icons (MIT) — sidebar nav, composer, statusbar, transcript
+  // Exact Codicons (CC-BY-4.0) matching upstream SIDEBAR_NAV (`sidebar/index.tsx:213-253`):
+  // robot, symbol-misc, comment, files, watch
   newSession: (s = 15) =>
-    tabler(`<path d="M8 9h8"/><path d="M8 13h6"/><path d="M12.01 18.594l-4.01 2.406v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v5.5"/><path d="M16 19h6"/><path d="M19 16v6"/>`, s),
+    codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M6.5 1h3v1.05A5.002 5.002 0 0 1 13 7v5.5l-.5.5h-9l-.5-.5V7a5.002 5.002 0 0 1 3.5-4.95V1zM8 3a4 4 0 0 0-4 4v5h8V7a4 4 0 0 0-4-4zM6.5 8.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm3 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM6 10h4v1H6v-1zM1 8h1v3H1V8zm13 0h1v3h-1V8z"/>`, s),
   capabilities: (s = 15) =>
-    tabler(`<path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/>`, s),
+    codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M4 2h3l1 1v3L7 7H4L3 6V3l1-1zm0 1v3h3V3H4zm5 0h3l1 1v3l-1 1H9L8 7V4l1-1zm0 1v3h3V4H9zM4 9h3l1 1v3l-1 1H4l-1-1v-3l1-1zm0 1v3h3v-3H4zm5.5 0h2l1.5 1.5v2L11.5 14h-2L8 12.5v-2L9.5 10zm.4 1l-.9.9v1.2l.9.9h1.2l.9-.9v-1.2l-.9-.9H9.9z"/>`, s),
   message: (s = 15) =>
-    tabler(`<path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>`, s),
+    codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M14.5 2h-13l-.5.5v9l.5.5H4v2.5l.854.354L7.707 12H14.5l.5-.5v-9l-.5-.5zm-.5 9H7.5l-.354.146L5 13.293V11.5l-.5-.5H2V3h12v8z"/>`, s),
   artifacts: (s = 15) =>
-    tabler(`<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 9h1"/><path d="M9 13h6"/><path d="M9 17h6"/>`, s),
+    codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M13.71 4.29l-3-3L10 1H4L3 2v12l1 1h9l1-1V5l-.29-.71zM13 14H4V2h5v4h4v8zm-3-9V2l3 3h-3z"/>`, s),
   cron: (s = 15) =>
-    tabler(`<path d="M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M12 10v2l1 1"/><path d="M7 4.203l-2 -1.203"/><path d="M17 4.203l2 -1.203"/>`, s),
+    codicon(`<path fill-rule="evenodd" clip-rule="evenodd" d="M5 1h6v1.2A5.002 5.002 0 0 1 13 7a5.002 5.002 0 0 1-2 4v2H5v-2a5.002 5.002 0 0 1-2-4 5.002 5.002 0 0 1 2-4.8V1zm3 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-.5 1.5h1v2.793l1.854 1.853-.708.708L7.5 7.707V4.5z"/>`, s),
   plus: (s = 14) => tabler(`<path d="M12 5l0 14"/><path d="M5 12l14 0"/>`, s),
   cloud: (s = 14) => tabler(`<path d="M6.657 18c-2.572 0 -4.657 -2.007 -4.657 -4.483c0 -2.475 2.085 -4.482 4.657 -4.482c.393 -1.762 1.794 -3.2 3.675 -3.773c1.88 -.572 3.956 -.193 5.444 1c1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486c0 1.927 -1.551 3.487 -3.465 3.487h-11.878"/>`, s),
   dots: (s = 14) => tabler(`<path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>`, s),

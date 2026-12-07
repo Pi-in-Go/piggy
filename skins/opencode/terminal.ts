@@ -205,6 +205,8 @@ export function createTerminalController(): TerminalController {
   let onResizeDisp: { dispose(): void } | null = null;
   let lastCols = 80;
   let lastRows = 16;
+  let shellLabel = "Terminal";
+  let titleLabelEl: HTMLSpanElement | null = null;
 
   function setStatus(s: string): void {
     statusText = s;
@@ -236,6 +238,11 @@ export function createTerminalController(): TerminalController {
       const st = shell.getState();
       const res = await shell.openTerminal({ cwd: st.cwd || undefined, cols, rows });
       termId = res.id;
+      if (res.terminal?.shell) {
+        const base = res.terminal.shell.split(/[\\/]/).filter(Boolean).pop() || res.terminal.shell;
+        shellLabel = base;
+        if (titleLabelEl) titleLabelEl.textContent = base;
+      }
       lastCols = cols;
       lastRows = rows;
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -349,8 +356,10 @@ export function createTerminalController(): TerminalController {
 
       const titleWrap = document.createElement("div");
       titleWrap.className = "oc-term-title";
-      titleWrap.innerHTML = `${iconSvg("terminal", 14)}<span>Terminal</span>`;
-
+      titleWrap.innerHTML = iconSvg("terminal", 14);
+      titleLabelEl = document.createElement("span");
+      titleLabelEl.textContent = shellLabel;
+      titleWrap.appendChild(titleLabelEl);
       statusEl = document.createElement("span");
       statusEl.className = "oc-faint-xs";
       statusEl.textContent = statusText;

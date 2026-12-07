@@ -20,7 +20,7 @@ import {
 } from "@piggy/app/v1/web";
 import { renderDraftScreen, renderHomeScreen } from "./home";
 import { iconSvg } from "./icons";
-import { attachKeybinds, renderCommandPalette, renderSettingsScreen, renderToasts } from "./overlays";
+import { attachKeybinds, renderCommandPalette, renderModelDialog, renderSettingsScreen, renderToasts } from "./overlays";
 import { renderComposer, renderSessionScreen } from "./session";
 import { createOpenCodeStore, type OpenCodeStore, type OpenTab } from "./state";
 import { OPENCODE_SKIN_CSS } from "./styles";
@@ -457,6 +457,7 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore, 
     (s) => openSession(shell, store, s),
     () => openNewDraft(store)
   );
+  renderModelDialog(el, shell, store);
   renderToasts(el, store);
 }
 

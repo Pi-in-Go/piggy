@@ -22,11 +22,22 @@ function parseJsonSafe(raw?: string): Record<string, any> | null {
   }
 }
 
+function formatToolDuration(startedAt?: string, endedAt?: string): string {
+  if (!startedAt || !endedAt) return "";
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
 function renderMarkdownLite(text: string): string {
   const blocks: string[] = [];
-  const withPlaceholders = (text || "").replace(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
+  const withPlaceholders = (text || "").replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang: string, code: string) => {
     const idx = blocks.length;
-    blocks.push(`<pre><code>${highlightCodeBlock(code)}</code></pre>`);
+    const cleanCode = code.replace(/\n$/, "");
+    const langBadge = lang ? `<span class="oc-code-lang">${escapeHtml(lang)}</span>` : "";
+    blocks.push(
+      `<div class="oc-code-block" data-opencode-code-block="1"><div class="oc-code-block-hdr">${langBadge}<button type="button" class="oc-code-copy-btn" data-copy-code="1" aria-label="Copy code">${iconSvg("copy", 13)}</button></div><pre><code>${highlightCodeBlock(cleanCode)}</code></pre></div>`
+    );
     return `\x00BLOCK${idx}\x00`;
   });
   const escaped = escapeHtml(withPlaceholders);
@@ -119,12 +130,14 @@ function renderFileEditCard(tc: ToolCallItem): HTMLElement {
   const parts = filePath.split("/");
   const base = parts.pop() || filePath;
   const dir = parts.length ? parts.join("/") + "/" : "";
+  const dur = formatToolDuration(tc.startedAt, tc.endedAt);
   hdrBtn.innerHTML = `
     <span class="oc-tool-card-path">
       ${fileTypeIconSvg(filePath, 16)}
       <span>${escapeHtml(dir)}<strong>${escapeHtml(base)}</strong></span>
     </span>
     <span class="oc-diff-stat">
+      ${dur ? `<span class="oc-faint-xs">${escapeHtml(dur)}</span>` : ""}
       <span class="oc-diff-add">+${addCount}</span>
       <span class="oc-diff-del">-${delCount}</span>
       ${iconSvg("chevron-grabber-vertical", 14)}
@@ -177,7 +190,8 @@ function renderShellCard(tc: ToolCallItem, store: OpenCodeStore): HTMLElement {
   const label = document.createElement("button");
   label.type = "button";
   label.className = "oc-group-summary";
-  label.innerHTML = `<strong>Shell</strong> ${iconSvg("fill-triangle-down", 12)}`;
+  const dur = formatToolDuration(tc.startedAt, tc.endedAt);
+  label.innerHTML = `<strong>Shell</strong>${dur ? ` <span class="oc-faint-xs">${escapeHtml(dur)}</span>` : ""} ${iconSvg("fill-triangle-down", 12)}`;
   wrap.appendChild(label);
 
   const card = document.createElement("div");
@@ -236,7 +250,7 @@ function renderGenericToolCard(tc: ToolCallItem): HTMLElement {
         <strong>${escapeHtml(tc.name)}</strong>
         <span>${escapeHtml((tc.input || "").slice(0, 80))}</span>
       </span>
-      <span class="oc-faint-xs">${escapeHtml(tc.status || "done")}</span>
+      <span class="oc-faint-xs">${escapeHtml(formatToolDuration(tc.startedAt, tc.endedAt) || tc.status || "done")}</span>
     </div>
   `;
   return card;
@@ -694,12 +708,10 @@ export function renderComposer(
     modelBtn.type = "button";
     modelBtn.className = "oc-chip-btn";
     modelBtn.setAttribute("data-opencode-model-chip", "1");
+    modelBtn.title = "Choose model (⌘M)";
     modelBtn.innerHTML = `<span>${escapeHtml(modelLabel || models[0].model || models[0].id)}</span>${iconSvg("chevron-down", 12)}`;
     modelBtn.onclick = () => {
-      if (models.length === 0) return;
-      const idx = models.findIndex((m) => m.id === st.activeModel);
-      const next = models[(idx + 1) % models.length];
-      shell.setModel(next.id);
+      store.set({ modelDialogOpen: true, modelDialogQuery: "" });
     };
     leftChips.appendChild(modelBtn);
   }
@@ -972,8 +984,16 @@ export function renderSessionScreen(
     if (msg.content && msg.content.trim()) {
       const md = document.createElement("div");
       md.innerHTML = renderMarkdownLite(msg.content);
+      md.addEventListener("click", (e) => {
+        const target = (e.target as HTMLElement | null)?.closest("[data-copy-code]");
+        if (!target) return;
+        const codeEl = target.closest("[data-opencode-code-block]")?.querySelector("code");
+        if (codeEl?.textContent) {
+          navigator.clipboard?.writeText(codeEl.textContent).catch(() => {});
+          store.toast("Code copied", "success");
+        }
+      });
       asst.appendChild(md);
-
       const actions = document.createElement("div");
       actions.className = "oc-msg-actions";
       const copyBtn = document.createElement("button");
@@ -1013,7 +1033,11 @@ export function renderSessionScreen(
     const fileHeaders = st.gitDiff
       .split("\n")
       .filter((l) => l.startsWith("diff --git "))
-      .map((l) => l.split(" b/")[1] || l);
+      .map((l) => {
+        const segs = l.trim().split(/\s+/);
+        const rhs = segs[segs.length - 1] || l;
+        return rhs.replace(/^[a-z]\//, "");
+      });
     if (fileHeaders.length > 0) {
       const td = document.createElement("div");
       td.className = "oc-turn-diff";

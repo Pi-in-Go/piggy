@@ -42,17 +42,16 @@ export interface OpenCodeUIState {
   homeSearch: string;
   homeViewMode: "populated" | "empty"; // auto-derived from sessions unless forced empty
   tabs: OpenTab[];
-  closedTabs: OpenTab[];
-  activeTabId: string | null;
-  // Session workspace panes (default closed, matching upstream)
+  paletteOpen: boolean;
+  paletteQuery: string;
+  modelDialogOpen: boolean;
+  modelDialogQuery: string;
   sidePanelOpen: boolean;
   sidePanelTab: "review" | "files" | "context" | "details";
   bottomPanelOpen: boolean;
   terminalSupported: boolean;
   timelineSearchOpen: boolean;
   timelineSearchQuery: string;
-  // Composer state
-  composerText: string;
   composerMode: "normal" | "shell";
   composerPopover: null | { kind: "mention" | "slash"; query: string };
   // Preferences (persisted locally — only ones that actually take effect)
@@ -112,24 +111,26 @@ export function createOpenCodeStore(): OpenCodeStore {
     view: "home",
     settingsTab: "general",
     settingsSearch: "",
-    paletteOpen: false,
-    paletteQuery: "",
+    homeViewMode: "populated",
+    tabs: [],
+    activeTabId: null,
+    closedTabs: [],
     mobileDrawerOpen: false,
     selectedProject: "all",
     homeSearch: "",
-    homeViewMode: "populated",
-    tabs: [],
-    closedTabs: [],
-    activeTabId: null,
+    paletteOpen: false,
+    paletteQuery: "",
+    modelDialogOpen: false,
+    modelDialogQuery: "",
     sidePanelOpen: false,
     sidePanelTab: "review",
     bottomPanelOpen: false,
     terminalSupported: false,
     timelineSearchOpen: false,
     timelineSearchQuery: "",
-    composerText: "",
     composerMode: "normal",
     composerPopover: null,
+    composerText: "",
     followUpBehavior: saved.followUpBehavior || "steer",
     wrapLines: saved.wrapLines ?? true,
     toasts: [],

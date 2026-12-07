@@ -17,3 +17,8 @@ Only the following capabilities remain missing from Piggy's shell API:
 - **Requested API**: `ShellState.todos?: Array<{ id: string; content: string; status: "pending" | "in_progress" | "completed" }>`.
 - **Why**: Powers the floating todo progress pill above the composer when the harness invokes `todowrite`.
 - **Blocked rows**: `session:widget:todo-pill`.
+
+
+## 4. Re-evaluate `missingHarness` Banner After `/api/fleet` Loads
+- **Observed issue**: Even when `pig-opencode` is installed and returned by `GET /api/fleet`, `resolveSkinHarness` runs before `state.harnesses` is populated on initial load and leaves the yellow `"Skin requests harness \"pig-opencode\" (not installed). Using \"pig\"."` banner visible at the top of the page.
+- **Requested fix**: Re-run `resolveSkinHarness` inside `refreshData()` after `state.harnesses` updates so installed plugin harnesses clear `state.missingHarness`.

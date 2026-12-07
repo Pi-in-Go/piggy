@@ -35,6 +35,13 @@ export function renderCommandPalette(
     { id: "cmd:sidebar", group: "Commands", label: "Toggle sidebar", keys: ["⌘", "⇧", "B"], run: () => store.set((p) => ({ paletteOpen: false, sidebarOpen: !p.sidebarOpen })) },
     { id: "cmd:settings", group: "Commands", label: "Open Settings", keys: ["⌘", ","], run: () => store.set({ paletteOpen: false, view: "settings" }) },
     { id: "cmd:theme", group: "Commands", label: `Switch to ${st.theme === "dark" ? "Light" : "Dark"} theme`, run: () => { store.set({ paletteOpen: false }); shell.toggleTheme(); } },
+    { id: "cmd:model", group: "Commands", label: "Choose model", keys: ["⌘", "M"], run: () => store.set({ paletteOpen: false, modelDialogOpen: true, modelDialogQuery: "" }) },
+    { id: "cmd:reopen", group: "Commands", label: "Reopen closed tab", keys: ["⌘", "⇧", "T"], run: () => {
+      const uiCur = store.get();
+      const [last, ...rest] = uiCur.closedTabs;
+      if (!last) { store.set({ paletteOpen: false }); return; }
+      store.set({ paletteOpen: false, tabs: [...uiCur.tabs, last], closedTabs: rest, activeTabId: last.id, view: last.kind === "draft" ? "draft" : "session" });
+    } },
   ];
   if (ui.terminalSupported) {
     commands.push({
@@ -214,6 +221,120 @@ export function renderCommandPalette(
     list.appendChild(empty);
   }
 
+  dialog.appendChild(list);
+  scrim.appendChild(dialog);
+  host.appendChild(scrim);
+  queueMicrotask(() => input.focus());
+}
+
+export function renderModelDialog(host: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
+  const ui = store.get();
+  if (!ui.modelDialogOpen) return;
+  const st = shell.getState();
+  const models = st.models || [];
+  const q = ui.modelDialogQuery.trim().toLowerCase();
+  const filtered = models.filter((m) => {
+    if (!q) return true;
+    return `${m.provider || ""} ${m.model || ""} ${m.id}`.toLowerCase().includes(q);
+  });
+
+  const scrim = document.createElement("div");
+  scrim.className = "oc-overlay-scrim";
+  scrim.setAttribute("data-opencode-model-dialog-scrim", "1");
+  scrim.onclick = (e) => {
+    if (e.target === scrim) store.set({ modelDialogOpen: false });
+  };
+
+  const dialog = document.createElement("div");
+  dialog.className = "oc-palette";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-label", "Choose model");
+  dialog.setAttribute("data-opencode-model-dialog", "1");
+
+  const inputWrap = document.createElement("div");
+  inputWrap.className = "oc-palette-input-wrap";
+  inputWrap.innerHTML = iconSvg("magnifying-glass", 16);
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "oc-palette-input";
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-expanded", "true");
+  input.placeholder = "Search models...";
+  input.value = ui.modelDialogQuery;
+  input.oninput = () => store.set({ modelDialogQuery: input.value });
+  input.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      store.set({ modelDialogOpen: false });
+    } else if (e.key === "Enter" && filtered[0]) {
+      e.preventDefault();
+      shell.setModel(filtered[0].id);
+      store.set({ modelDialogOpen: false });
+      store.toast(`Model set to ${filtered[0].model || filtered[0].id}`, "info");
+    }
+  };
+  inputWrap.appendChild(input);
+  dialog.appendChild(inputWrap);
+
+  const list = document.createElement("div");
+  list.className = "oc-palette-list";
+  list.setAttribute("role", "listbox");
+
+  const byProvider = new Map<string, typeof filtered>();
+  for (const m of filtered) {
+    const p = m.provider || "Models";
+    const arr = byProvider.get(p) || [];
+    arr.push(m);
+    byProvider.set(p, arr);
+  }
+  for (const [prov, items] of byProvider.entries()) {
+    const grpEl = document.createElement("div");
+    grpEl.setAttribute("role", "group");
+    const lbl = document.createElement("div");
+    lbl.className = "oc-palette-group-label";
+    lbl.textContent = prov;
+    grpEl.appendChild(lbl);
+    for (const m of items) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "oc-palette-row";
+      row.setAttribute("role", "option");
+      const active = m.id === st.activeModel;
+      row.setAttribute("aria-selected", String(active));
+      row.dataset.active = String(active);
+      const left = document.createElement("span");
+      left.className = "oc-row-gap-8";
+      left.innerHTML = `${iconSvg(active ? "check" : "models", 14)}<span>${escapeHtml(m.model || m.id)}</span>`;
+      row.appendChild(left);
+      const meta: string[] = [];
+      if (typeof m.contextWindow === "number" && m.contextWindow > 0) {
+        meta.push(`${Math.round(m.contextWindow / 1000)}k`);
+      } else if (m.context) {
+        meta.push(m.context);
+      }
+      if (m.thinking) meta.push("thinking");
+      if (meta.length > 0) {
+        const metaEl = document.createElement("span");
+        metaEl.className = "oc-faint-xs";
+        metaEl.textContent = meta.join(" · ");
+        row.appendChild(metaEl);
+      }
+      row.onclick = () => {
+        shell.setModel(m.id);
+        store.set({ modelDialogOpen: false });
+        store.toast(`Model set to ${m.model || m.id}`, "info");
+      };
+      grpEl.appendChild(row);
+    }
+    list.appendChild(grpEl);
+  }
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "oc-palette-empty";
+    empty.textContent = models.length === 0 ? "No models reported by active harness" : "No matching models";
+    list.appendChild(empty);
+  }
   dialog.appendChild(list);
   scrim.appendChild(dialog);
   host.appendChild(scrim);
@@ -574,6 +695,20 @@ export function attachKeybinds(
     if (mod && e.shiftKey && key === "x") {
       e.preventDefault();
       store.set((p) => ({ composerMode: p.composerMode === "shell" ? "normal" : "shell" }));
+      return;
+    }
+    if (mod && !e.shiftKey && key === "m") {
+      e.preventDefault();
+      store.set((p) => ({ modelDialogOpen: !p.modelDialogOpen, modelDialogQuery: "" }));
+      return;
+    }
+    if (mod && e.shiftKey && key === "t") {
+      e.preventDefault();
+      const uiCur = store.get();
+      const [last, ...rest] = uiCur.closedTabs;
+      if (last) {
+        store.set({ tabs: [...uiCur.tabs, last], closedTabs: rest, activeTabId: last.id, view: last.kind === "draft" ? "draft" : "session" });
+      }
       return;
     }
     if (mod && e.shiftKey && key === "d") {

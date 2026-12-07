@@ -1786,6 +1786,7 @@ export const OPENCODE_SKIN_CSS = `
 [data-skin="opencode.app"] .oc-md-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
 [data-skin="opencode.app"] .oc-md-table th,
 [data-skin="opencode.app"] .oc-md-table td { padding: 6px 10px; border: 1px solid var(--v2-border-border-muted); text-align: left; }
+[data-skin="opencode.app"] .oc-bottom-panel { height: 240px; min-height: 160px; max-height: 45%; flex-shrink: 0; display: flex; flex-direction: column; border-top: 1px solid var(--v2-border-border-muted); background: var(--v2-background-bg-deep); }
 [data-skin="opencode.app"] .oc-term-bar { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--v2-border-border-muted); background: var(--v2-background-bg-base); flex-shrink: 0; }
 [data-skin="opencode.app"] .oc-term-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 530; color: var(--v2-text-text-base); }
 [data-skin="opencode.app"] .oc-term-host { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 4px 6px; background: var(--v2-background-bg-deep); }
@@ -1800,6 +1801,13 @@ export const OPENCODE_SKIN_CSS = `
 [data-skin="opencode.app"] .oc-todo-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--v2-text-text-base); }
 [data-skin="opencode.app"] .oc-todo-row[data-status="completed"] { color: var(--v2-text-text-muted); text-decoration: line-through; }
 [data-skin="opencode.app"] .oc-md-table th { background: var(--v2-background-bg-layer-01); font-weight: 530; color: var(--v2-text-text-base); }
+[data-skin="opencode.app"] .oc-code-block { border: 1px solid var(--v2-border-border-muted); border-radius: 8px; overflow: hidden; background: var(--v2-background-bg-layer-01); margin: 8px 0; }
+[data-skin="opencode.app"] .oc-code-block-hdr { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 10px; border-bottom: 1px solid var(--v2-border-border-muted); background: var(--v2-background-bg-base); }
+[data-skin="opencode.app"] .oc-code-lang { font-family: var(--font-family-mono); font-size: 11px; color: var(--v2-text-text-faint); text-transform: lowercase; }
+[data-skin="opencode.app"] .oc-code-copy-btn { width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--v2-text-text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+[data-skin="opencode.app"] .oc-code-copy-btn:hover { background: var(--v2-background-bg-layer-02); color: var(--v2-text-text-base); }
+[data-skin="opencode.app"] .oc-code-block pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+[data-skin="opencode.app"] .oc-palette-empty { padding: 24px; text-align: center; color: var(--v2-text-text-faint); font-size: 13px; }
 [data-skin="opencode.app"] .oc-palette { width: min(680px, calc(100vw - 24px)); }
 
 /* Responsive breakpoints: tablet <=1023px, mobile <=767px */

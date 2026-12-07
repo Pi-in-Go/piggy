@@ -96,16 +96,20 @@ func (LocalSyncFS) JoinPath(_ context.Context, parts []string) (string, error) {
 	return filepath.Join(parts...), nil
 }
 
-func (LocalSyncFS) ReadTextFile(_ context.Context, path string) (string, error) {
-	b, err := os.ReadFile(path)
+func (fs LocalSyncFS) ReadTextFile(ctx context.Context, path string) (string, error) {
+	b, err := fs.ReadBinaryFile(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	return string(b), nil
 }
 
-func (LocalSyncFS) ReadBinaryFile(_ context.Context, path string) ([]byte, error) {
-	return os.ReadFile(path)
+func (LocalSyncFS) ReadBinaryFile(ctx context.Context, path string) (b []byte, err error) {
+	err = retrySharing(ctx, func() error {
+		b, err = os.ReadFile(path)
+		return err
+	})
+	return b, err
 }
 
 type localFileReader struct {
@@ -125,9 +129,12 @@ func (r *localFileReader) Close(_ context.Context) error {
 	return r.f.Close()
 }
 
-func (LocalSyncFS) OpenBinaryReader(_ context.Context, path string, _ *chordsync.OpenBinaryReaderOptions) (chordsync.SyncFileReader, error) {
-	f, err := os.Open(path)
-	if err != nil {
+func (LocalSyncFS) OpenBinaryReader(ctx context.Context, path string, _ *chordsync.OpenBinaryReaderOptions) (chordsync.SyncFileReader, error) {
+	var f *os.File
+	if err := retrySharing(ctx, func() (err error) {
+		f, err = os.Open(path)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return &localFileReader{f: f}, nil

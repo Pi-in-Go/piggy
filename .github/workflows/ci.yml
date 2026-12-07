@@ -41,7 +41,9 @@ jobs:
         if: runner.os == 'Windows'
         env:
           CGO_ENABLED: "0"
-        run: go test -count=1 ./...
+        # Two packages at a time: with all of them running at once on the Windows runner, the Node probe
+        # behind the plugin runtime (10 s limit) starved and one runtime test failed.
+        run: go test -count=1 -p 2 ./...
 
       - name: Vet desktop module
         working-directory: cmd/piggy-desktop

@@ -1,0 +1,7 @@
+{
+  "name": "@piggy/skin-opencode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unofficial look-alike skin of the OpenCode GUI layout for Piggy, bound to the pig-opencode harness"
+}

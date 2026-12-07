@@ -1,0 +1,9 @@
+{
+  "id": "pig-opencode",
+  "label": "PiG OpenCode",
+  "binary": "pig-opencode",
+  "args": [],
+  "description": "Go port of the OpenCode coding agent bound to the OpenCode skin",
+  "capabilities": ["cli", "json-stream", "opencode"],
+  "accent": "#3b5cf6"
+}

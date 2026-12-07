@@ -46,6 +46,8 @@ type DurableToolCallView struct {
 	Result     string `json:"result,omitempty"`
 	Status     string `json:"status,omitempty"` // ok, err, running
 	DurationMs *int64 `json:"durationMs,omitempty"`
+	StartedAt  string `json:"startedAt,omitempty"`
+	EndedAt    string `json:"endedAt,omitempty"`
 }
 
 // DurableAssistantTurn carries the full structured payload of an assistant turn for durable storage.
@@ -361,6 +363,12 @@ func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string,
 				}
 				if tc.DurationMs != nil {
 					m["durationMs"] = *tc.DurationMs
+				}
+				if tc.StartedAt != "" {
+					m["startedAt"] = tc.StartedAt
+				}
+				if tc.EndedAt != "" {
+					m["endedAt"] = tc.EndedAt
 				}
 				rawTools = append(rawTools, m)
 			}

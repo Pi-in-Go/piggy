@@ -250,11 +250,13 @@ if (state.thinkingLevels?.length) {
 contextWindow?: number; // parsed from provider/CLI model catalogue; absent when unknown
 // On ShellState:
 contextUsage?: { used: number; window: number }; // requires both numeric used >= 0 and window > 0 in a context_usage event or message_end.contextUsage
+sessionTokens?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }; // cumulative tokens reported by message_end events in the active session; absent when the harness emits no usage
 
 // On ChatMessage:
 durationMs?: number; // wall-clock milliseconds from run start (or previous message_end) to message_end; absent for historical messages
 ```
-- **Current harness support for `contextUsage`:** **none yet.** Shipped PiG (`pig`, `pig-*`, `oh-my-*-pig`) JSON stream mode does not currently emit `context_usage` or `message_end.contextUsage` (and Piggy does not guess it from `max_tokens` or token sums), so skins should omit context-usage rings/meters until a harness emits that event.
-
+- **Current harness support for `contextUsage`:** **none yet.** Shipped PiG (`pig`, `pig-*`, `oh-my-*-pig`) JSON stream mode does not currently emit `context_usage` or `message_end.contextUsage` (and Piggy does not guess it from `max_tokens` or token sums), so skins should omit context-usage rings/meters until a harness emits that event. `sessionTokens` accumulates real `message_end.tokens` when emitted and resets when switching sessions.
+- **Durable tool timing replay:** persisted durable assistant turns store and replay `startedAt`, `endedAt`, and `durationMs` on every tool call (`DurableToolCallView`).
+- **Harness banner race:** `ShellState.missingHarness` stays `null` until `/api/fleet` finishes loading once (`harnessesLoaded`), and re-resolves after `syncWebScripts` registers skins.
 ### Action Error Contract
 `archiveSession`, `deleteSession`, `renameSession`, `respondApproval`, `respondClarify`, `respondForm`, `gitStage`, `gitUnstage`, `gitDiscard`, `gitCommit`, and `setThinkingLevel` reject their returned `Promise` with an `Error` containing the server's readable message (or validation message) on failure. Skins should show success/error toasts **after** awaiting the promise.

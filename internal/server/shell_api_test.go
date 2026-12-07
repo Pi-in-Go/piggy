@@ -862,8 +862,14 @@ printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_de
 	if asst.Tools[0].Name != "edit" || !strings.Contains(asst.Tools[0].Result, "+new") {
 		t.Fatalf("unexpected first tool: %+v", asst.Tools[0])
 	}
+	if asst.Tools[0].StartedAt == "" || asst.Tools[0].EndedAt == "" {
+		t.Fatalf("expected startedAt and endedAt persisted on first tool, got %+v", asst.Tools[0])
+	}
 	if asst.Tools[1].Name != "bash" || !strings.Contains(asst.Tools[1].Result, "PASS 3/3") {
 		t.Fatalf("unexpected second tool: %+v", asst.Tools[1])
+	}
+	if asst.Tools[1].StartedAt == "" || asst.Tools[1].EndedAt == "" {
+		t.Fatalf("expected startedAt and endedAt persisted on second tool, got %+v", asst.Tools[1])
 	}
 	if asst.Timestamp <= 0 {
 		t.Fatalf("expected positive epoch ms timestamp, got %d", asst.Timestamp)

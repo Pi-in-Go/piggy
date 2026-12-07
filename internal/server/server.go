@@ -896,10 +896,11 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			tc, ok := toolByID[id]
 			if !ok {
 				tc = &runtime.DurableToolCallView{
-					ID:     id,
-					Name:   ev.ToolName,
-					Args:   ev.Args,
-					Status: "running",
+					ID:        id,
+					Name:      ev.ToolName,
+					Args:      ev.Args,
+					Status:    "running",
+					StartedAt: ev.StartedAt,
 				}
 				toolByID[id] = tc
 				toolOrder = append(toolOrder, id)
@@ -909,6 +910,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				}
 				if ev.Args != "" {
 					tc.Args = ev.Args
+				}
+				if tc.StartedAt == "" && ev.StartedAt != "" {
+					tc.StartedAt = ev.StartedAt
 				}
 			}
 		case "tool_end":
@@ -939,6 +943,20 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			if ev.DurationMs != nil {
 				d := *ev.DurationMs
 				tc.DurationMs = &d
+			}
+			if ev.EndedAt != "" {
+				tc.EndedAt = ev.EndedAt
+			}
+			if tc.DurationMs == nil && tc.StartedAt != "" && tc.EndedAt != "" {
+				if st, err1 := time.Parse(time.RFC3339Nano, tc.StartedAt); err1 == nil {
+					if et, err2 := time.Parse(time.RFC3339Nano, tc.EndedAt); err2 == nil {
+						d := et.Sub(st).Milliseconds()
+						if d < 0 {
+							d = 0
+						}
+						tc.DurationMs = &d
+					}
+				}
 			}
 		case "error":
 			if ev.Error != "" {

@@ -664,8 +664,8 @@ html, body {
 }
 @media (max-width: 768px) {
   .piggy-chrome-bar {
-    min-height: 48px !important;
-    height: auto !important;
+    min-height: 64px !important;
+    height: 64px !important;
     padding-left: 8px !important;
     padding-right: 8px !important;
     gap: 4px !important;
@@ -850,6 +850,7 @@ export interface ShellState {
   thinkingLevels?: string[];
   thinkingLevel?: string;
   contextUsage?: ContextUsage;
+  sessionTokens?: TokenUsage;
   cwd: string;
   harnesses: HarnessInfo[];
   sessions: SessionInfo[];
@@ -1328,7 +1329,7 @@ function createPiggyShell(): PiggyShell & {
     activeSkin: null,
     missingHarness: null,
   };
-
+  let harnessesLoaded = false;
   const listeners = new Set<(s: ShellState) => void>();
   const views = new Map<string, RegisteredView>();
   const toolCards = new Map<string, RegisteredToolCard>();
@@ -1426,7 +1427,7 @@ function createPiggyShell(): PiggyShell & {
     }
   }
 
-  function resolveSkinHarness(skin: RegisteredSkin | undefined, harnesses: Array<{ id: string }>): { activeHarness?: string; missingHarness: string | null } {
+  function resolveSkinHarness(skin: RegisteredSkin | undefined, harnesses: Array<{ id: string }>, loaded = harnessesLoaded): { activeHarness?: string; missingHarness: string | null } {
     if (!skin || !skin.harnessId) {
       return { missingHarness: null };
     }
@@ -1434,6 +1435,9 @@ function createPiggyShell(): PiggyShell & {
     if (!wanted) return { missingHarness: null };
     if (harnesses.some((h) => h.id === wanted)) {
       return { activeHarness: wanted, missingHarness: null };
+    }
+    if (!loaded) {
+      return { missingHarness: null };
     }
     return { missingHarness: wanted };
   }
@@ -2019,11 +2023,14 @@ function createPiggyShell(): PiggyShell & {
         apiFetch<any>("/api/providers").catch(() => null),
       ]);
       const harnesses = Array.isArray(fl?.harnesses) ? fl.harnesses : state.harnesses;
+      if (Array.isArray(fl?.harnesses)) {
+        harnessesLoaded = true;
+      }
       let activeHarness = state.activeHarness;
       let missingHarness: string | null = state.missingHarness;
       const activeSkinObj = state.activeSkin ? skins.get(state.activeSkin) : undefined;
       if (activeSkinObj && activeSkinObj.harnessId) {
-        const hRes = resolveSkinHarness(activeSkinObj, harnesses);
+        const hRes = resolveSkinHarness(activeSkinObj, harnesses, harnessesLoaded);
         missingHarness = hRes.missingHarness;
         if (hRes.activeHarness) {
           activeHarness = hRes.activeHarness;
@@ -2066,6 +2073,13 @@ function createPiggyShell(): PiggyShell & {
       });
       if (rt?.webScripts) {
         await syncWebScripts(rt.webScripts);
+        const postSkin = state.activeSkin ? skins.get(state.activeSkin) : undefined;
+        if (postSkin && postSkin.harnessId && harnessesLoaded) {
+          const hRes = resolveSkinHarness(postSkin, state.harnesses, true);
+          const patch: Partial<ShellState> = { missingHarness: hRes.missingHarness };
+          if (hRes.activeHarness) patch.activeHarness = hRes.activeHarness;
+          setState(patch);
+        }
       }
       const [filesRes, diffRes] = await Promise.all([
         apiFetch<any>("/api/workspace/files" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
@@ -2245,23 +2259,36 @@ function createPiggyShell(): PiggyShell & {
               continue;
             }
             if (ev.type === "message_end") {
-              setState((prev) => ({
-                contextUsage:
-                  ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0
-                    ? { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) }
-                    : prev.contextUsage,
-                messages: prev.messages.map((m) =>
-                  m.id === asstId
-                    ? {
-                        ...m,
-                        kind: ev.entryKind || m.kind || "assistant",
-                        tokens: ev.tokens || m.tokens,
-                        cost: typeof ev.cost === "number" ? ev.cost : m.cost,
-                        durationMs: typeof ev.durationMs === "number" ? ev.durationMs : m.durationMs,
-                      }
-                    : m
-                ),
-              }));
+              setState((prev) => {
+                let nextSessionTokens = prev.sessionTokens;
+                if (ev.tokens && typeof ev.tokens === "object") {
+                  const cur = prev.sessionTokens || {};
+                  nextSessionTokens = {
+                    input: (cur.input || 0) + (Number(ev.tokens.input) || 0),
+                    output: (cur.output || 0) + (Number(ev.tokens.output) || 0),
+                    cacheRead: (cur.cacheRead || 0) + (Number(ev.tokens.cacheRead) || 0),
+                    cacheWrite: (cur.cacheWrite || 0) + (Number(ev.tokens.cacheWrite) || 0),
+                  };
+                }
+                return {
+                  contextUsage:
+                    ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0
+                      ? { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) }
+                      : prev.contextUsage,
+                  sessionTokens: nextSessionTokens,
+                  messages: prev.messages.map((m) =>
+                    m.id === asstId
+                      ? {
+                          ...m,
+                          kind: ev.entryKind || m.kind || "assistant",
+                          tokens: ev.tokens || m.tokens,
+                          cost: typeof ev.cost === "number" ? ev.cost : m.cost,
+                          durationMs: typeof ev.durationMs === "number" ? ev.durationMs : m.durationMs,
+                        }
+                      : m
+                  ),
+                };
+              });
               continue;
             }
             if (ev.type === "retry" && ev.retry) {
@@ -2594,6 +2621,8 @@ function createPiggyShell(): PiggyShell & {
     setState({
       activeDurableId: id,
       messages: normalized,
+      sessionTokens: undefined,
+      contextUsage: undefined,
       activeRoute: "coding",
     });
     window.dispatchEvent(new CustomEvent("piggy:session-loaded", {

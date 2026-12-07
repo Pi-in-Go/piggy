@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/piggy/internal/things"
 	"io"
 	"iter"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -215,9 +216,78 @@ func OwnerServerCommand(ownerLink *OwnerLink, listeningPort func() (int, bool)) 
 	}
 }
 
+const (
+	// maxSignInBodyBytes caps JSON/raw request bodies on all /_p4/sign-in/* routes.
+	maxSignInBodyBytes = 8 * 1024
+
+	// ownerSignInMaxAttempts limits POST /_p4/sign-in/owner/ attempts per remote host
+	// within ownerSignInWindow to bound log noise and CPU/store work.
+	ownerSignInMaxAttempts = 10
+	ownerSignInWindow      = time.Minute
+)
+
+// errSignInBodyTooLarge is returned when a sign-in request body exceeds maxSignInBodyBytes.
+var errSignInBodyTooLarge = errors.New("request body too large")
+
+type ownerAttemptLimiter struct {
+	mu      sync.Mutex
+	windows map[string][]int64
+	now     func() int64
+}
+
+func newOwnerAttemptLimiter(now func() int64) *ownerAttemptLimiter {
+	if now == nil {
+		now = func() int64 { return time.Now().UnixMilli() }
+	}
+	return &ownerAttemptLimiter{
+		windows: make(map[string][]int64),
+		now:     now,
+	}
+}
+
+func (l *ownerAttemptLimiter) allow(remoteAddr string) bool {
+	key := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(key); err == nil {
+		key = h
+	}
+	if key == "" {
+		key = "unknown"
+	}
+	now := l.now()
+	cutoff := now - ownerSignInWindow.Milliseconds()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// Opportunistically prune stale keys so memory stays bounded under random remote IPs.
+	if len(l.windows) > 1024 {
+		for k, ts := range l.windows {
+			if len(ts) == 0 || ts[len(ts)-1] <= cutoff {
+				delete(l.windows, k)
+			}
+		}
+	}
+	prev := l.windows[key]
+	kept := prev[:0]
+	for _, t := range prev {
+		if t > cutoff {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= ownerSignInMaxAttempts {
+		l.windows[key] = kept
+		return false
+	}
+	l.windows[key] = append(kept, now)
+	return true
+}
+
 // NewOwnerProvider constructs the built-in `owner` SignInProvider.
 // Upstream: apps/p4/plugins/sign-in/owner.ts:30-59.
 func NewOwnerProvider(ownerLink *OwnerLink, ownerFn MachineOwnerProvider, flow *FlowClient) SignInProvider {
+	var nowFn func() int64
+	if ownerLink != nil {
+		nowFn = ownerLink.now
+	}
+	limiter := newOwnerAttemptLimiter(nowFn)
 	return SignInProvider{
 		Name:  OwnerProvider,
 		Title: Message(MsgOwner),
@@ -232,8 +302,14 @@ func NewOwnerProvider(ownerLink *OwnerLink, ownerFn MachineOwnerProvider, flow *
 				return LinkStylesheetResponse(), nil
 			},
 			"POST /": func(ctx context.Context, req chordhttp.HttpRequest) (chordhttp.HttpResponse, error) {
-				bodyVal, err := req.JSON()
+				if !limiter.allow(req.RemoteAddress()) {
+					return chordhttp.HttpResponse{Kind: chordhttp.KindError, Status: http.StatusTooManyRequests}, nil
+				}
+				bodyVal, err := req.JSON(maxSignInBodyBytes)
 				if err != nil {
+					if errors.Is(err, errSignInBodyTooLarge) {
+						return chordhttp.HttpResponse{Kind: chordhttp.KindError, Status: http.StatusRequestEntityTooLarge}, nil
+					}
 					return chordhttp.HttpResponse{Kind: chordhttp.KindError, Status: http.StatusForbidden}, nil
 				}
 				body, _ := bodyVal.(map[string]any)
@@ -336,8 +412,11 @@ func NewInviteProvider(world InviteWorld, flow *FlowClient, signIns *SignInsClie
 				return LinkStylesheetResponse(), nil
 			},
 			"POST /": func(ctx context.Context, req chordhttp.HttpRequest) (chordhttp.HttpResponse, error) {
-				bodyVal, err := req.JSON()
+				bodyVal, err := req.JSON(maxSignInBodyBytes)
 				if err != nil {
+					if errors.Is(err, errSignInBodyTooLarge) {
+						return chordhttp.HttpResponse{Kind: chordhttp.KindError, Status: http.StatusRequestEntityTooLarge}, nil
+					}
 					return inviteRefused("invalid"), nil
 				}
 				body, _ := bodyVal.(map[string]any)
@@ -640,22 +719,34 @@ func (a *httpRequestAdapter) Provenance() chordhttp.Provenance {
 func (a *httpRequestAdapter) Nonce() string         { return a.nonce }
 func (a *httpRequestAdapter) RemoteAddress() string { return a.req.RemoteAddr }
 
-func (a *httpRequestAdapter) readAllBytes() ([]byte, error) {
+func (a *httpRequestAdapter) readAllBytes(limit int) ([]byte, error) {
+	if limit <= 0 || limit > maxSignInBodyBytes {
+		limit = maxSignInBodyBytes
+	}
 	if !a.read {
 		a.read = true
 		if a.req.Body != nil {
-			b, err := io.ReadAll(a.req.Body)
+			b, err := io.ReadAll(io.LimitReader(a.req.Body, int64(limit)+1))
 			if err != nil {
 				return nil, err
 			}
+			if len(b) > limit {
+				return nil, errSignInBodyTooLarge
+			}
 			a.body = b
 		}
+	} else if len(a.body) > limit {
+		return nil, errSignInBodyTooLarge
 	}
 	return a.body, nil
 }
 
-func (a *httpRequestAdapter) JSON(_ ...int) (any, error) {
-	b, err := a.readAllBytes()
+func (a *httpRequestAdapter) JSON(limit ...int) (any, error) {
+	maxBytes := maxSignInBodyBytes
+	if len(limit) > 0 && limit[0] > 0 && limit[0] < maxBytes {
+		maxBytes = limit[0]
+	}
+	b, err := a.readAllBytes(maxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -669,9 +760,13 @@ func (a *httpRequestAdapter) JSON(_ ...int) (any, error) {
 	return out, nil
 }
 
-func (a *httpRequestAdapter) Body(_ ...int) iter.Seq2[[]byte, error] {
+func (a *httpRequestAdapter) Body(limit ...int) iter.Seq2[[]byte, error] {
+	maxBytes := maxSignInBodyBytes
+	if len(limit) > 0 && limit[0] > 0 && limit[0] < maxBytes {
+		maxBytes = limit[0]
+	}
 	return func(yield func([]byte, error) bool) {
-		b, err := a.readAllBytes()
+		b, err := a.readAllBytes(maxBytes)
 		if err != nil {
 			yield(nil, err)
 			return

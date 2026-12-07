@@ -300,8 +300,12 @@ func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
 			pr.Out.Header.Del("X-Forwarded-Host")
 			pr.Out.Header.Del("X-Forwarded-Proto")
 			pr.Out.Header.Del("Forwarded")
-			if pr.Out.Header.Get("Origin") != "" {
+			// Only rewrite Origin after wrapAPIHostGuard has verified it matches r.Host (same-origin);
+			// Chord rejects any Origin that differs from its own internal loopback listen address.
+			if orig := strings.TrimSpace(pr.In.Header.Get("Origin")); orig != "" && sameOriginHost(orig, pr.In.Host) {
 				pr.Out.Header.Set("Origin", targetStr)
+			} else {
+				pr.Out.Header.Del("Origin")
 			}
 		},
 	}
@@ -416,6 +420,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) {
+		// Non-loopback peers receive liveness only (never expose local filesystem paths or runtime metadata).
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	harnesses := s.discoverHarnesses()
 	resp := map[string]any{
 		"ok":           true,
@@ -454,6 +463,10 @@ func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.cfg.Runtime.Status()
 	st.CWD = s.currentCWD()
+	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) {
+		// Match /api/signin?reveal=1: never return Chord's one-time ownerLink to non-loopback peers.
+		st.OwnerLink = ""
+	}
 	writeJSON(w, http.StatusOK, st)
 }
 

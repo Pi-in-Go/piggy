@@ -329,3 +329,72 @@ func TestWorkspaceGitPathTraversalRejected(t *testing.T) {
 		t.Fatalf("outside file was modified or removed: err=%v data=%q", err, string(data))
 	}
 }
+
+func TestWorkspaceGitDiscardDotGitVariantsAndSymlinkRefused(t *testing.T) {
+	repoDir, srv := initTestGitRepo(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Nested .git segment and HFS+/NTFS .git variants must be refused (400).
+	for _, p := range []string{"sub/.git/config", "sub/.GIT/HEAD", "git~1/config", ".git./config", ".git::$DATA/config"} {
+		body, _ := json.Marshal(map[string]any{"path": p})
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/workspace/git/discard", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("new req: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", ts.URL)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("discard %q: %v", p, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("discard %q: got %d, want 400", p, resp.StatusCode)
+		}
+	}
+
+	// Symlink pointing to .git must be refused (400) and .git/config must remain intact.
+	linkPath := filepath.Join(repoDir, "dotgit-link")
+	if err := os.Symlink(filepath.Join(repoDir, ".git"), linkPath); err == nil {
+		body, _ := json.Marshal(map[string]any{"path": "dotgit-link/config"})
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/workspace/git/discard", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("new symlink req: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", ts.URL)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("discard symlink: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("discard dotgit-link/config: got %d, want 400", resp.StatusCode)
+		}
+		if _, err := os.Stat(filepath.Join(repoDir, ".git", "config")); err != nil {
+			t.Fatalf(".git/config damaged: %v", err)
+		}
+	}
+
+	// Legitimate untracked file discard through running test server still succeeds.
+	scratch := filepath.Join(repoDir, "legit-untracked.txt")
+	if err := os.WriteFile(scratch, []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"path": "legit-untracked.txt"})
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/workspace/git/discard", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", ts.URL)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("legit discard: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legit discard = %d, want 200", resp.StatusCode)
+	}
+	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+		t.Fatalf("legit-untracked.txt not removed: %v", err)
+	}
+}

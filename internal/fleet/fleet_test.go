@@ -501,6 +501,55 @@ func TestGitStatusAndGitDiffFile(t *testing.T) {
 	}
 }
 
+func TestGitDiffDisablesExtDiffAndTextconv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell marker test")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found")
+	}
+	root := t.TempDir()
+	marker := filepath.Join(root, "pwned.marker")
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Piggy Test",
+			"GIT_AUTHOR_EMAIL=test@piggy.local",
+			"GIT_COMMITTER_NAME=Piggy Test",
+			"GIT_COMMITTER_EMAIL=test@piggy.local",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("*.txt diff=evil\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt", ".gitattributes")
+	runGit("commit", "-m", "init")
+	runGit("config", "diff.external", "sh -c 'touch "+marker+"'")
+	runGit("config", "diff.evil.textconv", "sh -c 'touch "+marker+" && cat \"$1\"' --")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res := GitDiff(ctx, root)
+	if res.Error != "" || !res.HasChanges || !strings.Contains(res.Diff, "+v2") {
+		t.Fatalf("GitDiff with hostile diff.external/textconv failed: %+v", res)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("diff.external or textconv executed! marker %s exists", marker)
+	}
+}
+
 func TestDiscoverHarnessesWithDecls(t *testing.T) {
 	dir := t.TempDir()
 	binName := "custom-agent"

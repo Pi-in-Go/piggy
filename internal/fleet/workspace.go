@@ -416,8 +416,8 @@ func GitDiffFile(ctx context.Context, root, file string) DiffResult {
 		return DiffResult{CWD: root, Error: err.Error()}
 	}
 
-	headArgs := []string{"--no-optional-locks", "diff", "HEAD"}
-	fallbackArgs := []string{"--no-optional-locks", "diff"}
+	headArgs := []string{"--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "HEAD"}
+	fallbackArgs := []string{"--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv"}
 
 	file = strings.TrimSpace(file)
 	if file != "" {

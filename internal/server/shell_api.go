@@ -43,22 +43,67 @@ func (s *Server) requireHostGuard(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// isUnauthenticatedPublicPath returns true for endpoints that must remain reachable
-// before sign-in completes (sign-in flows, liveness health check).
+// isUnauthenticatedPublicPath returns true for endpoints that a remote browser must be
+// able to fetch without an Authorization header — either before sign-in completes or
+// because browsers cannot attach bearer headers to document navigations or `<script>`,
+// `<link>`, `<img>`, and `@font-face` tags (still subject to requireHostGuard and
+// cross-origin refusal):
+//   - /, /index.html, /classic, /p4, /p4/*: HTML page shell and client-side routes
+//     (code/shell only, matching Chord AppWeb.Public=true; all data comes from /api/*)
+//   - /_chord/web/*: built JS/CSS base bundles, plugin web script bundles, static web
+//     assets, and /_chord/web/base (returns only the current base bundle content hash JSON)
+//   - /plugins/<name>/assets/<file>: static plugin assets (fonts, CSS, icons) jailed
+//     inside <pluginDir>/assets/ with directory listings and path escapes refused
+//   - /tokens.css, /fonts/inter/*, /logo.png: stylesheets, fonts, and favicon linked by pages
+//   - /_p4/sign-in/*, /_p4/signed-in, /_p4/sign-out: sign-in flow, session probe, sign-out
+//   - /api/health (returns {"ok":true} only remotely), /api/signin (never reveals ownerLink remotely)
+//
+// Everything returning data or performing an action stays behind sign-in: all other /api/*,
+// /_chord/owner, /_chord/pair*, /chord (WebSocket; requires Sec-WebSocket-Protocol
+// p4.token.<token>, Authorization Bearer, or ?p4-token=), and any non-asset /plugins/* path.
 func isUnauthenticatedPublicPath(p string) bool {
-	if p == "/api/health" || p == "/api/signin" || p == "/_p4/signed-in" || p == "/_p4/sign-out" {
+	switch p {
+	case "/", "/index.html", "/classic", "/p4", "/tokens.css", "/logo.png",
+		"/api/health", "/api/signin", "/_p4/signed-in", "/_p4/sign-out":
 		return true
 	}
-	return strings.HasPrefix(p, "/_p4/sign-in/")
+	if strings.HasPrefix(p, "/p4/") ||
+		strings.HasPrefix(p, "/_chord/web/") ||
+		strings.HasPrefix(p, "/_p4/sign-in/") ||
+		strings.HasPrefix(p, "/fonts/inter/") {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(p, "/plugins/"); ok {
+		// Only static plugin asset files under /plugins/<name>/assets/<relPath> are public.
+		if idx := strings.Index(rest, "/assets/"); idx > 0 && idx+len("/assets/") < len(rest) {
+			return true
+		}
+	}
+	return false
 }
 
 // requireRemoteAuth requires a valid SignInController session for any non-loopback peer
-// on /api/* and /plugins/* (except explicit sign-in / health endpoints).
+// on every data/action route (all /api/* except /api/health and /api/signin, /_chord/owner,
+// /_chord/pair*, /chord WebSocket, and non-asset /plugins/* paths).
+// Note on signed-in remote owner capabilities:
+// A valid remote bearer session grants full owner access to Piggy's API surface, including
+// starting agent runs (POST /api/chat/stream), answering interactive prompts (/api/chat/respond),
+// steering runs (/api/chat/steer), modifying tools (PUT /api/tools), git staging/commit/discard
+// (/api/workspace/git/*), storing secrets/providers (/api/secrets, /api/providers), importing
+// backups (/api/backup/import), applying plugins (/api/plugins/apply), and stopping the runtime
+// (/api/runtime/stop), regardless of --allow-remote-terminal. Only PTY terminals (/api/terminals*),
+// direct shell execution (/api/chat/shell), workspace file mutations (/api/workspace/file/{create,rename,delete}),
+// git worktree mutations (/api/workspace/worktrees), and selecting an arbitrary workspace path
+// (/api/workspace/select) are additionally gated on --allow-remote-terminal.
 func (s *Server) requireRemoteAuth(w http.ResponseWriter, r *http.Request) bool {
 	if r.RemoteAddr == "" || isLoopbackRemoteAddr(r.RemoteAddr) {
 		return true
 	}
-	if isUnauthenticatedPublicPath(r.URL.Path) {
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && isUnauthenticatedPublicPath(r.URL.Path) {
+		return true
+	}
+	// Sign-in redemption and sign-out POSTs remain reachable before/during auth.
+	if r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/_p4/sign-in/") || r.URL.Path == "/_p4/sign-out") {
 		return true
 	}
 	if s.cfg.Runtime != nil {
@@ -143,21 +188,30 @@ func (s *Server) guardMutation(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// wrapAPIHostGuard wraps the server mux so every /api/ and /plugins/ request is
-// automatically Host-checked and (for non-loopback peers) sign-in authenticated.
+// wrapAPIHostGuard wraps the server mux so every registered route (including /, /p4/,
+// /_chord/*, /chord, /_p4/*, /api/*, and /plugins/*) is Host-checked against DNS rebinding,
+// rejects cross-origin requests, enforces same-origin Origin on WebSocket upgrades, and
+// requires sign-in authentication for non-loopback peers outside isUnauthenticatedPublicPath.
 func (s *Server) wrapAPIHostGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/plugins/") {
-			if !s.requireHostGuard(w, r) {
+		if !s.requireHostGuard(w, r) {
+			return
+		}
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin != "" && !sameOriginHost(origin, r.Host) {
+			writeJSONError(w, http.StatusForbidden, "cross-origin request refused")
+			return
+		}
+		if r.URL.Path == "/chord" || strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+			// WebSocket upgrades bypass CORS; require an explicit same-origin Origin header
+			// (non-empty and matching r.Host) so hostile pages cannot hijack /chord.
+			if origin == "" || !sameOriginHost(origin, r.Host) {
+				writeJSONError(w, http.StatusForbidden, "same-origin Origin header required for WebSocket upgrade")
 				return
 			}
-			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameOriginHost(origin, r.Host) {
-				writeJSONError(w, http.StatusForbidden, "cross-origin request refused")
-				return
-			}
-			if !s.requireRemoteAuth(w, r) {
-				return
-			}
+		}
+		if !s.requireRemoteAuth(w, r) {
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

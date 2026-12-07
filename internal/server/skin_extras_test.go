@@ -618,3 +618,345 @@ func TestRemoteAuthOnGETAndRemoteSelectRefused(t *testing.T) {
 		t.Fatalf("Attack 1 remote file/create without --allow-remote-terminal: got %d, want 403", fcRec.Code)
 	}
 }
+
+func TestChordProxyHostAuthAndWebSocketGuard(t *testing.T) {
+	ts, srv, _, _ := setupSkinExtrasTestServer(t, true)
+
+	// 1. DNS rebinding to loopback on non-API / proxied Chord routes must be refused (403).
+	for _, p := range []string{"/", "/p4/", "/_chord/web/base", "/chord", "/_p4/signed-in", "/classic"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "evil.attacker.example:8799"
+		req.RemoteAddr = "127.0.0.1:54321"
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("DNS rebinding on %s: got %d, want 403", p, rec.Code)
+		}
+	}
+
+	// 2. /chord WebSocket upgrade with missing or foreign Origin must be refused (403) even on loopback.
+	for _, orig := range []string{"", "http://evil.attacker.example", "null"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/chord", nil)
+		req.Host = "127.0.0.1:8799"
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		if orig != "" {
+			req.Header.Set("Origin", orig)
+		}
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("/chord WS with Origin=%q: got %d, want 403", orig, rec.Code)
+		}
+	}
+
+	// 3. Unauthenticated remote peer is refused (401) on data/action Chord routes (/_chord/owner, /_chord/pair, /chord WS)
+	// and non-asset /plugins/* paths.
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/_chord/owner"},
+		{http.MethodPost, "/_chord/pair"},
+		{http.MethodGet, "/chord"},
+		{http.MethodGet, "/plugins/example"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Host = "piggy.remote.example:8799"
+		req.RemoteAddr = "203.0.113.10:54321"
+		if tc.path == "/chord" {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			req.Header.Set("Origin", "http://piggy.remote.example:8799")
+		}
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated remote %s %s: got %d, want 401 (body=%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4. Sign-in page and public shell/bundle routes remain reachable without auth from remote peer.
+	for _, p := range []string{"/_p4/sign-in/owner/", "/_p4/sign-in/owner/link.css", "/logo.png", "/", "/_chord/web/base"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "piggy.remote.example:8799"
+		req.RemoteAddr = "203.0.113.10:54321"
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("public GET %s: got %d, want 200", p, rec.Code)
+		}
+	}
+
+	// 5. Legitimate loopback access to / and /_chord/web/base via running test server still returns 200.
+	for _, p := range []string{"/", "/_chord/web/base"} {
+		resp, err := http.Get(ts.URL + p)
+		if err != nil {
+			t.Fatalf("loopback GET %s: %v", p, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("loopback GET %s: got %d, want 200", p, resp.StatusCode)
+		}
+	}
+}
+
+func TestRemoteBrowserFlowEndToEnd(t *testing.T) {
+	_, srv, _, _ := setupSkinExtrasTestServer(t, true)
+
+	// Install a minimal skin plugin with a static asset inside the isolated user plugins dir.
+	pluginDir := filepath.Join(srv.cfg.Runtime.PluginsDir(), "remote-skin")
+	assetDir := filepath.Join(pluginDir, "assets")
+	if err := os.MkdirAll(assetDir, 0o755); err != nil {
+		t.Fatalf("mkdir plugin assets: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"@piggy/remote-skin","version":"0.0.1"}`), 0o644); err != nil {
+		t.Fatalf("write package.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(assetDir, "skin.css"), []byte("body{color:inherit}\n"), 0o644); err != nil {
+		t.Fatalf("write skin.css: %v", err)
+	}
+
+	// Wrap srv.Handler() to simulate requests arriving from a non-loopback peer with a non-loopback Host.
+	remoteHost := "piggy.remote.example:8799"
+	remoteHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = "203.0.113.42:54321"
+		r.Host = remoteHost
+		srv.Handler().ServeHTTP(w, r)
+	})
+	remoteTS := httptest.NewServer(remoteHandler)
+	defer remoteTS.Close()
+
+	// 1. GET page shell with no token -> 200 HTML.
+	resp, err := http.Get(remoteTS.URL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	shellBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(shellBody), "<title>Piggy</title>") {
+		t.Fatalf("remote GET /: status=%d body=%q", resp.StatusCode, string(shellBody))
+	}
+
+	// 2. GET built Chord web bundle and static skin asset with no token -> 200.
+	baseResp, err := http.Get(remoteTS.URL + "/_chord/web/base")
+	if err != nil {
+		t.Fatalf("GET /_chord/web/base: %v", err)
+	}
+	baseHashRaw, _ := io.ReadAll(baseResp.Body)
+	_ = baseResp.Body.Close()
+	var baseHash string
+	_ = json.Unmarshal(baseHashRaw, &baseHash)
+	if baseResp.StatusCode != http.StatusOK || baseHash == "" {
+		t.Fatalf("remote GET /_chord/web/base: status=%d body=%s", baseResp.StatusCode, string(baseHashRaw))
+	}
+	bundleResp, err := http.Get(remoteTS.URL + "/_chord/web/base." + baseHash + ".js")
+	if err != nil {
+		t.Fatalf("GET base bundle: %v", err)
+	}
+	_ = bundleResp.Body.Close()
+	if bundleResp.StatusCode != http.StatusOK {
+		t.Fatalf("remote GET base bundle: status=%d, want 200", bundleResp.StatusCode)
+	}
+	assetResp, err := http.Get(remoteTS.URL + "/plugins/@piggy/remote-skin/assets/skin.css")
+	if err != nil {
+		t.Fatalf("GET skin asset: %v", err)
+	}
+	assetBody, _ := io.ReadAll(assetResp.Body)
+	_ = assetResp.Body.Close()
+	if assetResp.StatusCode != http.StatusOK || !strings.Contains(string(assetBody), "color:inherit") {
+		t.Fatalf("remote GET skin asset: status=%d body=%q", assetResp.StatusCode, string(assetBody))
+	}
+
+	// 3. Call /api/fleet with no token -> 401.
+	unauthResp, err := http.Get(remoteTS.URL + "/api/fleet")
+	if err != nil {
+		t.Fatalf("unauth GET /api/fleet: %v", err)
+	}
+	_ = unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth remote GET /api/fleet: status=%d, want 401", unauthResp.StatusCode)
+	}
+
+	// 4. Mint an owner link locally, redeem at /_p4/sign-in/owner/, then call /api/fleet with Bearer token -> 200.
+	ownerLink, err := srv.cfg.Runtime.SignInOwnerLink().Renew("http://" + remoteHost)
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	tok := ownerLink[strings.IndexByte(ownerLink, '#')+1:]
+	redeemBody, _ := json.Marshal(map[string]string{"token": tok})
+	redeemReq, err := http.NewRequest(http.MethodPost, remoteTS.URL+"/_p4/sign-in/owner/", bytes.NewReader(redeemBody))
+	if err != nil {
+		t.Fatalf("new redeem req: %v", err)
+	}
+	redeemReq.Header.Set("Content-Type", "application/json")
+	redeemResp, err := http.DefaultClient.Do(redeemReq)
+	if err != nil {
+		t.Fatalf("POST /_p4/sign-in/owner/: %v", err)
+	}
+	var ans struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(redeemResp.Body).Decode(&ans)
+	_ = redeemResp.Body.Close()
+	if redeemResp.StatusCode != http.StatusOK || ans.Token == "" {
+		t.Fatalf("remote owner redeem: status=%d token=%q", redeemResp.StatusCode, ans.Token)
+	}
+
+	authReq, err := http.NewRequest(http.MethodGet, remoteTS.URL+"/api/fleet", nil)
+	if err != nil {
+		t.Fatalf("new auth req: %v", err)
+	}
+	authReq.Header.Set("Authorization", "Bearer "+ans.Token)
+	authResp, err := http.DefaultClient.Do(authReq)
+	if err != nil {
+		t.Fatalf("auth GET /api/fleet: %v", err)
+	}
+	_ = authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK {
+		t.Fatalf("auth remote GET /api/fleet: status=%d, want 200", authResp.StatusCode)
+	}
+
+	// 5. Open /chord WebSocket anonymously -> refused (401).
+	wsReq, err := http.NewRequest(http.MethodGet, remoteTS.URL+"/chord", nil)
+	if err != nil {
+		t.Fatalf("new ws req: %v", err)
+	}
+	wsReq.Header.Set("Connection", "Upgrade")
+	wsReq.Header.Set("Upgrade", "websocket")
+	wsReq.Header.Set("Origin", "http://"+remoteHost)
+	wsResp, err := http.DefaultClient.Do(wsReq)
+	if err != nil {
+		t.Fatalf("anon WS /chord: %v", err)
+	}
+	_ = wsResp.Body.Close()
+	if wsResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anon remote WS /chord: status=%d, want 401", wsResp.StatusCode)
+	}
+}
+
+func TestRemoteHealthLivenessOnlyAndRuntimeRedactsOwnerLink(t *testing.T) {
+	ts, srv, workDir, _ := setupSkinExtrasTestServer(t, true)
+
+	// 1. Remote GET /api/health returns only {"ok":true}, no cwd or runtime metadata.
+	hRec := httptest.NewRecorder()
+	hReq := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	hReq.Host = "piggy.remote.example:8799"
+	hReq.RemoteAddr = "203.0.113.10:54321"
+	srv.Handler().ServeHTTP(hRec, hReq)
+	if hRec.Code != http.StatusOK {
+		t.Fatalf("remote GET /api/health = %d, want 200", hRec.Code)
+	}
+	var remoteHealth map[string]any
+	if err := json.Unmarshal(hRec.Body.Bytes(), &remoteHealth); err != nil {
+		t.Fatalf("decode remote /api/health: %v", err)
+	}
+	if remoteHealth["ok"] != true || len(remoteHealth) != 1 {
+		t.Fatalf("remote /api/health leaked fields: %+v", remoteHealth)
+	}
+
+	// 2. Loopback GET /api/health still returns cwd and service details.
+	resp, err := http.Get(ts.URL + "/api/health")
+	if err != nil {
+		t.Fatalf("loopback GET /api/health: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var localHealth map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&localHealth)
+	if resp.StatusCode != http.StatusOK || localHealth["cwd"] != workDir {
+		t.Fatalf("loopback /api/health = %d %+v, want cwd=%q", resp.StatusCode, localHealth, workDir)
+	}
+
+	// 3. Loopback GET /api/runtime still returns ownerLink, while authenticated remote GET /api/runtime omits it.
+	rtResp, err := http.Get(ts.URL + "/api/runtime")
+	if err != nil {
+		t.Fatalf("loopback GET /api/runtime: %v", err)
+	}
+	defer func() { _ = rtResp.Body.Close() }()
+	var localRT map[string]any
+	_ = json.NewDecoder(rtResp.Body).Decode(&localRT)
+	if rtResp.StatusCode != http.StatusOK || strings.TrimSpace(stringFromAny(localRT["ownerLink"])) == "" {
+		t.Fatalf("loopback /api/runtime missing ownerLink: status=%d body=%+v", rtResp.StatusCode, localRT)
+	}
+
+	ol := srv.cfg.Runtime.SignInOwnerLink()
+	ownerLink, err := ol.Renew("http://piggy.remote.example:8799")
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	hashIdx := strings.IndexByte(ownerLink, '#')
+	redeemBody, _ := json.Marshal(map[string]string{"token": ownerLink[hashIdx+1:]})
+	redeemRec := httptest.NewRecorder()
+	redeemReq := httptest.NewRequest(http.MethodPost, strings.TrimPrefix(ownerLink[:hashIdx], "http://piggy.remote.example:8799"), bytes.NewReader(redeemBody))
+	redeemReq.Host = "piggy.remote.example:8799"
+	redeemReq.RemoteAddr = "203.0.113.10:54321"
+	redeemReq.Header.Set("Content-Type", "application/json")
+	srv.Handler().ServeHTTP(redeemRec, redeemReq)
+	var redeemResp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(redeemRec.Body.Bytes(), &redeemResp)
+
+	rRec := httptest.NewRecorder()
+	rReq := httptest.NewRequest(http.MethodGet, "/api/runtime", nil)
+	rReq.Host = "piggy.remote.example:8799"
+	rReq.RemoteAddr = "203.0.113.10:54321"
+	rReq.Header.Set("Authorization", "Bearer "+redeemResp.Token)
+	srv.Handler().ServeHTTP(rRec, rReq)
+	if rRec.Code != http.StatusOK {
+		t.Fatalf("remote GET /api/runtime = %d, want 200", rRec.Code)
+	}
+	var remoteRT map[string]any
+	_ = json.Unmarshal(rRec.Body.Bytes(), &remoteRT)
+	if got := strings.TrimSpace(stringFromAny(remoteRT["ownerLink"])); got != "" {
+		t.Fatalf("remote GET /api/runtime leaked ownerLink: %q", got)
+	}
+}
+
+func TestOwnerSignInBodyCapAndRateLimit(t *testing.T) {
+	ts, _, _, _ := setupSkinExtrasTestServer(t, true)
+
+	// 1. Oversized body (>8 KiB) on POST /_p4/sign-in/owner/ is refused with 413.
+	huge := `{"token":"` + strings.Repeat("a", 16*1024) + `"}`
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/_p4/sign-in/owner/", strings.NewReader(huge))
+	if err != nil {
+		t.Fatalf("new req: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("oversized POST: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized POST /_p4/sign-in/owner/ = %d, want 413", resp.StatusCode)
+	}
+
+	// 2. Repeated invalid attempts from the same remote IP hit 429 after the attempt cap.
+	saw429 := false
+	for i := range 15 {
+		r, err := http.NewRequest(http.MethodPost, ts.URL+"/_p4/sign-in/owner/", strings.NewReader(`{"token":"bad"}`))
+		if err != nil {
+			t.Fatalf("new attempt req: %v", err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode == http.StatusTooManyRequests {
+			saw429 = true
+			break
+		}
+	}
+	if !saw429 {
+		t.Fatalf("expected 429 Too Many Requests after repeated POST /_p4/sign-in/owner/ attempts")
+	}
+}
+
+func stringFromAny(v any) string {
+	s, _ := v.(string)
+	return s
+}

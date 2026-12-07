@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -91,43 +90,14 @@ func decodeJSONBody(r *http.Request, dst any, allowEmpty bool) error {
 }
 
 // sanitizeGitRelPath validates that raw is a non-empty relative path inside root
-// without path traversal or .git directory access. It returns the normalized
+// without path traversal or .git directory access (including HFS+/NTFS/case variants
+// via cleanRelWorkspacePath / hasDotGitComponent). It returns the normalized
 // slash-separated relative path (for git) and the resolved OS path inside root.
 func sanitizeGitRelPath(root, raw string) (string, string, error) {
-	p := strings.TrimSpace(raw)
-	if p == "" {
-		return "", "", errors.New("path is required")
+	cleaned, err := cleanRelWorkspacePath(raw)
+	if err != nil {
+		return "", "", err
 	}
-	if strings.ContainsRune(p, 0) {
-		return "", "", errors.New("invalid path")
-	}
-	if filepath.IsAbs(p) || filepath.VolumeName(p) != "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") {
-		return "", "", errors.New("path must be relative to workspace")
-	}
-
-	norm := strings.ReplaceAll(p, "\\", "/")
-	// Reject explicit Windows drive-prefixed paths even on non-Windows hosts (e.g. "C:/foo").
-	if len(norm) >= 2 && norm[1] == ':' && ((norm[0] >= 'a' && norm[0] <= 'z') || (norm[0] >= 'A' && norm[0] <= 'Z')) {
-		return "", "", errors.New("path must be relative to workspace")
-	}
-
-	cleaned := path.Clean(norm)
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
-		return "", "", errors.New("path escapes workspace root")
-	}
-	for _, seg := range strings.Split(cleaned, "/") {
-		if seg == ".." {
-			return "", "", errors.New("path escapes workspace root")
-		}
-	}
-	firstSeg := cleaned
-	if idx := strings.IndexByte(firstSeg, '/'); idx >= 0 {
-		firstSeg = firstSeg[:idx]
-	}
-	if strings.EqualFold(firstSeg, ".git") {
-		return "", "", errors.New("access to .git is not allowed")
-	}
-
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", "", errors.New("invalid workspace root")
@@ -138,27 +108,6 @@ func sanitizeGitRelPath(root, raw string) (string, string, error) {
 		return "", "", errors.New("path escapes workspace root")
 	}
 	return cleaned, absTarget, nil
-}
-
-func verifyParentWithinRoot(root, absTarget string) error {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return errors.New("invalid workspace root")
-	}
-	evalRoot, err := filepath.EvalSymlinks(absRoot)
-	if err != nil {
-		evalRoot = absRoot
-	}
-	parentDir := filepath.Dir(absTarget)
-	evalParent, err := filepath.EvalSymlinks(parentDir)
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(evalRoot, evalParent)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return errors.New("path escapes workspace root")
-	}
-	return nil
 }
 
 func (s *Server) handleWorkspaceGitStage(w http.ResponseWriter, r *http.Request) {
@@ -306,7 +255,7 @@ func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	root := s.resolveRequestCWD(req.CWD)
-	relPath, absTarget, err := sanitizeGitRelPath(root, req.Path)
+	relPath, _, err := sanitizeGitRelPath(root, req.Path)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -321,11 +270,22 @@ func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	} else {
-		if err := verifyParentWithinRoot(root, absTarget); err != nil {
+		absRoot, err := filepath.Abs(root)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid workspace root")
+			return
+		}
+		if err := verifyNoDotGitAfterSymlinks(absRoot, relPath); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := os.Remove(absTarget); err != nil {
+		wsRoot, err := os.OpenRoot(absRoot)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		defer func() { _ = wsRoot.Close() }()
+		if err := wsRoot.Remove(filepath.FromSlash(relPath)); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -359,7 +319,7 @@ func (s *Server) handleWorkspaceGitLog(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	commits := make([]gitLogCommit, 0)
-	out, err := runGitCmd(ctx, root, "log", "-n", strconv.Itoa(limit), "--format=%h%x1f%s%x1f%an%x1f%ar")
+	out, err := runGitCmd(ctx, root, "log", "--no-ext-diff", "--no-textconv", "-n", strconv.Itoa(limit), "--format=%h%x1f%s%x1f%an%x1f%ar")
 	if err != nil {
 		if !hasGitHead(ctx, root) && isGitWorkTree(ctx, root) {
 			writeJSON(w, http.StatusOK, map[string]any{

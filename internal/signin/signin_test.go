@@ -503,3 +503,57 @@ func TestOwnerInviteSignOutAndMySignIns(t *testing.T) {
 		t.Fatalf("token still valid after sign-out")
 	}
 }
+
+func TestSignInBodyCapAndOwnerRateLimit(t *testing.T) {
+	env := openTestSignInEnv(t, 1_700_000_000_000)
+	defer env.cleanup()
+
+	// Oversized bodies on both owner and invite sign-in POSTs return 413.
+	huge := `{"token":"` + strings.Repeat("x", maxSignInBodyBytes+128) + `"}`
+	for _, p := range []string{OwnerPath, InvitePath} {
+		req := httptest.NewRequest(http.MethodPost, p, strings.NewReader(huge))
+		req.RemoteAddr = "198.51.100.5:4321"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		env.providers.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("oversized POST %s = %d, want 413", p, rec.Code)
+		}
+	}
+
+	// Owner sign-in POST enforces per-IP attempt limit (429) while another IP still passes.
+	for i := range ownerSignInMaxAttempts {
+		req := httptest.NewRequest(http.MethodPost, OwnerPath, strings.NewReader(`{"token":"bad"}`))
+		req.RemoteAddr = "198.51.100.6:4000"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		env.providers.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("attempt %d = %d, want 403", i, rec.Code)
+		}
+	}
+	blocked := httptest.NewRecorder()
+	blockedReq := httptest.NewRequest(http.MethodPost, OwnerPath, strings.NewReader(`{"token":"bad"}`))
+	blockedReq.RemoteAddr = "198.51.100.6:4001"
+	blockedReq.Header.Set("Content-Type", "application/json")
+	env.providers.ServeHTTP(blocked, blockedReq)
+	if blocked.Code != http.StatusTooManyRequests {
+		t.Fatalf("rate-limited POST = %d, want 429", blocked.Code)
+	}
+
+	// Different IP can still redeem a valid owner link.
+	link, err := env.ownerLink.Renew("http://127.0.0.1:8799")
+	if err != nil {
+		t.Fatalf("Renew: %v", err)
+	}
+	tok := link[strings.IndexByte(link, '#')+1:]
+	goodBody, _ := json.Marshal(map[string]string{"token": tok})
+	goodRec := httptest.NewRecorder()
+	goodReq := httptest.NewRequest(http.MethodPost, OwnerPath, bytes.NewReader(goodBody))
+	goodReq.RemoteAddr = "198.51.100.7:4002"
+	goodReq.Header.Set("Content-Type", "application/json")
+	env.providers.ServeHTTP(goodRec, goodReq)
+	if goodRec.Code != http.StatusOK {
+		t.Fatalf("legitimate redeem from another IP = %d (%s), want 200", goodRec.Code, goodRec.Body.String())
+	}
+}

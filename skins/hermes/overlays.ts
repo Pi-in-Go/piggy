@@ -481,30 +481,12 @@ function renderSettingsOverlay(
   mobileBar.appendChild(mobileSel);
   split.appendChild(mobileBar);
 
-  // Left Settings Nav (desktop)
+  // Left Settings Nav (desktop) — upstream OverlayNav has no embedded search input; search uses floating edge pill (⌘K)
   const nav = document.createElement("aside");
   nav.className = "hd-settings-nav";
-  const search = document.createElement("input");
-  search.type = "search";
-  search.className = "hd-search-input";
-  search.style.cssText =
-    "flex:0 0 auto;height:28px;border:1px solid var(--dt-border);border-radius:4px;padding:4px 8px;background:var(--dt-input);margin-bottom:6px;";
-  search.placeholder = "Filter settings…";
-  search.value = s.settingsSearch;
-  search.oninput = () => store.set({ settingsSearch: search.value });
-  nav.appendChild(search);
-
   const q = s.settingsSearch.trim().toLowerCase();
-  let lastGroup = "";
   for (const tab of SETTINGS_NAV) {
     if (q && !tab.label.toLowerCase().includes(q) && !tab.group.toLowerCase().includes(q)) continue;
-    if (tab.group !== lastGroup) {
-      lastGroup = tab.group;
-      const hdr = document.createElement("div");
-      hdr.className = "hd-settings-group-hdr";
-      hdr.textContent = tab.group;
-      nav.appendChild(hdr);
-    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hd-nav-btn";
@@ -525,48 +507,91 @@ function renderSettingsOverlay(
   main.appendChild(crumb);
 
   if (s.settingsTab === "model") {
-    const activeMod = (shellState.models || []).find((m) => m.id === shellState.activeModel);
-    const ctxStr =
-      typeof activeMod?.contextWindow === "number" && activeMod.contextWindow > 0
-        ? ` · Context window: ${activeMod.contextWindow.toLocaleString()} tok`
-        : "";
-    const hdr = document.createElement("div");
-    hdr.innerHTML = `<h3 class="hd-settings-h3">Model &amp; Harness</h3>
-      <p class="hd-settings-p">Active harness: <code>${escapeHtml(
-        shellState.activeHarness || "pig-hermes"
-      )}</code> · Active model: <code>${escapeHtml(shellState.activeModel || "none")}</code>${escapeHtml(ctxStr)}</p>`;
-    main.appendChild(hdr);
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
-    const pickBtn = document.createElement("button");
-    pickBtn.type = "button";
-    pickBtn.className = "hd-btn hd-btn-primary";
-    pickBtn.textContent = "Choose Model…";
-    pickBtn.onclick = () => store.set({ overlay: "model-picker" });
-    row.appendChild(pickBtn);
-    main.appendChild(row);
+    const introP = document.createElement("p");
+    introP.className = "hd-settings-p";
+    introP.textContent = "Applies to new sessions. Use the model picker in the composer to switch the active chat.";
+    main.appendChild(introP);
+
+    const models = shellState.models || [];
+    const activeMod = models.find((m) => m.id === shellState.activeModel);
+    const formGrid = document.createElement("div");
+    formGrid.className = "hd-settings-form-grid";
+
+    // Harness row (read-only display of active harness)
+    const hRow = document.createElement("div");
+    hRow.className = "hd-settings-field-row";
+    hRow.innerHTML = `<span class="hd-settings-field-lbl">Harness</span><span class="hd-settings-field-val">${escapeHtml(
+      shellState.activeHarness || "pig-hermes"
+    )}</span>`;
+    formGrid.appendChild(hRow);
+
+    // Model row (real select wired to shell.setModel)
+    const mRow = document.createElement("div");
+    mRow.className = "hd-settings-field-row";
+    const mLbl = document.createElement("label");
+    mLbl.className = "hd-settings-field-lbl";
+    mLbl.textContent = "Model";
+    const mSel = document.createElement("select");
+    mSel.className = "hd-settings-select";
+    mSel.setAttribute("aria-label", "Active model");
+    if (models.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = shellState.activeModel || "";
+      opt.textContent = shellState.activeModel || "none";
+      mSel.appendChild(opt);
+    } else {
+      for (const m of models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.model || m.id;
+        opt.selected = m.id === shellState.activeModel;
+        mSel.appendChild(opt);
+      }
+    }
+    mSel.onchange = () => {
+      if (mSel.value) shell.setModel(mSel.value);
+    };
+    mRow.append(mLbl, mSel);
+    formGrid.appendChild(mRow);
+
+    if (typeof activeMod?.contextWindow === "number" && activeMod.contextWindow > 0) {
+      const cRow = document.createElement("div");
+      cRow.className = "hd-settings-field-row";
+      cRow.innerHTML = `<span class="hd-settings-field-lbl">Context window</span><span class="hd-settings-field-val">${activeMod.contextWindow.toLocaleString()} tok</span>`;
+      formGrid.appendChild(cRow);
+    }
+
+    main.appendChild(formGrid);
 
     const levels = Array.isArray(shellState.thinkingLevels) ? shellState.thinkingLevels : [];
     if (levels.length > 0) {
-      const lbl = document.createElement("div");
-      lbl.style.cssText = "font-size:0.78rem;font-weight:600;margin-top:6px;";
-      lbl.textContent = "Thinking level";
-      const lvlRow = document.createElement("div");
-      lvlRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+      const defHdr = document.createElement("div");
+      defHdr.className = "hd-settings-sub-hdr";
+      defHdr.textContent = "Defaults";
+      const rRow = document.createElement("div");
+      rRow.className = "hd-settings-field-row";
+      const rLbl = document.createElement("label");
+      rLbl.className = "hd-settings-field-lbl";
+      rLbl.textContent = "Reasoning";
+      const rSel = document.createElement("select");
+      rSel.className = "hd-settings-select";
+      rSel.setAttribute("aria-label", "Thinking level");
+      const curLvl = shellState.thinkingLevel || levels[0];
       for (const lvl of levels) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = (shellState.thinkingLevel || levels[0]) === lvl ? "hd-btn hd-btn-primary" : "hd-btn";
-        b.textContent = lvl;
-        b.onclick = () => {
-          shell
-            .setThinkingLevel(lvl)
-            .then(() => store.notify(`Thinking level: ${lvl}`))
-            .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
-        };
-        lvlRow.appendChild(b);
+        const opt = document.createElement("option");
+        opt.value = lvl;
+        opt.textContent = lvl;
+        opt.selected = lvl === curLvl;
+        rSel.appendChild(opt);
       }
-      main.append(lbl, lvlRow);
+      rSel.onchange = () => {
+        shell
+          .setThinkingLevel(rSel.value)
+          .then(() => store.notify(`Thinking level: ${rSel.value}`))
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      rRow.append(rLbl, rSel);
+      main.append(defHdr, rRow);
     }
   } else if (s.settingsTab === "appearance") {
     main.innerHTML = `<h3 class="hd-settings-h3">Appearance</h3>`;

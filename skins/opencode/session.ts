@@ -3,9 +3,9 @@
 // model/agent/variant chips, attachments affordances, right side panel & bottom terminal pane.
 
 import { escapeHtml, type ChatMessage, type PiggyShell } from "@piggy/app/v1/web";
-import { iconSvg } from "./icons";
+import { highlightCodeBlock, highlightCodeLine, highlightDiffPair } from "./highlight";
+import { fileTypeIconSvg, iconSvg } from "./icons";
 import type { OpenCodeStore, OpenCodeUIState } from "./state";
-
 type ToolCallItem = NonNullable<ChatMessage["toolCalls"]>[number];
 
 const READ_TOOLS = new Set(["read", "read_file", "cat"]);
@@ -23,12 +23,14 @@ function parseJsonSafe(raw?: string): Record<string, any> | null {
 }
 
 function renderMarkdownLite(text: string): string {
-  const escaped = escapeHtml(text || "");
-  // Fenced code blocks
-  const withBlocks = escaped.replace(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
-    return `<pre><code>${code}</code></pre>`;
+  const blocks: string[] = [];
+  const withPlaceholders = (text || "").replace(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
+    const idx = blocks.length;
+    blocks.push(`<pre><code>${highlightCodeBlock(code)}</code></pre>`);
+    return `\x00BLOCK${idx}\x00`;
   });
-  const lines = withBlocks.split("\n");
+  const escaped = escapeHtml(withPlaceholders);
+  const lines = escaped.split("\n");
   let html = "";
   let inList = false;
   for (const line of lines) {
@@ -45,7 +47,9 @@ function renderMarkdownLite(text: string): string {
         inList = false;
       }
       if (line.trim()) {
-        html += `<p>${inlineMd(line)}</p>`;
+        const blockMatch = line.trim().match(/^\x00BLOCK(\d+)\x00$/);
+        if (blockMatch) html += blocks[Number(blockMatch[1])];
+        else html += `<p>${inlineMd(line)}</p>`;
       }
     }
   }
@@ -93,43 +97,66 @@ function renderFileEditCard(tc: ToolCallItem): HTMLElement {
   card.className = "oc-tool-card";
   card.setAttribute("data-opencode-tool-card", tc.name.toLowerCase());
 
-  const hdr = document.createElement("div");
-  hdr.className = "oc-tool-card-hdr";
+  const hdr = document.createElement("h3");
+  hdr.className = "oc-tool-card-hdr-wrap";
+  const hdrBtn = document.createElement("button");
+  hdrBtn.type = "button";
+  hdrBtn.className = "oc-tool-card-hdr";
   const parts = filePath.split("/");
   const base = parts.pop() || filePath;
   const dir = parts.length ? parts.join("/") + "/" : "";
-  hdr.innerHTML = `
+  hdrBtn.innerHTML = `
     <span class="oc-tool-card-path">
-      ${iconSvg("code", 14)}
+      ${fileTypeIconSvg(filePath, 16)}
       <span>${escapeHtml(dir)}<strong>${escapeHtml(base)}</strong></span>
     </span>
     <span class="oc-diff-stat">
       <span class="oc-diff-add">+${parsed.add}</span>
       <span class="oc-diff-del">-${parsed.del}</span>
-      ${iconSvg("chevron-grabber-vertical", 13)}
+      ${iconSvg("chevron-grabber-vertical", 14)}
     </span>
   `;
+  hdr.appendChild(hdrBtn);
 
   const body = document.createElement("div");
   body.className = "oc-diff-body";
-  for (const r of parsed.rows.slice(0, 30)) {
+  body.setAttribute("data-opencode-diff-body", "1");
+  const rows = parsed.rows.slice(0, 40);
+  for (let ri = 0; ri < rows.length; ri++) {
+    const r = rows[ri];
+    const next = rows[ri + 1];
+    if (r.kind === "del" && next && next.kind === "add") {
+      const { oldHtml, newHtml } = highlightDiffPair(r.text, next.text);
+      const delRow = document.createElement("div");
+      delRow.className = "oc-diff-row";
+      delRow.dataset.kind = "del";
+      delRow.innerHTML = `<span class="oc-diff-ln">${escapeHtml(r.ln)}</span><span class="oc-diff-code">${oldHtml}</span>`;
+      const addRow = document.createElement("div");
+      addRow.className = "oc-diff-row";
+      addRow.dataset.kind = "add";
+      addRow.innerHTML = `<span class="oc-diff-ln">${escapeHtml(next.ln)}</span><span class="oc-diff-code">${newHtml}</span>`;
+      body.append(delRow, addRow);
+      ri++;
+      continue;
+    }
     const row = document.createElement("div");
     row.className = "oc-diff-row";
     row.dataset.kind = r.kind;
-    row.innerHTML = `<span class="oc-diff-ln">${escapeHtml(r.ln)}</span><span>${escapeHtml(r.text)}</span>`;
+    row.innerHTML = `<span class="oc-diff-ln">${escapeHtml(r.ln)}</span><span class="oc-diff-code">${highlightCodeLine(r.text)}</span>`;
     body.appendChild(row);
   }
-  hdr.onclick = () => {
+  hdrBtn.onclick = () => {
     body.style.display = body.style.display === "none" ? "" : "none";
   };
   card.appendChild(hdr);
-  if (parsed.rows.length > 0) card.appendChild(body);
+  if (rows.length > 0) card.appendChild(body);
   return card;
 }
 
 function renderShellCard(tc: ToolCallItem, store: OpenCodeStore): HTMLElement {
   const args = parseJsonSafe(tc.input);
   const cmd = String(args?.command || args?.cmd || tc.input || "");
+  const outText = tc.output || (tc.status === "running" ? "Running..." : "(no output)");
   const wrap = document.createElement("div");
   wrap.setAttribute("data-opencode-tool-card", "shell");
 
@@ -142,24 +169,44 @@ function renderShellCard(tc: ToolCallItem, store: OpenCodeStore): HTMLElement {
   const card = document.createElement("div");
   card.className = "oc-shell-card";
   card.style.marginTop = "6px";
-  card.innerHTML = `
-    <div class="oc-shell-cmd">${escapeHtml(cmd)}</div>
-    <div class="oc-shell-out">${escapeHtml(tc.output || (tc.status === "running" ? "Running..." : "(no output)"))}</div>
-  `;
+
+  const cmdRow = document.createElement("div");
+  cmdRow.className = "oc-shell-cmd";
+  const cmdCode = document.createElement("code");
+  cmdCode.textContent = cmd;
+  const copyCmdBtn = document.createElement("button");
+  copyCmdBtn.type = "button";
+  copyCmdBtn.className = "oc-shell-copy";
+  copyCmdBtn.setAttribute("aria-label", "Copy");
+  copyCmdBtn.title = "Copy command";
+  copyCmdBtn.innerHTML = iconSvg("copy", 14);
+  copyCmdBtn.onclick = () => {
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    store.toast("Command copied", "success");
+  };
+  cmdRow.append(cmdCode, copyCmdBtn);
+
+  const outRow = document.createElement("div");
+  outRow.className = "oc-shell-out";
+  const outCode = document.createElement("code");
+  outCode.textContent = outText;
+  const copyOutBtn = document.createElement("button");
+  copyOutBtn.type = "button";
+  copyOutBtn.className = "oc-shell-copy";
+  copyOutBtn.setAttribute("aria-label", "Copy output");
+  copyOutBtn.title = "Copy output";
+  copyOutBtn.innerHTML = iconSvg("copy", 14);
+  copyOutBtn.onclick = () => {
+    navigator.clipboard?.writeText(outText).catch(() => {});
+    store.toast("Output copied", "success");
+  };
+  outRow.append(outCode, copyOutBtn);
+
+  card.append(cmdRow, outRow);
   label.onclick = () => {
     card.style.display = card.style.display === "none" ? "" : "none";
   };
   wrap.appendChild(card);
-
-  // Copy output on double-click of command
-  const cmdEl = card.querySelector(".oc-shell-cmd") as HTMLElement | null;
-  if (cmdEl) {
-    cmdEl.title = "Click to copy command";
-    cmdEl.onclick = () => {
-      navigator.clipboard?.writeText(cmd).catch(() => {});
-      store.toast("Command copied", "success");
-    };
-  }
   return wrap;
 }
 
@@ -642,11 +689,10 @@ export function renderSessionScreen(
   hdrLeft.innerHTML = `
     ${iconSvg("folder", 16)}
     <div style="min-width:0;">
-      <div class="oc-session-title">${escapeHtml(st.activeSessionTitle || "New Session")}</div>
-      <div class="oc-session-subtitle">${escapeHtml(cwdName)} · ${escapeHtml(st.activeHarness || "pig-opencode")}</div>
+      <h1 class="oc-session-title">${escapeHtml(st.activeSessionTitle || "New Session")}</h1>
+      <p class="oc-session-subtitle">${escapeHtml(cwdName)} · ${escapeHtml(st.activeHarness || "pig-opencode")}</p>
     </div>
   `;
-
   const hdrRight = document.createElement("div");
   hdrRight.className = "oc-session-header-right";
 
@@ -712,12 +758,29 @@ export function renderSessionScreen(
       wrap.setAttribute("data-opencode-msg", "user");
       const bubble = document.createElement("div");
       bubble.className = "oc-msg-user-bubble";
-      bubble.textContent = msg.content || "";
+      const span = document.createElement("span");
+      span.textContent = msg.content || "";
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "oc-msg-more";
+      more.setAttribute("aria-label", "More actions");
+      more.innerHTML = iconSvg("dot-grid", 14);
+      more.onclick = () => {
+        navigator.clipboard?.writeText(msg.content || "").catch(() => {});
+        store.toast("Message copied", "success");
+      };
+      bubble.append(span, more);
       wrap.appendChild(bubble);
+
+      const meta = document.createElement("div");
+      meta.className = "oc-msg-user-meta";
+      const activeM = (st.models || []).find((m) => m.id === st.activeModel);
+      const mLabel = activeM?.model || activeM?.id || st.activeModel || "Model";
+      meta.innerHTML = `<span>${escapeHtml(mLabel)}</span><span>${escapeHtml(ui.composerVariant === "Default" ? "Balanced" : ui.composerVariant)}</span>`;
+      wrap.appendChild(meta);
       timeline.appendChild(wrap);
       continue;
     }
-
     if (msg.role === "system") {
       const notice = document.createElement("div");
       notice.setAttribute("data-opencode-msg", "notice");

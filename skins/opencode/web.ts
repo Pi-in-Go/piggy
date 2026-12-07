@@ -272,43 +272,77 @@ function renderVerticalSidebar(
     aside.appendChild(b);
   }
 
-  // Tabs or Inbox list
+  // Tabs (grouped by project) or Inbox (Needs attention / Recent / Working)
   const list = document.createElement("div");
   list.className = "oc-sidebar-list";
-  const lbl = document.createElement("div");
-  lbl.className = "oc-sidebar-section-label";
-  lbl.textContent = ui.tabLayout === "inbox" ? "Inbox" : "Tabs";
-  list.appendChild(lbl);
 
   if (ui.tabLayout === "inbox") {
-    for (const s of (st.sessions || []).slice(0, 24)) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "oc-sidebar-action";
-      row.dataset.active = String(st.activeSessionId === s.id && ui.view === "session");
-      row.innerHTML = `<span class="oc-avatar" style="width:16px;height:16px;">${escapeHtml((s.project || "P").slice(0, 1))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.title || "Untitled session")}</span>`;
-      row.onclick = () => openSession(shell, store, s);
-      list.appendChild(row);
+    const sections: Array<[string, SessionInfo[]]> = [
+      ["Needs attention", []],
+      ["Recent", (st.sessions || []).slice(0, 24)],
+      ["Working", st.streaming && st.activeSessionId ? (st.sessions || []).filter((s) => s.id === st.activeSessionId) : []],
+    ];
+    for (const [secName, items] of sections) {
+      if (items.length === 0 && secName !== "Recent") continue;
+      const lbl = document.createElement("div");
+      lbl.className = "oc-sidebar-section-label";
+      lbl.textContent = secName;
+      list.appendChild(lbl);
+      for (const s of items) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "oc-sidebar-action";
+        row.style.height = "auto";
+        row.style.padding = "6px 8px";
+        row.style.alignItems = "flex-start";
+        row.dataset.active = String(st.activeSessionId === s.id && ui.view === "session");
+        const pName = s.project || "workspace";
+        row.innerHTML = `<span class="oc-avatar" style="width:16px;height:16px;margin-top:2px;">${escapeHtml(pName.slice(0, 1))}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--v2-text-text-base);">${escapeHtml(s.title || "Untitled session")}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${escapeHtml(pName)}</span></span>`;
+        row.onclick = () => openSession(shell, store, s);
+        list.appendChild(row);
+      }
     }
   } else {
+    const byProj = new Map<string, OpenTab[]>();
     for (const tab of ui.tabs) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "oc-sidebar-action";
-      row.dataset.active = String(ui.activeTabId === tab.id && (ui.view === "session" || ui.view === "draft"));
-      row.innerHTML = `<span class="oc-avatar" style="width:16px;height:16px;">${escapeHtml((tab.project || tab.title).slice(0, 1))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(tab.title)}</span>`;
-      row.onclick = () => {
-        store.set({ activeTabId: tab.id, view: tab.kind === "draft" ? "draft" : "session" });
-        if (tab.sessionId) {
-          const s = (st.sessions || []).find((x) => x.id === tab.sessionId);
-          if (s) void shell.selectSession(s);
-        }
-      };
-      list.appendChild(row);
+      const k = tab.project || "Sessions";
+      const arr = byProj.get(k) || [];
+      arr.push(tab);
+      byProj.set(k, arr);
+    }
+    if (byProj.size === 0) {
+      const lbl = document.createElement("div");
+      lbl.className = "oc-sidebar-section-label";
+      lbl.textContent = "Sessions";
+      list.appendChild(lbl);
+    }
+    for (const [proj, tabs] of byProj.entries()) {
+      const lbl = document.createElement("div");
+      lbl.className = "oc-sidebar-section-label";
+      lbl.style.display = "flex";
+      lbl.style.alignItems = "center";
+      lbl.style.gap = "6px";
+      lbl.innerHTML = `<span class="oc-avatar" style="width:15px;height:15px;">${escapeHtml(proj.slice(0, 1))}</span><span>${escapeHtml(proj)}</span>`;
+      list.appendChild(lbl);
+      for (const tab of tabs) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "oc-sidebar-action";
+        row.style.paddingLeft = "26px";
+        row.dataset.active = String(ui.activeTabId === tab.id && (ui.view === "session" || ui.view === "draft"));
+        row.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(tab.title)}</span>`;
+        row.onclick = () => {
+          store.set({ activeTabId: tab.id, view: tab.kind === "draft" ? "draft" : "session" });
+          if (tab.sessionId) {
+            const s = (st.sessions || []).find((x) => x.id === tab.sessionId);
+            if (s) void shell.selectSession(s);
+          }
+        };
+        list.appendChild(row);
+      }
     }
   }
   aside.appendChild(list);
-
   // Footer: Settings
   const footer = document.createElement("div");
   footer.className = "oc-sidebar-footer";

@@ -220,6 +220,22 @@ export const OPENCODE_DARK_TOKENS: Record<string, string> = {
     "0px -0.5px 0px 0px #ffffff0f, 0px 0px 0px 0.5px #ffffff29, 0px 1px 2px 0px #00000000",
   "--v2-elevation-button-neutral":
     "0px -0.5px 0px 0px #ffffff1a, 0px 0px 0px 0.5px #ffffff33, 0px 1px 2px 0px #00000066",
+
+  // Syntax highlighting tokens (packages/ui/src/styles/theme.css:585-603 & highlight-theme.tsx)
+  "--syntax-comment": "#808080",
+  "--syntax-string": "#00ceb9",
+  "--syntax-keyword": "#aeaeae",
+  "--syntax-primitive": "#ffba92",
+  "--syntax-operator": "#aeaeae",
+  "--syntax-variable": "#fafafa",
+  "--syntax-property": "#ff9ae2",
+  "--syntax-type": "#ecf58c",
+  "--syntax-constant": "#93e9f6",
+  "--syntax-punctuation": "#aeaeae",
+  "--diffs-bg-add": "rgba(25, 139, 67, 0.14)",
+  "--diffs-bg-add-word": "rgba(73, 201, 112, 0.36)",
+  "--diffs-bg-del": "rgba(241, 72, 79, 0.14)",
+  "--diffs-bg-del-word": "rgba(241, 72, 79, 0.36)",
 };
 
 export const OPENCODE_LIGHT_TOKENS: Record<string, string> = {
@@ -302,4 +318,20 @@ export const OPENCODE_LIGHT_TOKENS: Record<string, string> = {
     "0px 0px 0px 0.5px #00000024, 0px 1px 1.5px 0px #0000001a",
   "--v2-elevation-button-neutral":
     "0px 0px 0px 0.5px #00000024, 0px 1px 1.5px 0px #0000001a",
+
+  // Syntax highlighting tokens (packages/ui/src/styles/theme.css:314-332 & highlight-theme.tsx)
+  "--syntax-comment": "#808080",
+  "--syntax-string": "#006656",
+  "--syntax-keyword": "#5c5c5c",
+  "--syntax-primitive": "#fb4804",
+  "--syntax-operator": "#5c5c5c",
+  "--syntax-variable": "#161616",
+  "--syntax-property": "#ed6dc8",
+  "--syntax-type": "#596600",
+  "--syntax-constant": "#007b80",
+  "--syntax-punctuation": "#5c5c5c",
+  "--diffs-bg-add": "rgba(73, 201, 112, 0.08)",
+  "--diffs-bg-add-word": "rgba(73, 201, 112, 0.25)",
+  "--diffs-bg-del": "rgba(241, 72, 79, 0.08)",
+  "--diffs-bg-del-word": "rgba(241, 72, 79, 0.25)",
 };

@@ -98,13 +98,35 @@ export function renderHomeScreen(
   projCol.appendChild(allBtn);
 
   for (const [name, count] of projects) {
+    const rowWrap = document.createElement("div");
+    rowWrap.className = "oc-project-row-wrap";
+    rowWrap.dataset.active = String(ui.selectedProject === name);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "oc-project-row";
     btn.dataset.active = String(ui.selectedProject === name);
     btn.innerHTML = `<span class="oc-avatar">${escapeHtml(name.slice(0, 1))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</span><span style="font-size:11.5px;color:var(--v2-text-text-faint);">${count}</span>`;
     btn.onclick = () => store.set({ selectedProject: name });
-    projCol.appendChild(btn);
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "oc-project-row-action";
+    moreBtn.setAttribute("aria-label", "More options");
+    moreBtn.innerHTML = iconSvg("dot-grid", 14);
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      store.set({ selectedProject: name });
+    };
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "oc-project-row-action";
+    addBtn.setAttribute("aria-label", "New session");
+    addBtn.innerHTML = iconSvg("plus", 14);
+    addBtn.onclick = (e) => {
+      e.stopPropagation();
+      onNewSession();
+    };
+    rowWrap.append(btn, moreBtn, addBtn);
+    projCol.appendChild(rowWrap);
   }
 
   const utilNav = document.createElement("div");
@@ -127,8 +149,8 @@ export function renderHomeScreen(
   // Right Sessions Column (minmax(0, 720px))
   const sessCol = document.createElement("section");
   sessCol.className = "oc-home-sessions";
+  sessCol.setAttribute("aria-label", "Recent sessions");
   sessCol.setAttribute("data-opencode-home-sessions", "1");
-
   const searchBar = document.createElement("div");
   searchBar.className = "oc-home-search-bar";
   searchBar.innerHTML = `${iconSvg("magnifying-glass", 15)}`;

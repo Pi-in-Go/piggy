@@ -10,6 +10,7 @@ export interface PaletteEntry {
   group: "Commands" | "Recent sessions" | "Files" | "Settings";
   label: string;
   detail?: string;
+  time?: string;
   keys?: string[];
   run: () => void;
 }
@@ -53,17 +54,27 @@ export function renderCommandPalette(
     });
   }
 
+  const relTime = (iso?: string): string => {
+    if (!iso) return "";
+    const ms = Date.now() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 60_000) return "now";
+    const mins = Math.floor(ms / 60_000);
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    return `${Math.floor(hrs / 24)}d ago`;
+  };
   const sessions: PaletteEntry[] = (st.sessions || []).slice(0, 12).map((s) => ({
     id: `sess:${s.id}`,
     group: "Recent sessions",
     label: s.title || "Untitled session",
     detail: s.project || "",
+    time: relTime(s.updatedAt),
     run: () => {
       store.set({ paletteOpen: false });
       onOpenSession(s);
     },
   }));
-
   const files: PaletteEntry[] = q
     ? (st.workspaceFiles || [])
         .filter((f) => f.toLowerCase().includes(q))
@@ -162,6 +173,11 @@ export function renderCommandPalette(
         kbds.className = "oc-kbd-group";
         kbds.innerHTML = entry.keys.map((k) => `<kbd class="oc-kbd">${escapeHtml(k)}</kbd>`).join("");
         row.appendChild(kbds);
+      } else if (entry.time) {
+        const tm = document.createElement("span");
+        tm.style.cssText = "font-size:12px;color:var(--v2-text-text-faint);flex-shrink:0;";
+        tm.textContent = entry.time;
+        row.appendChild(tm);
       }
       row.onclick = entry.run;
       list.appendChild(row);
@@ -301,32 +317,52 @@ export function renderSettingsScreen(
 
   const hdr = document.createElement("div");
   hdr.className = "oc-settings-hdr";
-  hdr.innerHTML = `<div><h1 class="oc-settings-title">${escapeHtml(title)}</h1><p class="oc-settings-desc">${escapeHtml(desc)}</p></div>`;
+  hdr.innerHTML = `<div><h1 class="oc-settings-title">${escapeHtml(title)}</h1><p class="oc-settings-desc">${escapeHtml(desc)}</p></div><a class="oc-settings-help" href="#help" onclick="return false">${iconSvg("help", 14)}<span>Help &amp; feedback</span></a>`;
   body.appendChild(hdr);
+
+  if (ui.settingsTab === "general") {
+    const secHdr = document.createElement("h3");
+    secHdr.className = "oc-settings-section-title";
+    secHdr.textContent = "General";
+    body.appendChild(secHdr);
+  }
 
   const card = document.createElement("div");
   card.className = "oc-settings-card";
 
   if (ui.settingsTab === "general") {
-    // Interface layout row (Top tabs / Side tabs / Inbox)
+    // Interface layout row (Top tabs / Side tabs / Inbox) with upstream-matching visual sketches
     const layoutRow = document.createElement("div");
     layoutRow.className = "oc-settings-row";
     layoutRow.dataset.stackMobile = "true";
     layoutRow.innerHTML = `<div><div class="oc-settings-row-title">Interface layout</div><div class="oc-settings-row-desc">Choose how you switch between sessions and keep track of what's running</div></div>`;
-    const picker = document.createElement("div");
+    const picker = document.createElement("fieldset");
     picker.className = "oc-layout-picker";
-    const layouts: Array<{ id: TabLayout; label: string }> = [
-      { id: "horizontal", label: "Top tabs" },
-      { id: "vertical", label: "Side tabs" },
-      { id: "inbox", label: "Inbox" },
+    picker.innerHTML = `<legend class="oc-sr-only">Interface layout</legend>`;
+    const layouts: Array<{ id: TabLayout; label: string; sketch: string }> = [
+      {
+        id: "horizontal",
+        label: "Top tabs",
+        sketch: `<span class="oc-sketch" data-mode="top"><span class="oc-sketch-tabs"><span class="oc-sketch-tab" data-active="true"></span><span class="oc-sketch-tab"></span><span class="oc-sketch-tab"></span></span></span>`,
+      },
+      {
+        id: "vertical",
+        label: "Side tabs",
+        sketch: `<span class="oc-sketch" data-mode="side"><span class="oc-sketch-list"><span class="oc-sketch-row" data-active="true"></span><span class="oc-sketch-row"></span><span class="oc-sketch-row"></span></span></span>`,
+      },
+      {
+        id: "inbox",
+        label: "Inbox",
+        sketch: `<span class="oc-sketch" data-mode="inbox"><span class="oc-sketch-list"><span class="oc-sketch-row" data-active="true"></span><span class="oc-sketch-row"></span><span class="oc-sketch-row"></span></span></span>`,
+      },
     ];
     for (const l of layouts) {
-      const c = document.createElement("button");
-      c.type = "button";
+      const checked = ui.tabLayout === l.id;
+      const c = document.createElement("label");
       c.className = "oc-layout-card";
-      c.dataset.checked = String(ui.tabLayout === l.id);
+      c.dataset.checked = String(checked);
       c.setAttribute("data-opencode-layout-option", l.id);
-      c.textContent = l.label;
+      c.innerHTML = `${l.sketch}<span class="oc-layout-name">${escapeHtml(l.label)}</span>${checked ? `<span class="oc-layout-check">${iconSvg("check", 11)}</span>` : ""}`;
       c.onclick = () => store.set({ tabLayout: l.id, sidebarOpen: l.id !== "horizontal" });
       picker.appendChild(c);
     }

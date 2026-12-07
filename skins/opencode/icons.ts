@@ -199,17 +199,35 @@ export const ICON_CATALOG: Record<string, IconDef> = {
     viewBox: "0 0 20 20",
     body: `<path d="M7.49935 9.3737L9.16602 11.0404L12.4994 7.70703M9.99935 2.08203L17.0827 4.3737V9.92565C17.0827 14.0694 13.3327 16.2487 9.99935 18.047C6.66602 16.2487 2.91602 14.0694 2.91602 9.92565V4.3737L9.99935 2.08203Z" stroke="currentColor" stroke-linecap="square"/>`,
   },
-  warning: {
-    viewBox: "0 0 20 20",
-    body: `<path d="M10 7.91667V11.6667M10 13.7417V13.75M10 2.5L1.875 16.25H18.125L10 2.5Z" stroke="currentColor" stroke-linecap="square"/>`,
+  "dot-grid": {
+    viewBox: "0 0 16 16",
+    body: `<circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/>`,
+  },
+  "pencil-line": {
+    viewBox: "0 0 16 16",
+    body: `<path d="M8 13.5H13.5M12.5 4.5L10.5 2.5L3 10V13H6L12.5 4.5Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
   help: {
     viewBox: "0 0 16 16",
-    body: `<path d="M14.5 8C14.5 11.5899 11.5899 14.5 8 14.5C4.41015 14.5 1.5 11.5899 1.5 8C1.5 4.41015 4.41015 1.5 8 1.5C11.5899 1.5 14.5 4.41015 14.5 8Z" stroke="currentColor"/><path d="M8 11.5V11.51M6.5 6.2C6.5 5.3 7.2 4.7 8 4.7C8.9 4.7 9.5 5.3 9.5 6.1C9.5 7 8 7.3 8 8.7" stroke-linecap="round" stroke="currentColor"/>`,
+    body: `<path d="M14.5 8C14.5 11.5899 11.5899 14.5 8 14.5C4.41015 14.5 1.5 11.5899 1.5 8C1.5 4.41015 4.41015 1.5 8 1.5C11.5899 1.5 14.5 4.41015 14.5 8Z" stroke="currentColor"/><path d="M8 11.5V11.51M6.5 6.2C6.5 5.3 7.2 4.7 8 4.7C8.9 4.7 9.5 5.3 9.5 6.1C9.5 7 8 7.3 8 8.7" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>`,
   },
 };
 
 export function iconSvg(name: string, size = 16, extraClass = ""): string {
   const def = ICON_CATALOG[name] || ICON_CATALOG["file-document"];
   return `<svg class="oc-icon ${extraClass}" width="${size}" height="${size}" viewBox="${def.viewBox}" fill="none" stroke-width="1.25" aria-hidden="true">${def.body}</svg>`;
+}
+
+export function fileTypeIconSvg(filePath: string, size = 16): string {
+  const ext = (filePath || "").split(".").pop()?.toLowerCase() || "";
+  if (ext === "tsx" || ext === "jsx") {
+    return `<svg class="oc-icon" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="16" rx="12" ry="4.5" fill="none" stroke="#38bdf8" stroke-width="1.9"/><ellipse cx="16" cy="16" rx="12" ry="4.5" transform="rotate(60 16 16)" fill="none" stroke="#38bdf8" stroke-width="1.9"/><ellipse cx="16" cy="16" rx="12" ry="4.5" transform="rotate(120 16 16)" fill="none" stroke="#38bdf8" stroke-width="1.9"/><circle cx="16" cy="16" r="2.2" fill="#38bdf8"/></svg>`;
+  }
+  if (ext === "ts") {
+    return `<svg class="oc-icon" width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#3178c6"/><text x="8" y="11.5" text-anchor="middle" fill="#ffffff" font-size="7.5" font-weight="700" font-family="sans-serif">TS</text></svg>`;
+  }
+  if (ext === "go") {
+    return `<svg class="oc-icon" width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#00add8"/><text x="8" y="11.5" text-anchor="middle" fill="#ffffff" font-size="7.5" font-weight="700" font-family="sans-serif">GO</text></svg>`;
+  }
+  return iconSvg("file-document", size);
 }

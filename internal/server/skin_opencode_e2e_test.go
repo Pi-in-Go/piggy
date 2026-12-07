@@ -188,6 +188,12 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 		"data-opencode-settings",
 		"data-opencode-sidebar",
 		"data-opencode-toasts",
+		"data-opencode-diff-body",
+		"oc-diff-word-add",
+		"oc-diff-word-del",
+		"--syntax-keyword",
+		"--syntax-string",
+		"792px",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {

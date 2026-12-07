@@ -95,12 +95,14 @@ function countDiffLines(diffText: string): { add: number; del: number; rows: Arr
 
 function renderFileEditCard(tc: ToolCallItem): HTMLElement {
   const args = parseJsonSafe(tc.input);
-  const filePath = String(args?.path || args?.file_path || args?.file || "file");
+  const filePath = String(args?.filePath || args?.path || args?.file_path || args?.file || "file");
+  const oldStr = args?.oldString ?? args?.old_string;
+  const newStr = args?.newString ?? args?.new_string;
   const diffSource =
     tc.output && (tc.output.includes("\n+") || tc.output.includes("\n-") || tc.output.startsWith("+") || tc.output.startsWith("-"))
       ? tc.output
-      : args?.old_string && args?.new_string
-        ? `-${String(args.old_string)}\n+${String(args.new_string)}`
+      : oldStr !== undefined && newStr !== undefined
+        ? `${String(oldStr).split("\n").map((l) => `-${l}`).join("\n")}\n${String(newStr).split("\n").map((l) => `+${l}`).join("\n")}`
         : tc.output || "";
   const parsed = countDiffLines(diffSource);
   const addCount = typeof tc.diffStats?.additions === "number" ? tc.diffStats.additions : parsed.add;
@@ -292,7 +294,7 @@ function renderGroupedToolCalls(calls: ToolCallItem[], store: OpenCodeStore): HT
       wrap.setAttribute("data-opencode-read-group", "1");
       for (const r of grp) {
         const args = parseJsonSafe(r.input);
-        const p = String(args?.path || args?.file_path || r.input || "file");
+        const p = String(args?.filePath || args?.path || args?.file_path || r.input || "file");
         const base = p.split("/").pop() || p;
         const range = args?.offset ? ` offset=${args.offset}${args?.limit ? ` limit=${args.limit}` : ""}` : "";
         const line = document.createElement("div");
@@ -307,6 +309,42 @@ function renderGroupedToolCalls(calls: ToolCallItem[], store: OpenCodeStore): HT
         }
       }
       nodes.push(wrap);
+      continue;
+    }
+
+    // TodoWrite checklist card
+    if (name === "todowrite" || name === "todo_write") {
+      const args = parseJsonSafe(tc.input);
+      const todos = Array.isArray(args?.todos) ? (args.todos as Array<{ content?: string; status?: string }>) : [];
+      const card = document.createElement("div");
+      card.className = "oc-tool-card";
+      card.setAttribute("data-opencode-tool-card", "todowrite");
+      const done = todos.filter((t) => t.status === "completed").length;
+      const hdr = document.createElement("div");
+      hdr.className = "oc-tool-card-hdr";
+      hdr.innerHTML = `
+        <span class="oc-tool-card-path">
+          ${iconSvg("checklist", 14)}
+          <strong>Todos</strong>
+          <span>${done}/${todos.length} completed</span>
+        </span>
+        <span class="oc-faint-xs">${escapeHtml(tc.status || "done")}</span>
+      `;
+      card.appendChild(hdr);
+      if (todos.length > 0) {
+        const list = document.createElement("div");
+        list.className = "oc-todo-list";
+        for (const t of todos) {
+          const row = document.createElement("div");
+          row.className = "oc-todo-row";
+          row.dataset.status = t.status || "pending";
+          row.innerHTML = `${iconSvg(t.status === "completed" ? "circle-check" : "circle", 13)}<span>${escapeHtml(String(t.content || ""))}</span>`;
+          list.appendChild(row);
+        }
+        card.appendChild(list);
+      }
+      nodes.push(card);
+      i++;
       continue;
     }
 
@@ -712,10 +750,12 @@ export async function cycleThinkingLevel(shell: PiggyShell, store: OpenCodeStore
     store.toast(err instanceof Error ? err.message : String(err), "danger");
   }
 }
+
 export function renderSessionScreen(
   host: HTMLElement,
   shell: PiggyShell,
-  store: OpenCodeStore
+  store: OpenCodeStore,
+  termCtrl?: { isSupported(): boolean; mount(host: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void }
 ): void {
   const st = shell.getState();
   const ui = store.get();
@@ -737,16 +777,16 @@ export function renderSessionScreen(
 
   const hdrLeft = document.createElement("div");
   hdrLeft.className = "oc-session-header-left";
+  const activeTab = ui.tabs.find((t) => t.id === ui.activeTabId);
+  const sessionTitle = st.activeSessionTitle || activeTab?.title || "New Session";
   hdrLeft.innerHTML = `
-    <span class="oc-session-hdr-icon">${iconSvg("folder", 16)}</span>
-    <div class="oc-min-w-0">
-      <h1 class="oc-session-title">${escapeHtml(st.activeSessionTitle || "New Session")}</h1>
-      <p class="oc-session-subtitle">${escapeHtml(cwdName)} · ${escapeHtml(st.activeHarness || "pig-opencode")}</p>
-    </div>
+    <span class="oc-avatar oc-avatar-sm">${escapeHtml(cwdName.slice(0, 1).toUpperCase())}</span>
+    <span class="oc-session-crumb-proj">${escapeHtml(cwdName)}</span>
+    <span class="oc-session-crumb-sep">/</span>
+    <h1 class="oc-session-title">${escapeHtml(sessionTitle)}</h1>
   `;
   const hdrRight = document.createElement("div");
   hdrRight.className = "oc-session-header-right";
-
   const reviewBtn = document.createElement("button");
   reviewBtn.type = "button";
   reviewBtn.className = "oc-tb-btn";
@@ -755,7 +795,17 @@ export function renderSessionScreen(
   reviewBtn.innerHTML = iconSvg("layout-right", 16);
   reviewBtn.onclick = () => store.set((p) => ({ sidePanelOpen: !p.sidePanelOpen }));
   hdrRight.appendChild(reviewBtn);
-
+  if (ui.terminalSupported && termCtrl?.isSupported()) {
+    const termBtn = document.createElement("button");
+    termBtn.type = "button";
+    termBtn.className = "oc-tb-btn";
+    termBtn.dataset.active = String(ui.bottomPanelOpen);
+    termBtn.setAttribute("aria-label", "Toggle terminal");
+    termBtn.title = "Toggle terminal (⌘J)";
+    termBtn.innerHTML = iconSvg("layout-bottom", 16);
+    termBtn.onclick = () => store.set((p) => ({ bottomPanelOpen: !p.bottomPanelOpen }));
+    hdrRight.appendChild(termBtn);
+  }
 
   hdr.append(hdrLeft, hdrRight);
   mainCol.appendChild(hdr);
@@ -860,30 +910,65 @@ export function renderSessionScreen(
     asst.className = "oc-msg-assistant";
     asst.setAttribute("data-opencode-msg", "assistant");
 
-    if (msg.thinking && msg.thinking.trim()) {
-      const tWrap = document.createElement("div");
-      tWrap.setAttribute("data-opencode-thought", "1");
-      const tBtn = document.createElement("button");
-      tBtn.type = "button";
-      tBtn.className = "oc-group-summary";
-      tBtn.innerHTML = `<strong>Thinking</strong> ${iconSvg("chevron-down", 12)}`;
-      const tBody = document.createElement("div");
-      tBody.style.cssText =
-        "display:none;margin-top:4px;padding:8px 10px;border-radius:6px;background:var(--v2-background-bg-layer-01);color:var(--v2-text-text-muted);font-size:12.5px;white-space:pre-wrap;";
-      tBody.textContent = msg.thinking;
-      tBtn.onclick = () => {
-        tBody.style.display = tBody.style.display === "none" ? "block" : "none";
-      };
-      tWrap.append(tBtn, tBody);
-      asst.appendChild(tWrap);
-    }
+    const hasTools = Boolean(msg.toolCalls && msg.toolCalls.length > 0);
+    const isCompletedTurn = !st.streaming && Boolean(msg.content && msg.content.trim());
 
-    if (msg.toolCalls && msg.toolCalls.length > 0) {
-      for (const node of renderGroupedToolCalls(msg.toolCalls, store)) {
-        asst.appendChild(node);
+    if (hasTools && isCompletedTurn) {
+      const calls = msg.toolCalls || [];
+      const visibleCalls = calls.filter((c) => (c.name || "").toLowerCase() !== "todowrite" && (c.name || "").toLowerCase() !== "todo_write");
+      const uniqueLabels: string[] = [];
+      for (const c of visibleCalls) {
+        const raw = (c.name || "tool").toLowerCase();
+        const lbl = raw === "bash" || raw === "shell" ? raw : raw.charAt(0).toUpperCase() + raw.slice(1);
+        if (!uniqueLabels.includes(lbl)) uniqueLabels.push(lbl);
+      }
+      const grpWrap = document.createElement("div");
+      grpWrap.setAttribute("data-opencode-turn-steps", "1");
+      const summaryBtn = document.createElement("button");
+      summaryBtn.type = "button";
+      summaryBtn.className = "oc-group-summary";
+      summaryBtn.innerHTML = `<span class="oc-group-verb">Used</span> <strong>${visibleCalls.length || calls.length} ${escapeHtml(uniqueLabels.join(", "))}</strong>`;
+      const detailsBox = document.createElement("div");
+      detailsBox.className = "oc-turn-steps-body";
+      detailsBox.hidden = true;
+      if (msg.thinking && msg.thinking.trim()) {
+        const tBody = document.createElement("div");
+        tBody.className = "oc-thought-body";
+        tBody.textContent = msg.thinking;
+        detailsBox.appendChild(tBody);
+      }
+      for (const node of renderGroupedToolCalls(calls, store)) {
+        detailsBox.appendChild(node);
+      }
+      summaryBtn.onclick = () => {
+        detailsBox.hidden = !detailsBox.hidden;
+      };
+      grpWrap.append(summaryBtn, detailsBox);
+      asst.appendChild(grpWrap);
+    } else {
+      if (msg.thinking && msg.thinking.trim()) {
+        const tWrap = document.createElement("div");
+        tWrap.setAttribute("data-opencode-thought", "1");
+        const tBtn = document.createElement("button");
+        tBtn.type = "button";
+        tBtn.className = "oc-group-summary";
+        tBtn.innerHTML = `<strong>Thinking</strong> ${iconSvg("chevron-down", 12)}`;
+        const tBody = document.createElement("div");
+        tBody.className = "oc-thought-body";
+        tBody.hidden = true;
+        tBody.textContent = msg.thinking;
+        tBtn.onclick = () => {
+          tBody.hidden = !tBody.hidden;
+        };
+        tWrap.append(tBtn, tBody);
+        asst.appendChild(tWrap);
+      }
+      if (hasTools) {
+        for (const node of renderGroupedToolCalls(msg.toolCalls || [], store)) {
+          asst.appendChild(node);
+        }
       }
     }
-
     if (msg.content && msg.content.trim()) {
       const md = document.createElement("div");
       md.innerHTML = renderMarkdownLite(msg.content);
@@ -953,7 +1038,11 @@ export function renderSessionScreen(
   compRegion.className = "oc-composer-region";
   renderComposer(compRegion, shell, store);
   mainCol.appendChild(compRegion);
-
+  if (ui.bottomPanelOpen && ui.terminalSupported && termCtrl?.isSupported()) {
+    const termHost = document.createElement("div");
+    termCtrl.mount(termHost, shell, store);
+    mainCol.appendChild(termHost);
+  }
 
   split.appendChild(mainCol);
 

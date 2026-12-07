@@ -24,6 +24,7 @@ import { attachKeybinds, renderCommandPalette, renderSettingsScreen, renderToast
 import { renderComposer, renderSessionScreen } from "./session";
 import { createOpenCodeStore, type OpenCodeStore, type OpenTab } from "./state";
 import { OPENCODE_SKIN_CSS } from "./styles";
+import { createTerminalController, type TerminalController } from "./terminal";
 import { HARNESS_ID, OPENCODE_DARK_TOKENS, OPENCODE_LIGHT_TOKENS, SKIN_ID } from "./tokens";
 function buildFontFaceCss(shell: PiggyShell): string {
   if (typeof shell.pluginAssetUrl !== "function") return "";
@@ -407,12 +408,13 @@ function renderVerticalSidebar(
   parent.appendChild(aside);
 }
 
-function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore): void {
+function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore, termCtrl: TerminalController): void {
   const st = shell.getState();
   const ui = store.get();
   syncColorSchemeAttr(st.theme);
   const vertical = ui.tabLayout !== "horizontal";
   el.innerHTML = "";
+  el.className = "oc-shell";
   el.setAttribute("data-opencode-shell", "1");
   el.dataset.noTopbar = String(vertical);
 
@@ -442,7 +444,7 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore):
   } else if (ui.view === "settings") {
     renderSettingsScreen(panel, shell, store);
   } else {
-    renderSessionScreen(panel, shell, store);
+    renderSessionScreen(panel, shell, store, termCtrl);
   }
 
   mainHost.appendChild(panel);
@@ -460,13 +462,17 @@ function renderLayout(el: HTMLElement, shell: PiggyShell, store: OpenCodeStore):
 
 export default defineFacet((host) => {
   const store = createOpenCodeStore();
+  const termCtrl = createTerminalController();
   const disposers: Array<() => void> = [];
+
+  void termCtrl.checkSupport(host.shell).then((ok) => {
+    if (ok) store.set({ terminalSupported: true });
+  });
 
   const win = globalThis as unknown as { __opencodeSkinStore?: OpenCodeStore };
   win.__opencodeSkinStore = store;
 
   const fullCss = buildFontFaceCss(host.shell) + "\n" + OPENCODE_SKIN_CSS;
-
   disposers.push(
     registerSkin({
       id: SKIN_ID,
@@ -489,10 +495,10 @@ export default defineFacet((host) => {
           };
         },
         layout(el: HTMLElement, ctx: ViewContext) {
-          renderLayout(el, ctx.shell, store);
-          const unsubStore = store.subscribe(() => renderLayout(el, ctx.shell, store));
-          const unsubShell = ctx.shell.subscribe(() => renderLayout(el, ctx.shell, store));
-          const onInteractive = () => renderLayout(el, ctx.shell, store);
+          renderLayout(el, ctx.shell, store, termCtrl);
+          const unsubStore = store.subscribe(() => renderLayout(el, ctx.shell, store, termCtrl));
+          const unsubShell = ctx.shell.subscribe(() => renderLayout(el, ctx.shell, store, termCtrl));
+          const onInteractive = () => renderLayout(el, ctx.shell, store, termCtrl);
           window.addEventListener("piggy:interactive-request", onInteractive);
           window.addEventListener("piggy:interactive-resolved", onInteractive);
           const unbindKeys = attachKeybinds(ctx.shell, store, () => openNewDraft(store));
@@ -502,6 +508,7 @@ export default defineFacet((host) => {
             window.removeEventListener("piggy:interactive-request", onInteractive);
             window.removeEventListener("piggy:interactive-resolved", onInteractive);
             unbindKeys();
+            termCtrl.dispose(ctx.shell);
           };
         },
       },

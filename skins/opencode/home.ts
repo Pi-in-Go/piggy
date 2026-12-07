@@ -62,15 +62,22 @@ export function renderHomeScreen(
     return hay.includes(query);
   });
 
-  // Group by relative date bucket
+  // Group by Pinned first (from DurableConversation.pinned), then relative date bucket
+  const pinnedIds = new Set(
+    (st.durableConversations || []).filter((c) => Boolean(c.pinned)).map((c) => c.id)
+  );
   const grouped = new Map<string, SessionInfo[]>();
+  const pinnedItems = filtered.filter((s) => pinnedIds.has(s.id));
+  if (pinnedItems.length > 0) {
+    grouped.set("Pinned", pinnedItems);
+  }
   for (const s of filtered) {
+    if (pinnedIds.has(s.id)) continue;
     const b = dateBucket(s.updatedAt);
     const list = grouped.get(b) || [];
     list.push(s);
     grouped.set(b, list);
   }
-
   host.innerHTML = "";
   const scroll = document.createElement("div");
   scroll.className = "oc-home-scroll";
@@ -193,16 +200,39 @@ export function renderHomeScreen(
         const row = document.createElement("button");
         row.type = "button";
         row.className = "oc-session-row";
+        const isPinned = pinnedIds.has(s.id);
         row.setAttribute("data-opencode-session-row", s.id);
+        row.dataset.pinned = String(isPinned);
         row.innerHTML = `
           <span class="oc-avatar">${escapeHtml(pName.slice(0, 1))}</span>
           <span class="oc-session-row-title">${escapeHtml(s.title || "Untitled session")}</span>
+          ${isPinned ? `<span class="oc-pin-badge" title="Pinned">${iconSvg("pin", 12)}</span>` : ""}
           <span class="oc-session-row-project">${escapeHtml(pName)}</span>
           <span class="oc-session-row-time">${escapeHtml(relativeTime(s.updatedAt))}</span>
         `;
         row.onclick = () => onOpenSession(s);
         rowWrap.appendChild(row);
 
+        if (typeof shell.pinSession === "function") {
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.className = "oc-project-row-action";
+          pinBtn.dataset.active = String(isPinned);
+          pinBtn.setAttribute("aria-label", isPinned ? "Unpin session" : "Pin session");
+          pinBtn.title = isPinned ? "Unpin session" : "Pin session";
+          pinBtn.innerHTML = iconSvg("pin", 13);
+          pinBtn.onclick = async (e) => {
+            e.stopPropagation();
+            const nextPinned = !isPinned;
+            try {
+              await shell.pinSession(s.id, nextPinned);
+              store.toast(nextPinned ? "Session pinned" : "Session unpinned", "info");
+            } catch (err) {
+              store.toast(err instanceof Error ? err.message : String(err), "danger");
+            }
+          };
+          rowWrap.appendChild(pinBtn);
+        }
         if (typeof shell.renameSession === "function") {
           const renBtn = document.createElement("button");
           renBtn.type = "button";

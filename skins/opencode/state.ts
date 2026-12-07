@@ -47,6 +47,8 @@ export interface OpenCodeUIState {
   // Session workspace panes (default closed, matching upstream)
   sidePanelOpen: boolean;
   sidePanelTab: "review" | "files" | "context" | "details";
+  bottomPanelOpen: boolean;
+  terminalSupported: boolean;
   timelineSearchOpen: boolean;
   timelineSearchQuery: string;
   // Composer state
@@ -121,6 +123,8 @@ export function createOpenCodeStore(): OpenCodeStore {
     activeTabId: null,
     sidePanelOpen: false,
     sidePanelTab: "review",
+    bottomPanelOpen: false,
+    terminalSupported: false,
     timelineSearchOpen: false,
     timelineSearchQuery: "",
     composerText: "",

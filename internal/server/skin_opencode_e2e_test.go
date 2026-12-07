@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
@@ -218,6 +220,14 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 		"setThinkingLevel",
 		"durationMs",
 		"contextWindow",
+		"openTerminal",
+		"listTerminals",
+		"resizeTerminal",
+		"closeTerminal",
+		"pinSession",
+		"xterm.js",
+		"addon-fit.js",
+		"addon-webgl.js",
 	}
 	for _, want := range requiredTokensAndContracts {
 		if !strings.Contains(skinJS, want) {
@@ -235,6 +245,11 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 		"/plugins/@piggy/skin-opencode/assets/OpenMono-Bold-latin.woff2",
 		"/plugins/@piggy/skin-opencode/assets/OpenMono-Italic-latin.woff2",
 		"/plugins/@piggy/skin-opencode/assets/OpenMono-OFL.txt",
+		"/plugins/@piggy/skin-opencode/assets/xterm.js",
+		"/plugins/@piggy/skin-opencode/assets/addon-fit.js",
+		"/plugins/@piggy/skin-opencode/assets/addon-webgl.js",
+		"/plugins/@piggy/skin-opencode/assets/xterm.css",
+		"/plugins/@piggy/skin-opencode/assets/xterm-LICENSE.txt",
 	} {
 		respAsset, err := http.Get(ts.URL + assetPath)
 		if err != nil {
@@ -397,5 +412,125 @@ esac
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for interactive stream completion")
+	}
+}
+
+func TestSkinOpencodeTerminalRoundTrip(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("integrated PTY terminal is supported on macOS and Linux only")
+	}
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	dataDir := filepath.Join(isoRoot, "data", "default")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:    "e2e-skin-opencode-term",
+		HomeDir: isoRoot,
+		DataDir: dataDir,
+		CWD:     workDir,
+		URL:     "http://127.0.0.1:18831",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer closeCancel()
+		_ = rt.Close(closeCtx)
+	}()
+
+	srv, err := New(Config{
+		Host:    "127.0.0.1",
+		Port:    0,
+		CWD:     workDir,
+		HomeDir: isoRoot,
+		Runtime: rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. listTerminals -> supported: true
+	listResp, err := http.Get(ts.URL + "/api/terminals")
+	if err != nil {
+		t.Fatalf("GET /api/terminals: %v", err)
+	}
+	var listBody struct {
+		Supported bool `json:"supported"`
+	}
+	if err := json.NewDecoder(listResp.Body).Decode(&listBody); err != nil {
+		_ = listResp.Body.Close()
+		t.Fatalf("decode GET /api/terminals: %v", err)
+	}
+	_ = listResp.Body.Close()
+	if !listBody.Supported {
+		t.Fatalf("expected GET /api/terminals supported=true on %s", goruntime.GOOS)
+	}
+
+	// 2. openTerminal -> {id, wsUrl}
+	openResp, err := http.Post(ts.URL+"/api/terminals", "application/json", bytes.NewBufferString(`{"cols":80,"rows":24}`))
+	if err != nil {
+		t.Fatalf("POST /api/terminals: %v", err)
+	}
+	openRaw, _ := io.ReadAll(openResp.Body)
+	_ = openResp.Body.Close()
+	if openResp.StatusCode != http.StatusOK && openResp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/terminals = %d body=%s", openResp.StatusCode, string(openRaw))
+	}
+	var opened struct {
+		ID    string `json:"id"`
+		WSURL string `json:"wsUrl"`
+	}
+	if err := json.Unmarshal(openRaw, &opened); err != nil || opened.ID == "" || opened.WSURL == "" {
+		t.Fatalf("invalid POST /api/terminals payload: %s", string(openRaw))
+	}
+
+	// 3. Connect WebSocket, send resize + echo marker, verify round trip
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + opened.WSURL
+	hdr := http.Header{"Origin": []string{ts.URL}}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("dial terminal ws %s: %v", wsURL, err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"resize","cols":100,"rows":30}`)); err != nil {
+		t.Fatalf("ws resize: %v", err)
+	}
+	const marker = "OPENCODE_PTY_ECHO_ROUNDTRIP_OK"
+	if err := conn.WriteMessage(websocket.BinaryMessage, []byte("echo "+marker+"\r")); err != nil {
+		t.Fatalf("ws echo write: %v", err)
+	}
+
+	var got strings.Builder
+	_ = conn.SetReadDeadline(time.Now().Add(8 * time.Second))
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+		got.Write(msg)
+		if strings.Contains(got.String(), marker) {
+			break
+		}
+	}
+	if !strings.Contains(got.String(), marker) {
+		t.Fatalf("expected %q from PTY echo round trip, got: %q", marker, got.String())
+	}
+
+	// 4. closeTerminal
+	reqDel, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/terminals/"+opened.ID, nil)
+	delResp, err := http.DefaultClient.Do(reqDel)
+	if err != nil {
+		t.Fatalf("DELETE /api/terminals/%s: %v", opened.ID, err)
+	}
+	_ = delResp.Body.Close()
+	if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE /api/terminals/%s = %d", opened.ID, delResp.StatusCode)
 	}
 }

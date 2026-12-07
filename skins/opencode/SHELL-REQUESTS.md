@@ -1,14 +1,13 @@
 # Shell API Requests for `@piggy/skin-opencode`
 
-The Piggy Skin Shell API (`docs/skin-shell-api.md`, landed at `e6434b9`) resolved our previous requests for interactive approval/question/form docks, structured transcript fields (`kind`, `tokens`, `cost`, `retry`, `diffStats`, `diagnostics`, `childSessionId`), session mutations (`renameSession`, `archiveSession`, `deleteSession`, `compactSession`, `revertTurn`, `steerRun`), workspace git helpers, static plugin asset serving (`shell.pluginAssetUrl`), and CSP-safe `registerSkin({ css })`.
+The Piggy Skin Shell API (`docs/skin-shell-api.md`, landed at `e6434b9` and `7ccf6d5`) resolved our previous requests for interactive approval/question/form docks, structured transcript fields, session mutations (`pinSession`, `renameSession`, `archiveSession`, `deleteSession`, `compactSession`, `revertTurn`, `steerRun`), workspace git helpers, static plugin asset serving (`shell.pluginAssetUrl`), CSP-safe `registerSkin({ css })`, and integrated PTY terminals (`openTerminal`, `resizeTerminal`, `closeTerminal`, `listTerminals`).
 
 Only the following capabilities remain missing from Piggy's shell API:
 
-## 1. Integrated PTY Terminal Stream
-- **Requested API**: `shell.openTerminal(opts?: { cwd?: string }): Promise<{ id: string; wsUrl: string }>` and `shell.closeTerminal(id: string): Promise<void>` (deferred in `docs/skin-shell-api.md` §6).
-- **Why**: The bottom Terminal pane (`Mod+J`) renders a placeholder until Piggy exposes a confined PTY WebSocket endpoint to web skins.
-- **Blocked rows**: `ui:plugin:builtin-gui-plugins`.
-
+## 1. CSP `'wasm-unsafe-eval'` for Upstream WASM Terminal (`ghostty-web`) [Owner Decision]
+- **Requested directive**: Add `'wasm-unsafe-eval'` to `script-src` in Piggy/Chord's `Content-Security-Policy` header if upstream's `ghostty-web` (`ghostty-vt.wasm`) is desired instead of pure-JS `@xterm/xterm`.
+- **Why**: Upstream `opencode-v2.4.3` uses `ghostty-web` which calls `WebAssembly.compile` / `WebAssembly.instantiate` on `ghostty-vt.wasm`. Under the current CSP without `'wasm-unsafe-eval'`, WebAssembly compilation is blocked, so `@piggy/skin-opencode` currently uses `@xterm/xterm@6.0.0` + `@xterm/addon-fit@0.11.0` + `@xterm/addon-webgl@0.19.0`.
+- **Blocked rows**: `ui:plugin:builtin-gui-plugins` (upstream `ghostty-web` parity; terminal itself is functional via xterm.js).
 ## 2. Background Running Shell / Subagent Job Control
 - **Requested API**: `shell.backgroundRun(runId: string): Promise<void>` and `ShellState.backgroundJobs?: Array<{ id: string; label: string; status: "running" | "done" | "failed" }>`.
 - **Why**: Powers `Ctrl+B` backgrounding of long-running foreground tools and the activity chips bar above the composer.

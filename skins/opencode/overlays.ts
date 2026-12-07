@@ -36,6 +36,15 @@ export function renderCommandPalette(
     { id: "cmd:settings", group: "Commands", label: "Open Settings", keys: ["⌘", ","], run: () => store.set({ paletteOpen: false, view: "settings" }) },
     { id: "cmd:theme", group: "Commands", label: `Switch to ${st.theme === "dark" ? "Light" : "Dark"} theme`, run: () => { store.set({ paletteOpen: false }); shell.toggleTheme(); } },
   ];
+  if (ui.terminalSupported) {
+    commands.push({
+      id: "cmd:term",
+      group: "Commands",
+      label: "Toggle terminal",
+      keys: ["⌘", "J"],
+      run: () => store.set((p) => ({ paletteOpen: false, bottomPanelOpen: !p.bottomPanelOpen })),
+    });
+  }
   if (Array.isArray(st.thinkingLevels) && st.thinkingLevels.length > 0 && typeof shell.setThinkingLevel === "function") {
     commands.push({
       id: "cmd:variant",
@@ -437,6 +446,9 @@ export function renderSettingsScreen(
       ["Find in Session", "⌘F"],
       ["Toggle Shell Mode", "⌘⇧X"],
     ];
+    if (ui.terminalSupported) {
+      shortcuts.push(["Toggle Terminal", "⌘J"]);
+    }
     if (Array.isArray(st.thinkingLevels) && st.thinkingLevels.length > 0) {
       shortcuts.push(["Cycle Thinking Level", "⌘⇧D"]);
     }
@@ -542,6 +554,11 @@ export function attachKeybinds(
         e.preventDefault();
         onNewSession();
       }
+      return;
+    }
+    if (mod && !e.shiftKey && key === "j" && store.get().terminalSupported) {
+      e.preventDefault();
+      store.set((p) => ({ bottomPanelOpen: !p.bottomPanelOpen }));
       return;
     }
     if (mod && e.shiftKey && key === "r") {

@@ -513,8 +513,14 @@ html, body {
     padding-right: 10px !important;
     gap: 4px !important;
   }
-  .piggy-chrome-bar [data-connection="connected"] {
+  .piggy-chrome-bar [data-connection="connected"],
+  .piggy-chrome-bar [data-piggy-apply-pill],
+  .piggy-chrome-bar .piggy-chrome-toolbar-slot {
     display: none !important;
+  }
+  .piggy-chrome-bar nav[aria-label="App switcher"] button {
+    padding: 3px 7px !important;
+    font-size: 11.5px !important;
   }
   .piggy-chrome-bar [data-piggy-brand] {
     flex-shrink: 0 !important;
@@ -3096,6 +3102,17 @@ function createPiggyShell(): PiggyShell & {
         "border:1px solid " + (on ? "var(--accent)" : "var(--border)") + ";" +
         "background:" + (on ? "var(--accent-soft)" : "var(--bg-elev)") + ";" +
         "color:" + (on ? "var(--accent)" : "var(--text-muted)") + ";cursor:grab;white-space:nowrap;user-select:none;";
+      tabChip.addEventListener("auxclick", (ev: MouseEvent) => {
+        if (ev.button !== 1 || node.tabs.length <= 1) return;
+        ev.preventDefault();
+        const updated = updatePaneNode(adminLayout, node.id, (leaf) => {
+          const remaining = leaf.tabs.filter((t) => t !== tabId);
+          if (remaining.length === 0) return null;
+          const nextActive = leaf.activeTab === tabId ? remaining[0] : leaf.activeTab;
+          return { ...leaf, tabs: remaining, activeTab: nextActive };
+        });
+        if (updated) setAdminLayout(updated);
+      });
       tabChip.addEventListener("dragstart", (ev: DragEvent) => {
         if (ev.dataTransfer) {
           ev.dataTransfer.effectAllowed = "move";

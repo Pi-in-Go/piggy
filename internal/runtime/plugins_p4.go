@@ -324,6 +324,7 @@ export default defineFacet(() => {
 			// Plugins / Apply chip (keeps "Live Reload" in title for test contract & clarity)
 			const reloadBtn = document.createElement("button");
 			reloadBtn.type = "button";
+			reloadBtn.dataset.piggyApplyPill = "";
 			reloadBtn.title = "Live Reload — Run piggy apply to hot-reload Chord plugins";
 			reloadBtn.style.cssText =
 				"display:inline-flex;align-items:center;gap:6px;background:var(--bg);color:var(--text);" +
@@ -775,13 +776,36 @@ export default defineFacet(() => {
 			const h1 = document.createElement("h1");
 			h1.textContent = "Piggy";
 			h1.style.cssText = "margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em;color:var(--text);line-height:1.2;";
-
 			const statusEl = document.createElement("p");
-			statusEl.textContent = "PiG · Chord live · Durable SQLite · 20 plugins";
+			statusEl.textContent = "PiG · Chord live · Durable SQLite";
 			statusEl.style.cssText = "margin:0;font-size:13px;color:var(--text-muted);";
 
 			headText.append(h1, statusEl);
 			header.append(logo, headText);
+
+			// FirstLogin card (upstream apps/p4/plugins/home/first-login.tsx) — shown when no models/providers configured
+			const firstLoginCard = document.createElement("section");
+			firstLoginCard.dataset.homeFirstLogin = "owner";
+			firstLoginCard.style.cssText =
+				"display:none;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 20px;" +
+				"border-radius:12px;background:var(--bg-elev);border:1px solid var(--border);";
+			const flHeading = document.createElement("h2");
+			flHeading.textContent = "Sign in to a model provider to start";
+			flHeading.style.cssText = "margin:0;font-size:16px;font-weight:700;color:var(--text);";
+			const flBody = document.createElement("p");
+			flBody.textContent = "Your agents need a model to work with. Sign in once here and every app on this Pi can use it.";
+			flBody.style.cssText = "margin:0;font-size:13px;color:var(--text-muted);line-height:1.5;";
+			const flBtn = document.createElement("button");
+			flBtn.type = "button";
+			flBtn.dataset.homeSignIn = "";
+			flBtn.textContent = "Sign in";
+			flBtn.style.cssText =
+				"background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;" +
+				"padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;";
+			flBtn.onclick = () => {
+				window.dispatchEvent(new CustomEvent("piggy:open-admin", { detail: { tab: "providers" } }));
+			};
+			firstLoginCard.append(flHeading, flBody, flBtn);
 
 			// Apps section (AppTiles 3-column responsive grid)
 			const appsSection = document.createElement("section");
@@ -947,9 +971,8 @@ export default defineFacet(() => {
 
 			recentSection.append(recentHeader, recentSearch, recentList);
 
-			container.append(header, appsSection, recentSection);
+			container.append(header, firstLoginCard, appsSection, recentSection);
 			el.append(container);
-
 			let disposed = false;
 			let lastState: any = null;
 
@@ -974,6 +997,8 @@ export default defineFacet(() => {
 				recentList.innerHTML = "";
 				const q = recentSearch.value.trim().toLowerCase();
 				const items: Array<{ id: string; label: string; meta: string; searchText: string; pinned: boolean; onClick: () => void }> = [];
+				const models = Array.isArray(st?.models) ? st.models : [];
+				firstLoginCard.style.display = models.length === 0 ? "flex" : "none";
 				const dur = Array.isArray(st?.durableConversations) ? st.durableConversations : [];
 				for (const c of dur) {
 					const cid = String(c.id || "");

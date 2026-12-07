@@ -38,14 +38,37 @@ type DurableConversationSummary struct {
 	Pinned      bool   `json:"pinned,omitempty"`
 }
 
+// DurableToolCallView is one persisted tool call on a Durable assistant entry.
+type DurableToolCallView struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Args       string `json:"args,omitempty"`
+	Result     string `json:"result,omitempty"`
+	Status     string `json:"status,omitempty"` // ok, err, running
+	DurationMs *int64 `json:"durationMs,omitempty"`
+}
+
+// DurableAssistantTurn carries the full structured payload of an assistant turn for durable storage.
+type DurableAssistantTurn struct {
+	Text     string                `json:"text"`
+	Thinking string                `json:"thinking,omitempty"`
+	Tools    []DurableToolCallView `json:"tools,omitempty"`
+	Error    string                `json:"error,omitempty"`
+	Harness  string                `json:"harness,omitempty"`
+}
+
 // DurableEntryView is the JSON view of one Durable transcript entry.
 type DurableEntryView struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Role      string `json:"role,omitempty"`
-	Text      string `json:"text"`
-	Timestamp int64  `json:"timestamp"`
-	ParentID  string `json:"parentId,omitempty"`
+	ID        string                `json:"id"`
+	Kind      string                `json:"kind"`
+	Role      string                `json:"role,omitempty"`
+	Text      string                `json:"text"`
+	Thinking  string                `json:"thinking,omitempty"`
+	Tools     []DurableToolCallView `json:"tools,omitempty"`
+	Error     string                `json:"error,omitempty"`
+	Harness   string                `json:"harness,omitempty"`
+	Timestamp int64                 `json:"timestamp"`
+	ParentID  string                `json:"parentId,omitempty"`
 }
 
 func (r *Runtime) durableHandles() (durableharness.Harness, *durablesqlite.SqliteStorage, error) {
@@ -275,7 +298,87 @@ func (r *Runtime) AppendDurableMessage(ctx context.Context, convID, role, text s
 	if err != nil {
 		return DurableEntryView{}, fmt.Errorf("append durable message to conversation %d: %w", id, err)
 	}
+	return entryRecordToView(rec, ""), nil
+}
 
+// AppendDurableAssistantTurn commits an assistant turn with optional thinking, tool calls, and error into a Durable conversation.
+func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string, turn DurableAssistantTurn) (DurableEntryView, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, _, err := r.durableHandles()
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableEntryView{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableEntryView{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	nowMs := time.Now().UnixMilli()
+	blocks := []ai.AssistantContentBlock{}
+	if turn.Thinking != "" {
+		blocks = append(blocks, ai.ThinkingContent{Thinking: turn.Thinking})
+	}
+	if turn.Text != "" {
+		blocks = append(blocks, ai.TextContent{Text: turn.Text})
+	}
+	stopReason := ai.StopReasonStop
+	if turn.Error != "" {
+		stopReason = ai.StopReasonError
+	}
+	msg := ai.AssistantMessage{
+		Content:      blocks,
+		StopReason:   stopReason,
+		ErrorMessage: turn.Error,
+		Timestamp:    nowMs,
+	}
+	var data map[string]any
+	if turn.Thinking != "" || len(turn.Tools) > 0 || turn.Error != "" || turn.Harness != "" {
+		data = map[string]any{}
+		if turn.Thinking != "" {
+			data["thinking"] = turn.Thinking
+		}
+		if len(turn.Tools) > 0 {
+			rawTools := make([]any, 0, len(turn.Tools))
+			for _, tc := range turn.Tools {
+				m := map[string]any{
+					"id":     tc.ID,
+					"name":   tc.Name,
+					"args":   tc.Args,
+					"result": tc.Result,
+					"status": tc.Status,
+				}
+				if tc.DurationMs != nil {
+					m["durationMs"] = *tc.DurationMs
+				}
+				rawTools = append(rawTools, m)
+			}
+			data["tools"] = rawTools
+		}
+		if turn.Error != "" {
+			data["error"] = turn.Error
+		}
+		if turn.Harness != "" {
+			data["harness"] = turn.Harness
+		}
+	}
+	rec, err := durable.Commit(ctx, conv, func(tx durable.Tx) (durable.EntryRecord, error) {
+		return tx.AppendEntry(conv.Id(), durable.EntryDraft{
+			Kind:  durableMessageEntryKind,
+			Model: []ai.Message{msg},
+			Data:  data,
+		})
+	})
+	if err != nil {
+		return DurableEntryView{}, fmt.Errorf("append durable assistant turn to conversation %d: %w", id, err)
+	}
 	return entryRecordToView(rec, ""), nil
 }
 
@@ -753,7 +856,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 
 func entryRecordToView(rec durable.EntryRecord, parentID string) DurableEntryView {
 	role, text, ts := extractEntryContent(rec)
-	return DurableEntryView{
+	view := DurableEntryView{
 		ID:        strconv.FormatInt(int64(rec.Id), 10),
 		Kind:      rec.Kind,
 		Role:      role,
@@ -761,6 +864,44 @@ func entryRecordToView(rec durable.EntryRecord, parentID string) DurableEntryVie
 		Timestamp: ts,
 		ParentID:  parentID,
 	}
+	if len(rec.Model) > 0 {
+		for _, m := range rec.Model {
+			if am, ok := m.(ai.AssistantMessage); ok {
+				var thoughtParts []string
+				for _, blk := range am.Content {
+					if tc, ok := blk.(ai.ThinkingContent); ok && tc.Thinking != "" {
+						thoughtParts = append(thoughtParts, tc.Thinking)
+					}
+				}
+				if len(thoughtParts) > 0 {
+					view.Thinking = strings.Join(thoughtParts, "\n")
+				}
+				if am.ErrorMessage != "" {
+					view.Error = am.ErrorMessage
+				}
+			}
+		}
+	}
+	if rec.Data != nil {
+		if raw, err := json.Marshal(rec.Data); err == nil {
+			var extra DurableAssistantTurn
+			if err := json.Unmarshal(raw, &extra); err == nil {
+				if view.Thinking == "" && extra.Thinking != "" {
+					view.Thinking = extra.Thinking
+				}
+				if len(extra.Tools) > 0 {
+					view.Tools = extra.Tools
+				}
+				if view.Error == "" && extra.Error != "" {
+					view.Error = extra.Error
+				}
+				if extra.Harness != "" {
+					view.Harness = extra.Harness
+				}
+			}
+		}
+	}
+	return view
 }
 
 func extractEntryContent(rec durable.EntryRecord) (role, text string, ts int64) {

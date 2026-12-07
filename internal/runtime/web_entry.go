@@ -449,12 +449,13 @@ html, body {
 }
 .pg-code {
   position: relative;
+  padding-top: 34px !important;
 }
 .pg-code-copy {
   position: absolute;
   top: 6px;
-  right: 6px;
-  background: var(--bg-elev);
+  right: 8px;
+  background: var(--bg);
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -973,6 +974,8 @@ export interface PiggyShell {
   registerTheme(tokens: Record<string, string>): () => void;
   registerToolCard(spec: ToolCardSpec): () => void;
   getToolCard(toolName: string): ToolCardSpec | null;
+  registerEntryRenderer(spec: { kind: string; render: (el: HTMLElement, entry: any) => void }): () => void;
+  getEntryRenderer(kind: string): ((el: HTMLElement, entry: any) => void) | null;
   registerPaletteAction(action: PaletteActionSpec): () => void;
   getPaletteActions(): Array<PaletteActionSpec & { pluginName: string }>;
   registerShortcutHelp(group: string, keys: string, description: string): () => void;
@@ -1264,6 +1267,7 @@ function createPiggyShell(): PiggyShell & {
   const listeners = new Set<(s: ShellState) => void>();
   const views = new Map<string, RegisteredView>();
   const toolCards = new Map<string, RegisteredToolCard>();
+  const entryRenderers = new Map<string, { kind: string; pluginName: string; render: (el: HTMLElement, entry: any) => void }>();
   const paletteActions = new Map<string, RegisteredPaletteAction>();
   const shortcutHelps = new Map<string, RegisteredShortcutHelp>();
   let shortcutHelpSeq = 0;
@@ -1577,6 +1581,22 @@ function createPiggyShell(): PiggyShell & {
       } catch (_) {}
     }
     return null;
+  }
+
+  function registerEntryRenderer(spec: { kind: string; render: (el: HTMLElement, entry: any) => void }): () => void {
+    const pluginName = currentPluginName;
+    const key = pluginName + "::" + spec.kind;
+    entryRenderers.set(key, { kind: spec.kind, pluginName, render: spec.render });
+    const dispose = () => { entryRenderers.delete(key); };
+    if (currentPluginDisposers) currentPluginDisposers.push(dispose);
+    return dispose;
+  }
+
+  function getEntryRenderer(kind: string): ((el: HTMLElement, entry: any) => void) | null {
+    const matches = Array.from(entryRenderers.values())
+      .filter((r) => r.kind === kind)
+      .sort((a, b) => a.pluginName.localeCompare(b.pluginName));
+    return matches.length > 0 ? matches[0].render : null;
   }
 
   function registerPaletteAction(action: PaletteActionSpec): () => void {
@@ -2500,8 +2520,11 @@ function createPiggyShell(): PiggyShell & {
       entryId: e.id ? String(e.id) : undefined,
       role: (e.role === "user" || e.role === "system" ? e.role : "assistant"),
       content: String(e.text ?? e.content ?? ""),
-      harness: state.activeHarness || "pig",
-      timestamp: String(e.timestamp || ""),
+      thinking: e.thinking ? String(e.thinking) : undefined,
+      toolCalls: Array.isArray(e.tools) ? e.tools : undefined,
+      error: e.error ? String(e.error) : undefined,
+      harness: String(e.harness || state.activeHarness || "pig"),
+      timestamp: e.timestamp ? String(e.timestamp) : "",
     }));
     setState({
       activeDurableId: id,
@@ -3864,6 +3887,8 @@ function createPiggyShell(): PiggyShell & {
     registerTheme,
     registerToolCard,
     getToolCard,
+    registerEntryRenderer,
+    getEntryRenderer,
     registerPaletteAction,
     getPaletteActions,
     registerShortcutHelp,

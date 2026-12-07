@@ -757,3 +757,115 @@ printf '%s\n' '{"type":"message_end","usage":{"input":100,"output":25}}'
 		}
 	}
 }
+
+func TestDurableTurnReplayThinkingAndTools(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script harness fixture requires POSIX /bin/sh")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	iso := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(iso, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+	fakePig := filepath.Join(binDir, "pig-replay")
+	script := `#!/bin/sh
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"Inspecting scripts/build.mjs before editing."}}'
+printf '%s\n' '{"type":"tool_execution_start","toolCallId":"tc-1","toolName":"edit","args":{"path":"scripts/build.mjs"}}'
+printf '%s\n' '{"type":"tool_execution_end","toolCallId":"tc-1","toolName":"edit","isError":false,"result":{"content":[{"type":"text","text":"-old\n+new"}]}}'
+printf '%s\n' '{"type":"tool_execution_start","toolCallId":"tc-2","toolName":"bash","args":{"command":"npm test"}}'
+printf '%s\n' '{"type":"tool_execution_end","toolCallId":"tc-2","toolName":"bash","isError":false,"result":{"content":[{"type":"text","text":"PASS 3/3"}]}}'
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"## Fixed\n\n| File | Status |\n| --- | --- |\n| build.mjs | ok |"}}'
+`
+	if err := os.WriteFile(fakePig, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig: %v", err)
+	}
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "replay-test",
+		DataDir:      filepath.Join(iso, "data"),
+		IsolatedRoot: iso,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: iso,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Create durable conversation
+	cResp, cRaw := doJSONRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/durable/conversations", map[string]any{"title": "Replay check"})
+	if cResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create conversation = %d body=%s", cResp.StatusCode, string(cRaw))
+	}
+	var created struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+	}
+	if err := json.Unmarshal(cRaw, &created); err != nil || created.Conversation.ID == "" {
+		t.Fatalf("decode created conversation: %v raw=%s", err, string(cRaw))
+	}
+
+	// Stream turn into durable conversation
+	sResp, sRaw := doJSONRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/chat/stream", map[string]any{
+		"harness":               "pig-replay",
+		"prompt":                "Fix scripts/build.mjs",
+		"durableConversationId": created.Conversation.ID,
+		"cwd":                   workDir,
+	})
+	if sResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/chat/stream = %d body=%s", sResp.StatusCode, string(sRaw))
+	}
+
+	// Reload entries from durable store and verify thinking, both tools, text, and timestamp survived
+	eResp, eRaw := doJSONRequest(t, ts.Client(), http.MethodGet, ts.URL+"/api/durable/conversations/"+created.Conversation.ID+"/entries", nil)
+	if eResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET entries = %d body=%s", eResp.StatusCode, string(eRaw))
+	}
+	var entriesPayload struct {
+		Entries []runtime.DurableEntryView `json:"entries"`
+	}
+	if err := json.Unmarshal(eRaw, &entriesPayload); err != nil {
+		t.Fatalf("decode entries: %v raw=%s", err, string(eRaw))
+	}
+	if len(entriesPayload.Entries) < 2 {
+		t.Fatalf("expected >= 2 entries (user+assistant), got %d: %s", len(entriesPayload.Entries), string(eRaw))
+	}
+	asst := entriesPayload.Entries[len(entriesPayload.Entries)-1]
+	if asst.Role != "assistant" {
+		t.Fatalf("last entry role = %q, want assistant", asst.Role)
+	}
+	if !strings.Contains(asst.Thinking, "Inspecting scripts/build.mjs") {
+		t.Fatalf("expected thinking preserved on reload, got %q", asst.Thinking)
+	}
+	if len(asst.Tools) != 2 {
+		t.Fatalf("expected 2 tools preserved on reload, got %d: %+v", len(asst.Tools), asst.Tools)
+	}
+	if asst.Tools[0].Name != "edit" || !strings.Contains(asst.Tools[0].Result, "+new") {
+		t.Fatalf("unexpected first tool: %+v", asst.Tools[0])
+	}
+	if asst.Tools[1].Name != "bash" || !strings.Contains(asst.Tools[1].Result, "PASS 3/3") {
+		t.Fatalf("unexpected second tool: %+v", asst.Tools[1])
+	}
+	if asst.Timestamp <= 0 {
+		t.Fatalf("expected positive epoch ms timestamp, got %d", asst.Timestamp)
+	}
+}

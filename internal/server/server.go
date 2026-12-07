@@ -846,6 +846,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	var assistantText strings.Builder
+	var assistantThinking strings.Builder
+	var assistantError string
+	var toolOrder []string
+	toolByID := map[string]*runtime.DurableToolCallView{}
 	thinkingLevel := strings.TrimSpace(req.ThinkingLevel)
 	if thinkingLevel != "" && len(h.ThinkingLevels) > 0 {
 		allowed := false
@@ -874,8 +878,73 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		ExtraArgs:     h.Args,
 		Interactive:   req.Interactive,
 	}, func(ev harness.StreamEvent) {
-		if ev.Type == "text_delta" && ev.Text != "" {
-			assistantText.WriteString(ev.Text)
+		switch ev.Type {
+		case "text_delta":
+			if ev.Text != "" {
+				assistantText.WriteString(ev.Text)
+			}
+		case "thinking_delta":
+			if ev.Text != "" {
+				assistantThinking.WriteString(ev.Text)
+			}
+		case "tool_start":
+			id := strings.TrimSpace(ev.ToolID)
+			if id == "" {
+				id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
+			}
+			tc, ok := toolByID[id]
+			if !ok {
+				tc = &runtime.DurableToolCallView{
+					ID:     id,
+					Name:   ev.ToolName,
+					Args:   ev.Args,
+					Status: "running",
+				}
+				toolByID[id] = tc
+				toolOrder = append(toolOrder, id)
+			} else {
+				if ev.ToolName != "" {
+					tc.Name = ev.ToolName
+				}
+				if ev.Args != "" {
+					tc.Args = ev.Args
+				}
+			}
+		case "tool_end":
+			id := strings.TrimSpace(ev.ToolID)
+			if id == "" && len(toolOrder) > 0 {
+				id = toolOrder[len(toolOrder)-1]
+			}
+			if id == "" {
+				id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
+			}
+			tc, ok := toolByID[id]
+			if !ok {
+				tc = &runtime.DurableToolCallView{ID: id, Name: ev.ToolName}
+				toolByID[id] = tc
+				toolOrder = append(toolOrder, id)
+			}
+			if ev.ToolName != "" && tc.Name == "" {
+				tc.Name = ev.ToolName
+			}
+			if ev.Result != "" {
+				tc.Result = ev.Result
+			}
+			if ev.IsError || ev.Error != "" {
+				tc.Status = "err"
+			} else {
+				tc.Status = "ok"
+			}
+			if ev.DurationMs != nil {
+				d := *ev.DurationMs
+				tc.DurationMs = &d
+			}
+		case "error":
+			if ev.Error != "" {
+				assistantError = ev.Error
+			} else if ev.Text != "" {
+				assistantError = ev.Text
+			}
 		}
 		payload, err := json.Marshal(ev)
 		if err != nil {
@@ -886,9 +955,26 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if durableConvID != "" && s.cfg.Runtime != nil {
-		if reply := strings.TrimSpace(assistantText.String()); reply != "" {
+		reply := strings.TrimSpace(assistantText.String())
+		thought := strings.TrimSpace(assistantThinking.String())
+		tools := make([]runtime.DurableToolCallView, 0, len(toolOrder))
+		for _, tid := range toolOrder {
+			if tc := toolByID[tid]; tc != nil {
+				if tc.Status == "running" {
+					tc.Status = "ok"
+				}
+				tools = append(tools, *tc)
+			}
+		}
+		if reply != "" || thought != "" || len(tools) > 0 || assistantError != "" {
 			persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_, _ = s.cfg.Runtime.AppendDurableMessage(persistCtx, durableConvID, "assistant", reply)
+			_, _ = s.cfg.Runtime.AppendDurableAssistantTurn(persistCtx, durableConvID, runtime.DurableAssistantTurn{
+				Text:     reply,
+				Thinking: thought,
+				Tools:    tools,
+				Error:    assistantError,
+				Harness:  h.ID,
+			})
 			cancel()
 		}
 	}

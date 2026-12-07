@@ -4,7 +4,7 @@ This directory tracks feature, layout, and behaviour parity between Piggy's stoc
 
 ## Running Upstream `apps/p4` Locally for Side-by-Side Comparison
 
-Keep a reusable startup script outside this repository (e.g. `/tmp/fleet-parity/start-upstream-p4.sh`):
+Keep a reusable startup script outside this repository (example path: `/tmp/example-parity/start-upstream-p4.sh`):
 
 ```bash
 #!/usr/bin/env bash
@@ -12,18 +12,18 @@ Keep a reusable startup script outside this repository (e.g. `/tmp/fleet-parity/
 set -euo pipefail
 REPO="${UPSTREAM_P4_REPO:?set UPSTREAM_P4_REPO to the upstream monorepo root}"
 PORT="${1:-18910}"
-DATA_DIR="${2:-/tmp/p4-parity-dir}"
-HOME_DIR="${3:-/tmp/p4-parity-home}"
+DATA_DIR="${2:-/tmp/example-p4-data}"
+HOME_DIR="${3:-/tmp/example-p4-home}"
 mkdir -p "$DATA_DIR" "$HOME_DIR"
 chmod 700 "$DATA_DIR"
 cd "$REPO/apps/p4"
 exec env HOME="$HOME_DIR" node --conditions=source --disable-warning=ExperimentalWarning src/bin.ts server --dir "$DATA_DIR" --port "$PORT"
 ```
 
-Start Piggy in full isolation beside it using `--isolated-root`:
+Start Piggy in full isolation beside it using `--isolated-root` (example paths):
 
 ```bash
-piggy server --isolated-root /tmp/piggy-parity-iso --cwd /tmp/piggy-parity-ws --port 18912
+piggy server --isolated-root /tmp/example-piggy-iso --cwd /tmp/example-piggy-ws --port 18912
 ```
 
 Capture dark/light × `1440×900` and `390×844` screenshots and DOM dumps against both servers for Home, Coding (empty and populated), and Admin.

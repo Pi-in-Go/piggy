@@ -2265,11 +2265,19 @@ const transcriptState: {
 	listeners: new Set(),
 };
 
+let notifyRaf: number | null = null;
 function notifyTranscript(): void {
-	for (const fn of transcriptState.listeners) {
-		try {
-			fn();
-		} catch {}
+	if (notifyRaf !== null) return;
+	const flush = () => {
+		notifyRaf = null;
+		for (const fn of transcriptState.listeners) {
+			try { fn(); } catch {}
+		}
+	};
+	if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+		notifyRaf = window.requestAnimationFrame(flush);
+	} else {
+		flush();
 	}
 }
 
@@ -3288,10 +3296,11 @@ export default defineFacet(() => {
 				}
 			};
 			mountTranscriptHeaderExts();
-			const formatShortTime = (raw?: string): { label: string; iso: string } | null => {
-				if (!raw) return null;
+			const formatShortTime = (raw?: string | number): { label: string; iso: string } | null => {
+				if (raw === undefined || raw === null || raw === "") return null;
 				try {
-					const d = new Date(raw);
+					const num = typeof raw === "number" ? raw : (/^\d{10,13}$/.test(String(raw).trim()) ? Number(raw) : NaN);
+					const d = Number.isFinite(num) ? new Date(num < 1e12 ? num * 1000 : num) : new Date(raw);
 					if (isNaN(d.getTime())) return null;
 					const now = new Date();
 					const dayStart = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -3748,20 +3757,28 @@ export default defineFacet(() => {
 						try { if (typeof h.updateMatchCount === "function") h.updateMatchCount(0, ""); } catch {}
 					}
 					const hiddenCount = Math.max(0, turns.length - visibleLimit);
+					const edgeRow = document.createElement("div");
+					edgeRow.dataset.transcriptEdge = hiddenCount > 0 ? "more" : "start";
+					edgeRow.style.cssText =
+						"display:flex;align-items:center;justify-content:center;min-height:28px;" +
+						"font-size:12px;color:var(--text-dim);";
 					if (hiddenCount > 0) {
 						const showEarlierBtn = document.createElement("button");
 						showEarlierBtn.type = "button";
-						showEarlierBtn.textContent = "Show earlier turns (" + hiddenCount + " hidden)";
+						showEarlierBtn.textContent = "Earlier messages (" + hiddenCount + " hidden)";
 						showEarlierBtn.style.cssText =
-							"align-self:center;background:var(--bg-elev);color:var(--text-muted);" +
-							"border:1px solid var(--border);border-radius:999px;padding:5px 14px;" +
+							"background:var(--bg-elev);color:var(--text-muted);" +
+							"border:1px solid var(--border);border-radius:999px;padding:4px 12px;" +
 							"font-size:12px;font-weight:600;cursor:pointer;";
 						showEarlierBtn.onclick = () => {
 							visibleLimit += 60;
 							renderTurns(true);
 						};
-						col.append(showEarlierBtn);
+						edgeRow.append(showEarlierBtn);
+					} else {
+						edgeRow.textContent = "Start of conversation";
 					}
+					col.append(edgeRow);
 
 					const startIdx = Math.max(0, turns.length - visibleLimit);
 					for (let idx = startIdx; idx < turns.length; idx++) {
@@ -3807,7 +3824,7 @@ export default defineFacet(() => {
 									: (t.status === "pending" || t.status === "running" ? "running" : "ok"),
 							}))
 							: [],
-						error: "",
+						error: m.error ? String(m.error) : "",
 					}));
 			};
 
@@ -3858,8 +3875,15 @@ export default defineFacet(() => {
 			};
 
 			const unsubShell = sh && typeof sh.subscribe === "function" ? sh.subscribe(() => syncHeader()) : undefined;
+			const onTimelineScroll = () => {
+				syncJumpLatest();
+				if (!transcriptSearchQuery.trim() && timeline.scrollTop < 120 && transcriptState.turns.length > visibleLimit) {
+					visibleLimit += 60;
+					renderTurns(true);
+				}
+			};
 			transcriptState.listeners.add(renderTurns);
-			timeline.addEventListener("scroll", syncJumpLatest, { passive: true });
+			timeline.addEventListener("scroll", onTimelineScroll, { passive: true });
 			timeline.addEventListener("click", onTimelineClick);
 			const onTranscriptHeaderRegistry = (ev: Event) => {
 				const detail = (ev as CustomEvent).detail || {};
@@ -3892,7 +3916,7 @@ export default defineFacet(() => {
 				}
 				if (typeof unsubShell === "function") unsubShell();
 				transcriptState.listeners.delete(renderTurns);
-				timeline.removeEventListener("scroll", syncJumpLatest);
+				timeline.removeEventListener("scroll", onTimelineScroll);
 				timeline.removeEventListener("click", onTimelineClick);
 				document.removeEventListener("click", onDocClick);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
@@ -4400,6 +4424,10 @@ export default defineFacet(() => {
 					return;
 				}
 				approvalDock.style.display = "flex";
+				window.requestAnimationFrame(() => {
+					const log = document.querySelector<HTMLElement>('[role="log"][aria-label="Conversation transcript"]');
+					if (log) log.scrollTop = log.scrollHeight;
+				});
 				for (const req of list) {
 					const card = document.createElement("div");
 					card.className = "pg-approval-card";

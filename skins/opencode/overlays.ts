@@ -42,6 +42,43 @@ export function renderCommandPalette(
       if (!last) { store.set({ paletteOpen: false }); return; }
       store.set({ paletteOpen: false, tabs: [...uiCur.tabs, last], closedTabs: rest, activeTabId: last.id, view: last.kind === "draft" ? "draft" : "session" });
     } },
+    { id: "cmd:fork", group: "Commands", label: "Fork session from last turn", run: async () => {
+      store.set({ paletteOpen: false });
+      const convId = st.activeDurableId || st.activeSessionId;
+      const lastUser = [...(st.messages || [])].reverse().find((m) => m.role === "user" && m.entryId);
+      if (!convId || !lastUser?.entryId || typeof shell.revertTurn !== "function") {
+        store.toast("No durable turn available to fork", "warning");
+        return;
+      }
+      try {
+        const forked = await shell.revertTurn(convId, lastUser.entryId);
+        if (forked?.id) {
+          const title = forked.title || `${st.activeSessionTitle || "Session"} (fork)`;
+          const newTab = { id: forked.id, kind: "session" as const, title, sessionId: forked.id };
+          store.set((prev) => ({
+            tabs: prev.tabs.some((t) => t.id === forked.id) ? prev.tabs : [...prev.tabs, newTab],
+            activeTabId: forked.id,
+            view: "session",
+          }));
+        }
+        store.toast("Session forked from turn", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    } },
+    { id: "cmd:export", group: "Commands", label: "Export session as Markdown", run: () => {
+      store.set({ paletteOpen: false });
+      const msgs = st.messages || [];
+      const md = msgs.map((m) => `## ${m.role === "user" ? "User" : "Assistant"}\n\n${m.content || ""}`).join("\n\n---\n\n");
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(st.activeSessionTitle || "session").replace(/[^a-zA-Z0-9._-]+/g, "-")}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      store.toast("Session exported as Markdown", "success");
+    } },
   ];
   if (ui.terminalSupported) {
     commands.push({

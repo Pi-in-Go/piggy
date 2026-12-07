@@ -1810,6 +1810,7 @@ export const OPENCODE_SKIN_CSS = `
 [data-skin="opencode.app"] .oc-chord-hint { position: fixed; right: 16px; bottom: 16px; z-index: 130; padding: 6px 10px; border-radius: 8px; background: var(--v2-background-bg-layer-01); border: 1px solid var(--v2-border-border-base); box-shadow: var(--v2-elevation-floating); font-size: 12px; font-weight: 530; color: var(--v2-text-text-base); display: inline-flex; align-items: center; gap: 6px; }
 [data-skin="opencode.app"] .oc-tab[data-dragging="true"] { opacity: 0.45; }
 [data-skin="opencode.app"] .oc-tab[data-drop-target="true"] { box-shadow: inset 2px 0 0 var(--v2-background-bg-accent); }
+[data-skin="opencode.app"] .oc-details-tokens { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--v2-border-border-muted); font-size: 12px; color: var(--v2-text-text-base); font-variant-numeric: tabular-nums; }
 [data-skin="opencode.app"] .oc-palette-empty { padding: 24px; text-align: center; color: var(--v2-text-text-faint); font-size: 13px; }
 
 /* Responsive breakpoints: tablet <=1023px, mobile <=767px */
@@ -1864,17 +1865,17 @@ export const OPENCODE_SKIN_CSS = `
     padding-top: 122px;
   }
   [data-skin="opencode.app"] .oc-chrome-root {
-    display: none;
+    height: 44px;
+    padding: 0 12px;
   }
   [data-skin="opencode.app"] .oc-shell {
-    --shell-inline-inset: 0px;
-    --shell-top-inset: 0px;
-    --shell-bottom-inset: 0px;
-    height: 100dvh;
+    --shell-inline-inset: 2px;
+    --shell-top-inset: 2px;
+    --shell-bottom-inset: 2px;
+    height: calc(100dvh - 44px);
   }
   [data-skin="opencode.app"] .oc-panel {
-    border-radius: 0;
-    border: 0;
+    border-radius: 10px 10px 0 0;
   }
   [data-skin="opencode.app"] .oc-sidebar {
     display: none;
@@ -1883,11 +1884,15 @@ export const OPENCODE_SKIN_CSS = `
     display: none;
   }
   [data-skin="opencode.app"] .oc-session-header {
-    height: 44px;
-    padding: 0 12px;
+    height: 40px;
+    padding: 0 14px;
   }
   [data-skin="opencode.app"] .oc-msg-user-bubble {
     background: var(--v2-background-bg-layer-02);
+    max-width: 78%;
+  }
+  [data-skin="opencode.app"] .oc-msg-user-meta {
+    display: none;
   }
   [data-skin="opencode.app"] .oc-timeline-scroll {
     padding: 12px 14px 12px;

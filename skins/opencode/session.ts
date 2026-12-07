@@ -1006,6 +1006,21 @@ export function renderSessionScreen(
         store.toast("Response copied", "success");
       };
       actions.appendChild(copyBtn);
+      const quoteBtn = document.createElement("button");
+      quoteBtn.type = "button";
+      quoteBtn.className = "oc-tb-btn";
+      quoteBtn.setAttribute("aria-label", "Quote to composer");
+      quoteBtn.title = "Quote selection (or response) into composer";
+      quoteBtn.innerHTML = iconSvg("speech-bubble", 14);
+      quoteBtn.onclick = () => {
+        const sel = (window.getSelection()?.toString() || "").trim();
+        const snippet = sel || (msg.content || "").split("\n").slice(0, 4).join("\n").trim();
+        if (!snippet) return;
+        const quoted = snippet.split("\n").map((l) => `> ${l}`).join("\n") + "\n\n";
+        store.set((p) => ({ composerText: p.composerText ? `${p.composerText}\n${quoted}` : quoted }));
+        store.toast("Quoted into composer", "info");
+      };
+      actions.appendChild(quoteBtn);
       const usageParts: string[] = [];
       if (msg.tokens && (msg.tokens.input || msg.tokens.output)) {
         usageParts.push(`${msg.tokens.input || 0} in / ${msg.tokens.output || 0} out`);
@@ -1148,7 +1163,14 @@ export function renderSessionScreen(
       ].filter(Boolean);
       content.innerHTML = `<div class="oc-muted-sm">${lines.join("<br/>")}</div>`;
     } else {
-      content.innerHTML = `<div class="oc-muted-sm">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>`;
+      const tok = st.sessionTokens;
+      const tokLines: string[] = [];
+      if (tok && (tok.input || tok.output || tok.cacheRead || tok.cacheWrite)) {
+        tokLines.push(
+          `<div class="oc-details-tokens" data-opencode-session-tokens="1">Session tokens: ${(tok.input || 0).toLocaleString()} in · ${(tok.output || 0).toLocaleString()} out${tok.cacheRead ? ` · ${tok.cacheRead.toLocaleString()} cache read` : ""}</div>`
+        );
+      }
+      content.innerHTML = `<div class="oc-muted-sm">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>${tokLines.join("")}`;
     }
     side.appendChild(content);
     split.appendChild(side);

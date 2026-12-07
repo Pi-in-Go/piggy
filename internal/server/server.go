@@ -265,6 +265,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/providers", s.guardMutation(s.handleProviders))
 	s.mux.HandleFunc("/api/things", s.guardMutation(s.handleThings))
 	s.mux.HandleFunc("/api/things/", s.guardMutation(s.handleThings))
+	s.mux.HandleFunc("/api/coding/projects", s.guardMutation(s.handleCodingProjects))
+	s.mux.HandleFunc("/api/coding/projects/", s.guardMutation(s.handleCodingProjectItem))
+	s.mux.HandleFunc("/api/things/managed", s.guardMutation(s.handleThingsManaged))
+	s.mux.HandleFunc("/api/things/locate", s.handleThingsLocate)
+	s.mux.HandleFunc("/api/control/plugins", s.handleControlPlugins)
+	s.mux.HandleFunc("/api/coding/active-sessions", s.handleCodingActiveSessions)
+	s.mux.HandleFunc("/api/coding/read-at", s.guardMutation(s.handleCodingReadAt))
 	s.mux.HandleFunc("/api/tools", s.guardMutation(s.handleTools))
 	s.mux.HandleFunc("/api/backup/export", s.handleBackupExport)
 	s.mux.HandleFunc("/api/backup/import", s.guardMutation(s.handleBackupImport))
@@ -663,6 +670,50 @@ func (s *Server) resolveRequestCWD(raw string) string {
 	return fallback
 }
 
+// resolveStrictRequestCWD resolves raw against the current workspace root and recent workspaces,
+// returning ("", false) instead of falling back when raw is inaccessible or outside opened workspaces.
+func (s *Server) resolveStrictRequestCWD(raw string) (string, bool) {
+	fallback := s.currentCWD()
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback, true
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	allowedRoots := []string{fallback}
+	for _, rec := range s.listRecentWorkspaces(fallback) {
+		if rec.Path != "" {
+			allowedRoots = append(allowedRoots, rec.Path)
+		}
+	}
+	for _, root := range allowedRoots {
+		if root == "" {
+			continue
+		}
+		rAbs, err := filepath.Abs(root)
+		if err != nil {
+			continue
+		}
+		if rEval, err := filepath.EvalSymlinks(rAbs); err == nil {
+			rAbs = rEval
+		}
+		if pathWithinDir(resolved, rAbs) {
+			return filepath.Clean(resolved), true
+		}
+	}
+	return "", false
+}
+
 func (s *Server) listRecentWorkspaces(current string) []runtime.RecentWorkspace {
 	if s.cfg.Runtime != nil {
 		return s.cfg.Runtime.ListRecentWorkspaces(current)
@@ -1031,12 +1082,18 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	effectiveCWD := strings.TrimSpace(req.CWD)
+	if effectiveCWD == "" && durableConvID != "" && s.cfg.Runtime != nil {
+		cwdCtx, cwdCancel := context.WithTimeout(r.Context(), 3*time.Second)
+		effectiveCWD = s.cfg.Runtime.DurableConversationCWD(cwdCtx, durableConvID)
+		cwdCancel()
+	}
 	_ = s.runner.Run(runCtx, harness.RunRequest{
 		RunID:         runID,
 		HarnessID:     h.ID,
 		BinaryPath:    h.BinaryPath,
 		Prompt:        req.Prompt,
-		CWD:           s.resolveRequestCWD(req.CWD),
+		CWD:           s.resolveRequestCWD(effectiveCWD),
 		SessionPath:   strings.TrimSpace(req.SessionPath),
 		Model:         strings.TrimSpace(req.Model),
 		ThinkingLevel: thinkingLevel,
@@ -1228,9 +1285,18 @@ func (s *Server) handleDurableConversations(w http.ResponseWriter, r *http.Reque
 		if r.Body != nil {
 			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req)
 		}
+		cwd := s.currentCWD()
+		if explicit := strings.TrimSpace(req.CWD); explicit != "" {
+			resolved, ok := s.resolveStrictRequestCWD(explicit)
+			if !ok {
+				writeJSONError(w, http.StatusForbidden, "folder is not accessible inside opened workspaces")
+				return
+			}
+			cwd = resolved
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		conv, err := s.cfg.Runtime.CreateDurableConversation(ctx, req.Title, s.resolveRequestCWD(req.CWD))
+		conv, err := s.cfg.Runtime.CreateDurableConversation(ctx, req.Title, cwd)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return

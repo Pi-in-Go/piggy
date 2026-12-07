@@ -1258,6 +1258,216 @@ html, body {
   background: var(--bg-hover);
   color: var(--accent);
 }
+/* PaneLayout phone chips, pointer drag ghost & drop preview (apps/p4/plugins/layout/pane-chips.module.css:4-38, pane-drag.ts) */
+.pg-pane-chips-form {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pg-pane-chips-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.pg-pane-chips-bar::-webkit-scrollbar {
+  display: none;
+}
+.pg-pane-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pg-pane-chip[data-active] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pg-pane-chip-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 1px 0;
+}
+.pg-pane-chip-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.75;
+}
+.pg-pane-chips-body {
+  container-type: inline-size;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  touch-action: pan-y pinch-zoom;
+  background: var(--bg);
+}
+.pg-pane-chips-body * {
+  touch-action: pan-y pinch-zoom;
+}
+.pg-pane-ghost {
+  position: fixed;
+  z-index: 80;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--bg-elev);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transform: translate(10px, 10px);
+}
+.pg-pane-drop-overlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 20;
+  background: var(--accent-soft);
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.pg-pane-tab-insert {
+  width: 2px;
+  height: 22px;
+  background: var(--accent);
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+/* Coding project screen & New project form (apps/p4/plugins/coding/project-screen.tsx, new-project.tsx) */
+.pg-project-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 22px;
+  max-width: 720px;
+}
+.pg-project-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pg-project-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-project-folder {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+}
+.pg-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pg-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pg-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pg-form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pg-form-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.pg-form-input:focus {
+  border-color: var(--accent);
+}
+.pg-form-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.pg-btn-primary {
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pg-btn-secondary {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-btn-danger {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--err);
+  background: transparent;
+  color: var(--err);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-sign-out-error {
+  margin: 4px 0 0;
+  color: var(--err);
+  font-size: 11.5px;
+}
 `
 
 const piggyWebAPITS = `// @piggy/app/v1/web — Browser Plugin API for Piggy Chord AppWeb.
@@ -1306,6 +1516,7 @@ export interface DurableConversation {
   id: string;
   parentId?: string;
   forkEntryId?: string;
+  cwd?: string;
   entryCount: number;
   createdAt?: string;
   updatedAt?: string;
@@ -2061,6 +2272,270 @@ export function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+// Pane tree model (upstream apps/p4/plugins/layout/tree.ts:8-330).
+export type PaneEdge = "left" | "right" | "top" | "bottom";
+export interface PaneSplit {
+  readonly kind: "split";
+  readonly direction: "row" | "column";
+  readonly children: readonly PaneNode[];
+  readonly sizes: readonly number[];
+}
+export interface PaneGroup {
+  readonly kind: "group";
+  readonly id: string;
+  readonly tabs: readonly string[];
+  readonly active: string | null;
+}
+export type PaneNode = PaneSplit | PaneGroup;
+export const PANE_MIN_SHARE = 0.1;
+
+export function paneTree(panes: readonly string[]): PaneGroup {
+  return { kind: "group", id: "g1", tabs: [...panes], active: panes[0] ?? null };
+}
+export function panesOf(tree: PaneNode): string[] {
+  return tree.kind === "group" ? [...tree.tabs] : tree.children.flatMap(panesOf);
+}
+export function groupsOf(tree: PaneNode): PaneGroup[] {
+  return tree.kind === "group" ? [tree] : tree.children.flatMap(groupsOf);
+}
+export function groupOf(tree: PaneNode, pane: string): PaneGroup | undefined {
+  return groupsOf(tree).find((g) => g.tabs.includes(pane));
+}
+function mapPaneGroups(tree: PaneNode, fn: (g: PaneGroup) => PaneGroup): PaneNode {
+  if (tree.kind === "group") return fn(tree);
+  return { ...tree, children: tree.children.map((c) => mapPaneGroups(c, fn)) };
+}
+function nextPaneGroupId(tree: PaneNode): string {
+  const used = new Set(groupsOf(tree).map((g) => g.id));
+  let n = 1;
+  while (used.has("g" + n)) n++;
+  return "g" + n;
+}
+function tidyPaneTree(node: PaneNode): PaneNode | undefined {
+  if (node.kind === "group") return node.tabs.length === 0 ? undefined : node;
+  const children: PaneNode[] = [];
+  const sizes: number[] = [];
+  for (let i = 0; i < node.children.length; i++) {
+    const kept = tidyPaneTree(node.children[i]);
+    if (!kept) continue;
+    const share = node.sizes[i] ?? 1 / node.children.length;
+    if (kept.kind === "split" && kept.direction === node.direction) {
+      for (let j = 0; j < kept.children.length; j++) {
+        children.push(kept.children[j]);
+        sizes.push(share * (kept.sizes[j] ?? 1 / kept.children.length));
+      }
+    } else {
+      children.push(kept);
+      sizes.push(share);
+    }
+  }
+  if (children.length === 0) return undefined;
+  if (children.length === 1) return children[0];
+  const total = sizes.reduce((a, b) => a + b, 0) || 1;
+  return { kind: "split", direction: node.direction, children, sizes: sizes.map((s) => s / total) };
+}
+function removePaneTab(tree: PaneNode, pane: string): PaneNode {
+  return mapPaneGroups(tree, (g) => {
+    const idx = g.tabs.indexOf(pane);
+    if (idx === -1) return g;
+    const tabs = g.tabs.filter((t) => t !== pane);
+    const active = g.active === pane ? (tabs[idx] ?? tabs[idx - 1] ?? null) : g.active;
+    return { ...g, tabs, active };
+  });
+}
+function insertPaneTab(tree: PaneNode, groupId: string, pane: string, index: number): PaneNode {
+  return mapPaneGroups(tree, (g) => {
+    if (g.id !== groupId) return g;
+    const tabs = [...g.tabs];
+    const at = Math.max(0, Math.min(index, tabs.length));
+    tabs.splice(at, 0, pane);
+    return { ...g, tabs, active: pane };
+  });
+}
+function splitPaneGroup(tree: PaneNode, groupId: string, pane: string, edge: PaneEdge): PaneNode {
+  const newGroup: PaneGroup = { kind: "group", id: nextPaneGroupId(tree), tabs: [pane], active: pane };
+  const direction: "row" | "column" = edge === "left" || edge === "right" ? "row" : "column";
+  const first = edge === "left" || edge === "top";
+  const replace = (n: PaneNode): PaneNode => {
+    if (n.kind === "group") {
+      if (n.id !== groupId) return n;
+      return { kind: "split", direction, children: first ? [newGroup, n] : [n, newGroup], sizes: [0.5, 0.5] };
+    }
+    return { ...n, children: n.children.map(replace) };
+  };
+  return tidyPaneTree(replace(tree)) ?? newGroup;
+}
+export function activatePane(tree: PaneNode, pane: string): PaneNode {
+  return mapPaneGroups(tree, (g) => (g.tabs.includes(pane) ? { ...g, active: pane } : g));
+}
+export function openPane(tree: PaneNode, pane: string, anchor: string): PaneNode {
+  if (groupOf(tree, pane) !== undefined) return activatePane(tree, pane);
+  const beside = groupsOf(tree).find((g) => !g.tabs.includes(anchor));
+  if (beside !== undefined) return insertPaneTab(tree, beside.id, pane, beside.tabs.length);
+  const target = groupOf(tree, anchor) ?? groupsOf(tree)[0];
+  if (target === undefined) return paneTree([pane]);
+  return splitPaneGroup(tree, target.id, pane, "right");
+}
+export function closePane(tree: PaneNode, pane: string): PaneNode {
+  return tidyPaneTree(removePaneTab(tree, pane)) ?? { kind: "group", id: "g1", tabs: [], active: null };
+}
+export function movePane(tree: PaneNode, pane: string, groupId: string, index: number): PaneNode {
+  const source = groupOf(tree, pane);
+  if (!source || groupsOf(tree).every((g) => g.id !== groupId)) return tree;
+  if (source.id === groupId) {
+    const tabs = source.tabs.filter((t) => t !== pane);
+    const at = Math.max(0, Math.min(index > source.tabs.indexOf(pane) ? index - 1 : index, tabs.length));
+    tabs.splice(at, 0, pane);
+    return mapPaneGroups(tree, (g) => (g.id === groupId ? { ...g, tabs, active: pane } : g));
+  }
+  const without = tidyPaneTree(removePaneTab(tree, pane));
+  return without === undefined ? paneTree([pane]) : insertPaneTab(without, groupId, pane, index);
+}
+export function splitPane(tree: PaneNode, pane: string, groupId: string, edge: PaneEdge): PaneNode {
+  const source = groupOf(tree, pane);
+  if (!source || (source.id === groupId && source.tabs.length === 1)) return tree;
+  if (groupsOf(tree).every((g) => g.id !== groupId)) return tree;
+  const without = tidyPaneTree(removePaneTab(tree, pane));
+  return without === undefined ? paneTree([pane]) : splitPaneGroup(without, groupId, pane, edge);
+}
+export function resizeSplit(tree: PaneNode, path: readonly number[], index: number, delta: number): PaneNode {
+  const atPath = (n: PaneNode, p: readonly number[]): PaneNode => {
+    if (p.length === 0) {
+      if (n.kind !== "split" || index < 0 || index + 1 >= n.sizes.length) return n;
+      const before = n.sizes[index];
+      const after = n.sizes[index + 1];
+      const least = Math.min(PANE_MIN_SHARE, before, after);
+      let nextBefore = before;
+      let nextAfter = after;
+      if (delta > 0) {
+        const room = after - least;
+        if (room <= 0) return n;
+        const move = Math.min(delta, room);
+        nextBefore = before + move;
+        nextAfter = move >= room ? least : after - move;
+      } else if (delta < 0) {
+        const room = before - least;
+        if (room <= 0) return n;
+        const move = Math.min(-delta, room);
+        nextAfter = after + move;
+        nextBefore = move >= room ? least : before - move;
+      } else {
+        return n;
+      }
+      const sizes = [...n.sizes];
+      sizes[index] = nextBefore;
+      sizes[index + 1] = nextAfter;
+      return { ...n, sizes };
+    }
+    if (n.kind !== "split") return n;
+    const idx = p[0];
+    if (idx < 0 || idx >= n.children.length) return n;
+    const nextChild = atPath(n.children[idx], p.slice(1));
+    if (nextChild === n.children[idx]) return n;
+    const children = [...n.children];
+    children[idx] = nextChild;
+    return { ...n, children };
+  };
+  return atPath(tree, path);
+}
+export function keepPanes(tree: PaneNode, keep: (pane: string) => boolean): PaneNode | null {
+  const pruned = mapPaneGroups(tree, (g) => {
+    const tabs = g.tabs.filter(keep);
+    if (tabs.length === g.tabs.length) return g;
+    const active = g.active !== null && tabs.includes(g.active) ? g.active : (tabs[0] ?? null);
+    return { ...g, tabs, active };
+  });
+  return tidyPaneTree(pruned) ?? null;
+}
+export function samePaneTree(a: PaneNode, b: PaneNode): boolean {
+  if (a === b) return true;
+  if (a.kind === "group" || b.kind === "group") {
+    return a.kind === "group" && b.kind === "group" && a.id === b.id && a.active === b.active &&
+      a.tabs.length === b.tabs.length && a.tabs.every((t, i) => t === b.tabs[i]);
+  }
+  return a.direction === b.direction && a.children.length === b.children.length &&
+    a.sizes.every((s, i) => s === b.sizes[i]) &&
+    a.children.every((c, i) => samePaneTree(c, b.children[i]));
+}
+
+// Per-person LRU GridStore (upstream apps/p4/plugins/layout/grid-store.ts:24-132).
+export class GridStore {
+  private storage: Storage | undefined;
+  private now: () => number;
+  private pageOnly = new Map<string, { lastUse: number; grid: any }>();
+  constructor(storage?: Storage, now: () => number = () => Date.now()) {
+    this.storage = storage;
+    this.now = now;
+  }
+  private recordName(person: string, key: string): string {
+    return "p4.grid." + person + "." + key;
+  }
+  private stored(name: string): { lastUse: number; grid: any } | undefined {
+    try {
+      const text = this.storage?.getItem(name);
+      if (!text) return undefined;
+      const rec = JSON.parse(text);
+      if (typeof rec !== "object" || rec === null) return undefined;
+      return typeof rec.lastUse === "number" && rec.grid !== undefined ? { lastUse: rec.lastUse, grid: rec.grid } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  peek(person: string, key: string): any {
+    const name = this.recordName(person, key);
+    return (this.pageOnly.get(name) ?? this.stored(name))?.grid;
+  }
+  read(person: string, key: string): any {
+    const grid = this.peek(person, key);
+    if (grid !== undefined) this.write(person, key, grid);
+    return grid;
+  }
+  write(person: string, key: string, grid: any): void {
+    const name = this.recordName(person, key);
+    const text = JSON.stringify({ lastUse: this.now(), grid });
+    if (this.storage && this.fits(person, name, text)) {
+      this.pageOnly.delete(name);
+    } else {
+      this.pageOnly.set(name, { lastUse: this.now(), grid });
+    }
+  }
+  drop(person: string, key: string): void {
+    const name = this.recordName(person, key);
+    this.pageOnly.delete(name);
+    try { this.storage?.removeItem(name); } catch {}
+  }
+  private tryWrite(name: string, text: string): "written" | "full" | "refused" {
+    try {
+      this.storage!.setItem(name, text);
+      return "written";
+    } catch (err: any) {
+      return err && err.name === "QuotaExceededError" ? "full" : "refused";
+    }
+  }
+  private fits(person: string, name: string, text: string): boolean {
+    const first = this.tryWrite(name, text);
+    if (first !== "full") return first === "written";
+    const prefix = "p4.grid." + person + ".";
+    const victims: Array<{ name: string; lastUse: number }> = [];
+    for (let i = 0; i < this.storage!.length; i++) {
+      const k = this.storage!.key(i);
+      if (!k || k === name || !k.startsWith(prefix)) continue;
+      victims.push({ name: k, lastUse: this.stored(k)?.lastUse ?? 0 });
+    }
+    victims.sort((a, b) => a.lastUse - b.lastUse);
+    const evicted: Array<[string, string]> = [];
+    for (const v of victims) {
+      const old = this.storage!.getItem(v.name);
+      if (old === null) continue;
+      this.storage!.removeItem(v.name);
+      evicted.push([v.name, old]);
+      if (this.tryWrite(name, text) === "written") return true;
+    }
+    for (const [k, old] of evicted) this.tryWrite(k, old);
+    return false;
+  }
 }
 `
 
@@ -3528,6 +4003,7 @@ function createPiggyShell(): PiggyShell & {
       activeSessionId: id,
       activeSessionPath: null,
       activeSessionTitle: title,
+      ...(existing?.cwd ? { cwd: existing.cwd } : {}),
       loadingSession: true,
       sessionStartedAt: existing?.createdAt ? new Date(existing.createdAt).toISOString() : undefined,
       parentSessionId: existing?.parentId ? String(existing.parentId) : undefined,
@@ -3973,12 +4449,23 @@ function createPiggyShell(): PiggyShell & {
     return null;
   }
 
+  const gridStore = new piggyWebAPI.GridStore(typeof localStorage !== "undefined" ? localStorage : undefined);
+  const GRID_PERSON = "owner";
+  const GRID_ADMIN_KEY = "admin.layout";
+
   function loadAdminLayout(): AdminPaneNode {
     try {
+      // Upstream apps/p4/plugins/layout/grid-store.ts:36-46 per-person LRU record, with legacy fallback.
+      const stored = gridStore.read(GRID_PERSON, GRID_ADMIN_KEY);
+      const parsed = sanitizeAdminNode(stored);
+      if (parsed) return parsed;
       const raw = localStorage.getItem(ADMIN_LAYOUT_KEY);
       if (raw) {
-        const parsed = sanitizeAdminNode(JSON.parse(raw));
-        if (parsed) return parsed;
+        const legacy = sanitizeAdminNode(JSON.parse(raw));
+        if (legacy) {
+          gridStore.write(GRID_PERSON, GRID_ADMIN_KEY, legacy);
+          return legacy;
+        }
       }
     } catch (_) {}
     return defaultAdminLayout();
@@ -3986,6 +4473,7 @@ function createPiggyShell(): PiggyShell & {
 
   function saveAdminLayout(node: AdminPaneNode) {
     try {
+      gridStore.write(GRID_PERSON, GRID_ADMIN_KEY, node);
       localStorage.setItem(ADMIN_LAYOUT_KEY, JSON.stringify(node));
     } catch (_) {}
   }
@@ -4625,6 +5113,204 @@ function createPiggyShell(): PiggyShell & {
     return leafEl;
   }
 
+  function collectAdminTabsInOrder(node: AdminPaneNode): string[] {
+    if (node.type === "leaf") return [...node.tabs];
+    return [...collectAdminTabsInOrder(node.a), ...collectAdminTabsInOrder(node.b)];
+  }
+
+  // Phone PaneChips + sideways swipe (upstream apps/p4/plugins/layout/pane-chips.tsx:17-134).
+  function renderAdminPhoneChips(paneHost: HTMLElement, insViews: RegisteredView[]) {
+    const openIds = Array.from(new Set(collectAdminTabsInOrder(adminLayout)));
+    const shownId = openIds.includes(activeAdminTab) ? activeAdminTab : (openIds[0] || ADMIN_TAB_IDS[0]);
+    activeAdminTab = shownId;
+    const shownIndex = openIds.indexOf(shownId);
+
+    const form = document.createElement("div");
+    form.className = "pg-pane-chips-form";
+    form.dataset.paneLayout = "";
+
+    const chipsBar = document.createElement("div");
+    chipsBar.className = "pg-pane-chips-bar";
+    chipsBar.dataset.paneChips = "";
+    chipsBar.setAttribute("role", "tablist");
+    chipsBar.setAttribute("aria-label", "Tabs");
+
+    const goToTab = (id: string) => {
+      if (id === shownId) return;
+      activeAdminTab = id;
+      const res = focusTabInLayout(adminLayout, id);
+      if (res.found) setAdminLayout(res.node);
+      else scheduleRender();
+    };
+
+    for (const id of openIds) {
+      const def = ADMIN_TABS.find((t) => t.id === id);
+      if (!def) continue;
+      const chip = document.createElement("div");
+      chip.className = "pg-pane-chip";
+      chip.dataset.paneChip = id;
+      if (id === shownId) chip.dataset.active = "";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pg-pane-chip-btn";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", id === shownId ? "true" : "false");
+      btn.textContent = def.label;
+      btn.onclick = () => goToTab(id);
+      chip.append(btn);
+      if (openIds.length > 1) {
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "pg-pane-chip-close";
+        closeBtn.dataset.paneClose = id;
+        closeBtn.setAttribute("aria-label", "Close " + def.label);
+        closeBtn.textContent = "×";
+        closeBtn.onclick = () => {
+          const removeFrom = (n: AdminPaneNode): AdminPaneNode | null => {
+            if (n.type === "leaf") {
+              if (!n.tabs.includes(id)) return n;
+              const remaining = n.tabs.filter((t) => t !== id);
+              if (remaining.length === 0) return null;
+              return { ...n, tabs: remaining, activeTab: n.activeTab === id ? remaining[0] : n.activeTab };
+            }
+            const a = removeFrom(n.a);
+            const b = removeFrom(n.b);
+            if (!a && !b) return null;
+            if (!a) return b;
+            if (!b) return a;
+            return { ...n, a, b };
+          };
+          const next = removeFrom(adminLayout);
+          if (next) setAdminLayout(next);
+        };
+        chip.append(closeBtn);
+      }
+      chipsBar.append(chip);
+    }
+
+    const body = document.createElement("div");
+    body.className = "pg-pane-chips-body";
+    body.dataset.pane = shownId;
+    body.dataset.paneBody = "";
+
+    // Sideways touch/pen swipe (60px threshold, |dx| > 1.5*|dy|, innermost layout only; pane-chips.tsx:90-134).
+    let swipeStart: { id: number; x: number; y: number } | undefined;
+    body.addEventListener("pointerdown", (ev: PointerEvent) => {
+      if (ev.pointerType === "mouse") return;
+      const targetEl = ev.target instanceof Element ? ev.target : null;
+      if (targetEl?.closest("[data-pane-layout]") !== form) return;
+      for (let at: Element | null = targetEl; at !== null && at !== body; at = at.parentElement) {
+        const ta = getComputedStyle(at).touchAction;
+        if (ta === "none" || ta === "pan-x") return;
+      }
+      swipeStart = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    });
+    body.addEventListener("pointerup", (ev: PointerEvent) => {
+      const from = swipeStart;
+      swipeStart = undefined;
+      if (!from || from.id !== ev.pointerId) return;
+      const dx = ev.clientX - from.x;
+      const dy = ev.clientY - from.y;
+      if (Math.abs(dx) >= 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+        const neighbour = openIds[shownIndex + (dx < 0 ? 1 : -1)];
+        if (neighbour !== undefined) goToTab(neighbour);
+      }
+    });
+    body.addEventListener("pointercancel", () => {
+      swipeStart = undefined;
+    });
+
+    const activeTabDef = ADMIN_TABS.find((t) => t.id === shownId) || ADMIN_TABS[0];
+    if (activeTabDef.codingTab) {
+      (globalThis as any).__piggyCodingTab = activeTabDef.codingTab;
+    }
+    const chosen = insViews.find((v) => v.id === activeTabDef.viewId) || insViews[0];
+    if (chosen) {
+      const cleanupKey = "adminPane::phone::" + chosen.id;
+      const hostEl = document.createElement("div");
+      hostEl.className = "pg-slot-view";
+      hostEl.dataset.viewId = chosen.id;
+      hostEl.dataset.plugin = chosen.pluginName;
+      body.appendChild(hostEl);
+      try {
+        const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
+        if (typeof cleanup === "function") renderCleanups.set(cleanupKey, cleanup);
+      } catch (err) {
+        hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
+      }
+    } else {
+      body.appendChild(piggyWebAPI.createNoView());
+    }
+
+    form.append(chipsBar, body);
+    paneHost.appendChild(form);
+    requestAnimationFrame(() => {
+      chipsBar.querySelector("[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
+
+  // Upstream apps/p4/plugins/admin/admin-app.tsx:143-166 & things/settings-view.tsx:76-95,216:
+  // On a phone (<48rem), PaneChips renders only when a tab is explicitly opened (route.value?.kind === "tab"),
+  // otherwise the root settings/admin view shows collapsible sections without chips.
+  let phoneAdminTabOpen = false;
+
+  function renderAdminPhoneSettings(paneHost: HTMLElement, insViews: RegisteredView[]) {
+    const list = document.createElement("div");
+    list.dataset.thingsSettings = "narrow";
+    list.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:4px 0;";
+    for (let i = 0; i < ADMIN_TABS.length; i++) {
+      const tabDef = ADMIN_TABS[i];
+      const det = document.createElement("details");
+      det.dataset.thingsSection = tabDef.id;
+      if (i === 0) det.open = true;
+      det.style.cssText = "border-bottom:1px solid var(--border);padding:8px 0;";
+      const sum = document.createElement("summary");
+      sum.dataset.thingsSectionToggle = tabDef.id;
+      sum.textContent = tabDef.label;
+      sum.style.cssText = "cursor:pointer;font-size:14px;font-weight:600;color:var(--text);list-style:none;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;";
+      const openTabBtn = document.createElement("button");
+      openTabBtn.type = "button";
+      openTabBtn.textContent = "Open tab";
+      openTabBtn.style.cssText = "border:1px solid var(--border);background:transparent;color:var(--text-muted);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
+      openTabBtn.onclick = (ev: MouseEvent) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeAdminTab = tabDef.id;
+        phoneAdminTabOpen = true;
+        scheduleRender();
+      };
+      sum.append(openTabBtn);
+      det.append(sum);
+      const body = document.createElement("div");
+      body.dataset.thingsSectionFields = tabDef.id;
+      body.style.cssText = "padding:8px 2px 4px;";
+      const mountBody = () => {
+        if (body.childElementCount > 0) return;
+        if (tabDef.codingTab) (globalThis as any).__piggyCodingTab = tabDef.codingTab;
+        const chosen = insViews.find((v) => v.id === tabDef.viewId);
+        if (chosen) {
+          const hostEl = document.createElement("div");
+          hostEl.className = "pg-slot-view";
+          hostEl.dataset.viewId = chosen.id;
+          body.appendChild(hostEl);
+          try {
+            const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
+            if (typeof cleanup === "function") renderCleanups.set("adminPane::narrow::" + tabDef.id, cleanup);
+          } catch (err) {
+            hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
+          }
+        }
+      };
+      if (det.open) mountBody();
+      det.addEventListener("toggle", () => {
+        if (det.open) mountBody();
+      });
+      det.append(body);
+      list.append(det);
+    }
+    paneHost.appendChild(list);
+  }
+
   function renderAdminRoute(container: HTMLElement) {
     disposeAdminPaneCleanups();
     container.innerHTML = "";
@@ -4642,8 +5328,27 @@ function createPiggyShell(): PiggyShell & {
     const paneHost = document.createElement("div");
     paneHost.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;";
     const insViews = getViews("inspector");
-    const totalLeaves = countLeaves(adminLayout);
-    paneHost.appendChild(renderAdminPaneNode(adminLayout, insViews, totalLeaves));
+    const narrow = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)").matches : window.innerWidth < 768;
+    if (narrow) {
+      if (phoneAdminTabOpen) {
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.dataset.adminToTree = "";
+        backBtn.textContent = "← Sections";
+        backBtn.style.cssText = "border:1px solid var(--border);background:transparent;color:var(--text-muted);border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+        backBtn.onclick = () => {
+          phoneAdminTabOpen = false;
+          scheduleRender();
+        };
+        head.append(backBtn);
+        renderAdminPhoneChips(paneHost, insViews);
+      } else {
+        renderAdminPhoneSettings(paneHost, insViews);
+      }
+    } else {
+      const totalLeaves = countLeaves(adminLayout);
+      paneHost.appendChild(renderAdminPaneNode(adminLayout, insViews, totalLeaves));
+    }
 
     wrap.append(head, paneHost);
     container.appendChild(wrap);

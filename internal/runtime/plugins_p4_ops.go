@@ -105,7 +105,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4AdminWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4AdminWebTS = `import { createNotAvailable, defineFacet, registerView, getShell } from "@piggy/app/v1/web";
 
 export default defineFacet(() => {
 	return registerView({
@@ -195,13 +195,40 @@ export default defineFacet(() => {
 				refreshBtn.disabled = true;
 				content.textContent = "Loading runtime diagnostics...";
 				try {
-					const [rt, health, workers] = await Promise.all([
+					const [rt, health, workers, ctrl] = await Promise.all([
 						fetchJSON("/api/runtime"),
 						fetchJSON("/api/health"),
 						fetchJSON("/api/workers").catch(() => null),
+						fetchJSON("/api/control/plugins").catch(() => null),
 					]);
 					if (disposed) return;
 					content.innerHTML = "";
+					// Upstream apps/p4/plugins/admin/plugins-tab.tsx:34,52-66,95-128 & not-available.tsx:9.
+					if (ctrl && ctrl.owner === false) {
+						content.append(createNotAvailable());
+						return;
+					}
+					if (ctrl && ctrl.marks && Array.isArray(ctrl.marks.base) && ctrl.marks.base.length > 0) {
+						const restartCard = document.createElement("div");
+						restartCard.dataset.adminRestart = "";
+						restartCard.style.cssText =
+							"display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:9px;" +
+							"background:var(--bg-panel);border:1px solid var(--warn);";
+						const rHead = document.createElement("div");
+						rHead.textContent = "Restart needed";
+						rHead.style.cssText = "font-weight:700;color:var(--warn);";
+						const rDesc = document.createElement("div");
+						rDesc.textContent = "These base files changed and need a server restart:";
+						rDesc.style.cssText = "font-size:11.5px;color:var(--text-muted);";
+						restartCard.append(rHead, rDesc);
+						for (const file of ctrl.marks.base) {
+							const fEl = document.createElement("code");
+							fEl.textContent = String(file);
+							fEl.style.cssText = "font-size:11px;font-family:var(--mono,monospace);color:var(--text);";
+							restartCard.append(fEl);
+						}
+						content.append(restartCard);
+					}
 
 					const statusCard = document.createElement("div");
 					statusCard.style.cssText =
@@ -440,6 +467,48 @@ export default defineFacet(() => {
 					rosterCard.append(filterBar, pluginListEl);
 					renderPluginRoster();
 					content.append(rosterCard);
+					// Upstream apps/p4/plugins/admin/plugins-tab.tsx:110-128: Failing now per running host & discovery problems.
+					if (ctrl && Array.isArray(ctrl.failures)) {
+						const activeFails = ctrl.failures.filter((hf: any) => Array.isArray(hf?.failed) && hf.failed.length > 0);
+						if (activeFails.length > 0) {
+							const failCard = document.createElement("div");
+							failCard.dataset.adminFailing = "";
+							failCard.style.cssText =
+								"display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;" +
+								"background:var(--bg-panel);border:1px solid var(--err);";
+							const fTitle = document.createElement("div");
+							fTitle.textContent = "Failing now";
+							fTitle.style.cssText = "font-weight:700;color:var(--err);";
+							failCard.append(fTitle);
+							for (const hf of activeFails) {
+								for (const fp of hf.failed) {
+									const line = document.createElement("div");
+									line.textContent = String(fp.plugin || "") + ": " + (Array.isArray(fp.lines) ? fp.lines.join(" ") : "");
+									line.style.cssText = "font-size:11px;font-family:var(--mono,monospace);color:var(--text);word-break:break-word;";
+									failCard.append(line);
+								}
+							}
+							content.append(failCard);
+						}
+					}
+					if (ctrl && Array.isArray(ctrl.problems) && ctrl.problems.length > 0) {
+						const probCard = document.createElement("div");
+						probCard.dataset.adminProblems = "";
+						probCard.style.cssText =
+							"display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:9px;" +
+							"background:var(--bg-panel);border:1px solid var(--warn);";
+						const pTitle = document.createElement("div");
+						pTitle.textContent = "Discovery problems";
+						pTitle.style.cssText = "font-weight:700;color:var(--warn);";
+						probCard.append(pTitle);
+						for (const prob of ctrl.problems) {
+							const pLine = document.createElement("div");
+							pLine.textContent = String(prob.root || "") + ": " + String(prob.error || "");
+							pLine.style.cssText = "font-size:11px;font-family:var(--mono,monospace);color:var(--text);word-break:break-word;";
+							probCard.append(pLine);
+						}
+						content.append(probCard);
+					}
 				} catch (err) {
 					if (!disposed) {
 						content.innerHTML = "";

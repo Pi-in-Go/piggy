@@ -29,6 +29,7 @@ type DurableConversationSummary struct {
 	ID          string `json:"id"`
 	ParentID    string `json:"parentId,omitempty"`
 	ForkEntryID string `json:"forkEntryId,omitempty"`
+	CWD         string `json:"cwd,omitempty"`
 	Title       string `json:"title"`
 	EntryCount  int    `json:"entryCount"`
 	CreatedAt   int64  `json:"createdAt"`
@@ -197,6 +198,26 @@ func (r *Runtime) CreateDurableConversation(ctx context.Context, title, cwd stri
 		summary.Title = truncateDurableTitle(title)
 	}
 	return summary, nil
+}
+
+// DurableConversationCWD returns the stored working directory for a Durable conversation, if any.
+func (r *Runtime) DurableConversationCWD(ctx context.Context, convID string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, _, err := r.durableHandles()
+	if err != nil {
+		return ""
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return ""
+	}
+	summary, deleted, err := r.buildDurableConversationSummary(ctx, h, durable.ConversationRecord{Id: id})
+	if err != nil || deleted {
+		return ""
+	}
+	return strings.TrimSpace(summary.CWD)
 }
 
 // DurableConversationEntries returns the fork-aware chronological transcript entries of a Durable conversation.
@@ -840,6 +861,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 
 	// Walk chronologically (oldest -> newest) so the latest explicit title or deletion wins.
 	var metaTitle string
+	var metaCWD string
 	var firstUserText string
 	var createdAt int64
 	var updatedAt int64
@@ -854,6 +876,9 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 			meta := extractDurableMeta(entry.Data)
 			if meta.Title != "" {
 				metaTitle = meta.Title
+			}
+			if meta.CWD != "" {
+				metaCWD = meta.CWD
 			}
 			if meta.Deleted != nil {
 				deleted = *meta.Deleted
@@ -897,6 +922,7 @@ func (r *Runtime) buildDurableConversationSummary(ctx context.Context, h durable
 	summary.UpdatedAt = updatedAt
 	summary.Archived = archived
 	summary.Pinned = pinned
+	summary.CWD = metaCWD
 	switch {
 	case metaTitle != "":
 		summary.Title = truncateDurableTitle(metaTitle)
@@ -1073,6 +1099,7 @@ func extractSystemContentText(content ai.SystemContent) string {
 
 type durableMetaPayload struct {
 	Title     string `json:"title"`
+	CWD       string `json:"cwd"`
 	CreatedAt int64  `json:"createdAt"`
 	UpdatedAt int64  `json:"updatedAt"`
 	Deleted   *bool  `json:"deleted"`
@@ -1093,6 +1120,7 @@ func extractDurableMeta(data durable.JsonValue) durableMetaPayload {
 		return durableMetaPayload{}
 	}
 	m.Title = strings.TrimSpace(m.Title)
+	m.CWD = strings.TrimSpace(m.CWD)
 	return m
 }
 

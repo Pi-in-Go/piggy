@@ -15,11 +15,11 @@
   - Wired backed Coding rail rows (`rail-level`, `rail-level-row`, `sheet-make`) and backed Transcript rows (`sender-line`, `codemode`, `entry`, `queued` via `POST /api/chat/steer`, `run-failed`). Remaining unbacked Coding/Transcript rows stay `missing` due to no Chord Things/Selection/Workspace/Permission server endpoints.
   - Added `TestStockUIPrimitivesAndActionsEndToEnd` in `internal/server/plugins_e2e_test.go`.
 - **Inventory (`docs/parity/inventory/`)**:
-  - `things-web.jsonl`: 7 ported, 9 partial, 82 missing.
+  - `things-web.jsonl`: 13 ported, 8 partial, 77 missing.
   - `plugin-things.jsonl`: 1 ported, 6 partial, 107 missing, 1 n/a.
   - `plugin-transcript.jsonl`: 35 ported, 3 partial, 13 missing, 1 n/a.
-  - `plugin-coding.jsonl`: 22 ported, 0 partial, 36 missing, 1 n/a.
-  - `plugin-chrome-layout.jsonl`: 20 ported, 8 partial, 36 missing, 2 n/a.
+  - `plugin-coding.jsonl`: 34 ported, 0 partial, 24 missing, 1 n/a.
+  - `plugin-chrome-layout.jsonl`: 27 ported, 5 partial, 32 missing, 2 n/a.
 - **Next lanes**:
   - `things-web.jsonl` (82 missing, 9 partial): `NotAvailable` call sites, `FoldedRows`, `ManageDialog` (requires Things server contracts).
   - `native-shells.jsonl` (38 missing, 8 partial): `piHost` webview bridge protocol, `--safe-area-inset-*`, macOS/Windows native chrome.
@@ -62,3 +62,8 @@
   - Unknown terminal IDs on `/api/terminals/*/ws` return `401` (preventing ID probing); `RunOwnerLink` uses `base.ExistingDataDir`.
   - Sign-in HTML pages send strict nonce CSP (`default-src 'none'; script-src 'nonce-…'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` (`TestSignInPageSecurityHeaders`).
   - Added Sign out button to built-in chrome bar for non-loopback pages (`plugins_p4.go`), exercised in `remote_browser_e2e.mjs`; documented loopback trust model + Windows data-dir note in `docs/skin-shell-api.md` §7.
+- **R5 Stock UI Parity (Coding projects contract + Chrome/Layout primitives)**:
+  - Server contracts (`internal/runtime/coding_projects.go`, `internal/server/coding_projects.go`, `internal/runtime/parity_contracts.go`, `internal/server/parity_contracts.go`): `p4.coding.coding` + `p4.coding.project` kinds in `*things.World`, starter Coding pass, guarded `/api/coding/projects`, `/api/coding/projects/:id`, `/api/coding/active-sessions`, `/api/coding/read-at` (requires existing non-deleted conversation, clamps `answeredAt` to `now` per `things/marks.ts:55-61` & `transcript/mark-read.ts:9-20`), `/api/things/managed`, `/api/things/locate` (non-oracle `*things.World.Locate`), `/api/control/plugins`. Project bounds (`MaxCodingProjects=200` serialized under `r.projectMu`, `name<=200`, `folder<=4096`, `model<=200`, `machine<=200`); symlinks resolved via `filepath.EvalSymlinks` before remote confinement & `os.OpenRoot`; `POST /api/durable/conversations` strictly refuses outside-workspace explicit `cwd` (403) instead of silently falling back.
+  - UI ported: Coding rail `Active` + `Projects` (`rail-active.tsx:24`, `mark-read.ts:13`, `new-project.tsx:19`, `project-screen.tsx:20-55`), Things inspector `Show things from above` / `FromLabel` / `Hidden` fold (`what-is-here.tsx:37`, `from-label.tsx:14-30`, `folded-rows.tsx:52`), Admin `ControlPlugins` `Restart needed` / `Failing now` / `Discovery problems` / `NotAvailable` (`admin/plugins-tab.tsx:26-128`), Chrome remote `Sign out` refusal mapping (`chrome/sign-out.ts:11`), pure n-ary `PaneNode` + per-person LRU `GridStore` (`layout/tree.ts:44`, `grid-store.ts:28`), and phone Admin collapsible sections (`things/settings-view.tsx:76-95,216`) switching to `PaneChips` + swipe only when a tab is explicitly opened (`admin/admin-app.tsx:143-166`).
+  - Measurements: dark `admin_populated` 1440px `87.72%` is PiG dark teal vs `#161616` (`11.21%` palette-equalised, light `10.47%`); phone `admin_populated` 390px dropped to `13.91%` light / `62.87%` dark with collapsible sections (down from `16.26%`/`82.17%`).
+  - Verified `bun internal/server/testdata/remote_browser_e2e.mjs` (`CONSOLE_ERRORS: []`, `FAILED_REQUESTS: []`) and `TestStockUIPrimitivesAndActionsEndToEnd` (incl. fake harness CWD proof, real symlink retargeting, strict CWD 403, read-at 404 & future-clamp, Locate ready/denied/400/401).

@@ -733,6 +733,259 @@ func TestStockUIPrimitivesAndActionsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 400 on blank thing create, got %d %v", code, badThing)
 	}
 
+	// 4b. Coding projects contract (p4.coding.coding + p4.coding.project): starter Coding workspace,
+	// create project (os.Root-verified folder), rename, archive, and refusal paths.
+	code, tree := reqJSON(http.MethodGet, "/api/coding/projects", nil)
+	if code != http.StatusOK || tree["codingId"] == nil || tree["codingId"] == "" {
+		t.Fatalf("GET /api/coding/projects: status %d (%v)", code, tree)
+	}
+	// Refusal: blank name -> 400
+	code, blankProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "   ", "folder": workDir})
+	if code != http.StatusBadRequest || blankProj["error"] == nil {
+		t.Fatalf("expected 400 on blank project name, got %d %v", code, blankProj)
+	}
+	// Refusal: relative folder -> 400
+	code, relProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "RelProj", "folder": "relative/path"})
+	if code != http.StatusBadRequest || relProj["error"] == nil {
+		t.Fatalf("expected 400 on relative project folder, got %d %v", code, relProj)
+	}
+	// Refusal: nonexistent folder (os.OpenRoot) -> 403
+	code, missingDirProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "MissingDir", "folder": filepath.Join(workDir, "does-not-exist")})
+	if code != http.StatusForbidden || missingDirProj["error"] == nil {
+		t.Fatalf("expected 403 on nonexistent folder, got %d %v", code, missingDirProj)
+	}
+	// Refusal: wrong Content-Type on mutation -> 415
+	{
+		badCTReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/coding/projects", strings.NewReader(`{"name":"X","folder":"`+workDir+`"}`))
+		badCTReq.Header.Set("Content-Type", "text/plain")
+		badCTResp, err := http.DefaultClient.Do(badCTReq)
+		if err != nil {
+			t.Fatalf("POST bad Content-Type: %v", err)
+		}
+		_ = badCTResp.Body.Close()
+		if badCTResp.StatusCode != http.StatusUnsupportedMediaType {
+			t.Fatalf("expected 415 on text/plain Content-Type, got %d", badCTResp.StatusCode)
+		}
+	}
+	// Refusal: unsupported method PUT -> 405
+	code, _ = reqJSON(http.MethodPut, "/api/coding/projects", map[string]any{"name": "X"})
+	if code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on PUT /api/coding/projects, got %d", code)
+	}
+	// Happy path: create, fetch, rename, archive, then 404 after archive.
+	code, createdProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "Alpha", "folder": workDir})
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/coding/projects: status %d (%v)", code, createdProj)
+	}
+	projObj, _ := createdProj["project"].(map[string]any)
+	projID, _ := projObj["id"].(string)
+	if projID == "" {
+		t.Fatalf("expected project id, got %v", createdProj)
+	}
+	code, fetchedProj := reqJSON(http.MethodGet, "/api/coding/projects/"+projID, nil)
+	if code != http.StatusOK || fetchedProj["project"].(map[string]any)["name"] != "Alpha" {
+		t.Fatalf("GET /api/coding/projects/%s: status %d (%v)", projID, code, fetchedProj)
+	}
+	code, renamedProj := reqJSON(http.MethodPatch, "/api/coding/projects/"+projID, map[string]any{"name": "Beta"})
+	if code != http.StatusOK || renamedProj["project"].(map[string]any)["name"] != "Beta" {
+		t.Fatalf("PATCH /api/coding/projects/%s: status %d (%v)", projID, code, renamedProj)
+	}
+	code, badRenameProj := reqJSON(http.MethodPatch, "/api/coding/projects/"+projID, map[string]any{"name": "  "})
+	if code != http.StatusBadRequest || badRenameProj["error"] == nil {
+		t.Fatalf("expected 400 on blank project rename, got %d %v", code, badRenameProj)
+	}
+	code, archivedProj := reqJSON(http.MethodDelete, "/api/coding/projects/"+projID, nil)
+	if code != http.StatusOK || archivedProj["ok"] != true {
+		t.Fatalf("DELETE /api/coding/projects/%s: status %d (%v)", projID, code, archivedProj)
+	}
+	code, goneProj := reqJSON(http.MethodGet, "/api/coding/projects/"+projID, nil)
+	if code != http.StatusNotFound || goneProj["error"] != "Not available" {
+		t.Fatalf("expected 404 Not available for archived project, got %d %v", code, goneProj)
+	}
+	// Refusal: non-loopback Host header (DNS rebinding guard) -> 403; unauthenticated remote peer -> 401.
+	{
+		rec := httptest.NewRecorder()
+		rReq := httptest.NewRequest(http.MethodGet, "http://evil.example:8080/api/coding/projects", nil)
+		rReq.RemoteAddr = "10.0.0.99:54321"
+		srv.Handler().ServeHTTP(rec, rReq)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for non-loopback Host on loopback server, got %d", rec.Code)
+		}
+		rec2 := httptest.NewRecorder()
+		rReq2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/coding/projects", nil)
+		rReq2.RemoteAddr = "10.0.0.99:54321"
+		srv.Handler().ServeHTTP(rec2, rReq2)
+		if rec2.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for unauthenticated remote GET /api/coding/projects, got %d", rec2.Code)
+		}
+	}
+	// 4c. Real symlink resolution: create a symlink to a subdir inside workDir, create project via symlink,
+	// verify stored Folder is the resolved real path (so retargeting the symlink cannot escape).
+	projSubDir := filepath.Join(workDir, "proj-real-dir")
+	if err := os.MkdirAll(projSubDir, 0o755); err != nil {
+		t.Fatalf("mkdir proj-real-dir: %v", err)
+	}
+	resolvedSubDir, err := filepath.EvalSymlinks(projSubDir)
+	if err != nil {
+		t.Fatalf("evalsymlinks projSubDir: %v", err)
+	}
+	symlinkPath := filepath.Join(workDir, "proj-link")
+	if err := os.Symlink(projSubDir, symlinkPath); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	code, symProj := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "SymProj", "folder": symlinkPath})
+	if code != http.StatusCreated {
+		t.Fatalf("POST symlink project: status %d (%v)", code, symProj)
+	}
+	symObj, _ := symProj["project"].(map[string]any)
+	storedFolder, _ := symObj["folder"].(string)
+	if storedFolder != filepath.Clean(resolvedSubDir) {
+		t.Fatalf("expected resolved folder %q stored, got %q", filepath.Clean(resolvedSubDir), storedFolder)
+	}
+	// Retarget symlink elsewhere and verify GET still returns the resolved original path.
+	outsideDir := t.TempDir()
+	_ = os.Remove(symlinkPath)
+	_ = os.Symlink(outsideDir, symlinkPath)
+	symID, _ := symObj["id"].(string)
+	code, symFetched := reqJSON(http.MethodGet, "/api/coding/projects/"+symID, nil)
+	if code != http.StatusOK || symFetched["project"].(map[string]any)["folder"] != filepath.Clean(resolvedSubDir) {
+		t.Fatalf("expected retargeted symlink not to change stored folder, got %d %v", code, symFetched)
+	}
+
+	// 4d. Project New session actually runs the fake harness in the project's folder, not server's default CWD.
+	cwdLogPath := filepath.Join(isolatedRoot, "harness-cwd.txt")
+	pwdHarness := filepath.Join(binDir, "pig")
+	pwdScript := "#!/usr/bin/env bash\n" +
+		"if [[ \"$*\" == *\"--version\"* ]]; then echo \"pig 0.1.0-fake\"; exit 0; fi\n" +
+		"if [[ \"$*\" == *\"--list-models\"* ]]; then echo \"fake/model\"; exit 0; fi\n" +
+		"pwd > " + cwdLogPath + "\n" +
+		"echo '{\"type\":\"text_delta\",\"delta\":\"CWD_OK\"}'\n" +
+		"echo '{\"type\":\"turn_end\",\"stopReason\":\"end_turn\"}'\n"
+	if err := os.WriteFile(pwdHarness, []byte(pwdScript), 0o755); err != nil {
+		t.Fatalf("write pwd harness: %v", err)
+	}
+	code, projConvRes := reqJSON(http.MethodPost, "/api/durable/conversations", map[string]any{"title": "SymProj session", "cwd": storedFolder})
+	if code != http.StatusCreated {
+		t.Fatalf("POST project conversation: status %d (%v)", code, projConvRes)
+	}
+	projConvObj, _ := projConvRes["conversation"].(map[string]any)
+	projConvID, _ := projConvObj["id"].(string)
+	if projConvObj["cwd"] != storedFolder {
+		t.Fatalf("expected conversation cwd %q, got %v", storedFolder, projConvObj["cwd"])
+	}
+	// Stream a turn without passing explicit cwd; server must run harness in the conversation's project folder.
+	{
+		bodyBytes, _ := json.Marshal(map[string]any{
+			"prompt":                "check cwd",
+			"harness":               "pig",
+			"durableConversationId": projConvID,
+		})
+		sReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/chat/stream", bytes.NewReader(bodyBytes))
+		sReq.Header.Set("Content-Type", "application/json")
+		sResp, err := http.DefaultClient.Do(sReq)
+		if err != nil {
+			t.Fatalf("POST /api/chat/stream: %v", err)
+		}
+		_, _ = io.ReadAll(sResp.Body)
+		_ = sResp.Body.Close()
+		if sResp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /api/chat/stream status %d", sResp.StatusCode)
+		}
+		gotCWDRaw, err := os.ReadFile(cwdLogPath)
+		if err != nil {
+			t.Fatalf("read harness cwd log: %v", err)
+		}
+		gotCWD := strings.TrimSpace(string(gotCWDRaw))
+		if resolvedGot, err := filepath.EvalSymlinks(gotCWD); err == nil {
+			gotCWD = filepath.Clean(resolvedGot)
+		}
+		if gotCWD != filepath.Clean(resolvedSubDir) {
+			t.Fatalf("expected harness CWD %q, got %q", filepath.Clean(resolvedSubDir), gotCWD)
+		}
+	}
+
+	// 4e. Bounds refusals: model > 200 chars, machine > 200 chars -> 400.
+	tooLong := strings.Repeat("a", runtime.MaxCodingProjectModel+1)
+	code, longModel := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "M", "folder": workDir, "model": tooLong})
+	if code != http.StatusBadRequest || longModel["error"] == nil {
+		t.Fatalf("expected 400 on overlong model, got %d %v", code, longModel)
+	}
+	code, longMachine := reqJSON(http.MethodPost, "/api/coding/projects", map[string]any{"name": "M", "folder": workDir, "machine": tooLong})
+	if code != http.StatusBadRequest || longMachine["error"] == nil {
+		t.Fatalf("expected 400 on overlong machine, got %d %v", code, longMachine)
+	}
+
+	// 4f. Parity server contracts: /api/things/managed, /api/control/plugins, /api/coding/active-sessions + /api/coding/read-at.
+	code, managed := reqJSON(http.MethodGet, "/api/things/managed", nil)
+	if code != http.StatusOK || managed["workspace"] == nil {
+		t.Fatalf("GET /api/things/managed: status %d (%v)", code, managed)
+	}
+	code, managedBad := reqJSON(http.MethodPatch, "/api/things/managed", map[string]any{})
+	if code != http.StatusBadRequest || managedBad["error"] == nil {
+		t.Fatalf("expected 400 on empty PATCH /api/things/managed, got %d %v", code, managedBad)
+	}
+	code, ctrlPlugins := reqJSON(http.MethodGet, "/api/control/plugins", nil)
+	if code != http.StatusOK || ctrlPlugins["owner"] != true {
+		t.Fatalf("GET /api/control/plugins: status %d (%v)", code, ctrlPlugins)
+	}
+	code, activeRes := reqJSON(http.MethodGet, "/api/coding/active-sessions", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/coding/active-sessions: status %d (%v)", code, activeRes)
+	}
+	activeRows, _ := activeRes["rows"].([]any)
+	if len(activeRows) == 0 {
+		t.Fatalf("expected at least 1 unread active session after streaming turn, got %v", activeRes)
+	}
+	// Mark conversation read -> should disappear from active-sessions; invalid read-at -> 400; nonexistent conversation -> 404.
+	code, badRead := reqJSON(http.MethodPost, "/api/coding/read-at", map[string]any{"conversationId": "", "answeredAt": 0})
+	if code != http.StatusBadRequest || badRead["error"] == nil {
+		t.Fatalf("expected 400 on invalid /api/coding/read-at, got %d %v", code, badRead)
+	}
+	code, missingRead := reqJSON(http.MethodPost, "/api/coding/read-at", map[string]any{"conversationId": "987654321", "answeredAt": 9223372036854775807})
+	if code != http.StatusNotFound || missingRead["error"] == nil {
+		t.Fatalf("expected 404 on nonexistent conversation /api/coding/read-at, got %d %v", code, missingRead)
+	}
+	// Far-future answeredAt is clamped to now (succeeds, clears unread now, does not store MaxInt64).
+	code, okRead := reqJSON(http.MethodPost, "/api/coding/read-at", map[string]any{"conversationId": projConvID, "answeredAt": int64(9223372036854775807)})
+	if code != http.StatusOK || okRead["ok"] != true {
+		t.Fatalf("POST /api/coding/read-at: status %d (%v)", code, okRead)
+	}
+	code, activeAfter := reqJSON(http.MethodGet, "/api/coding/active-sessions", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/coding/active-sessions after read-at: status %d", code)
+	}
+	for _, r := range activeAfter["rows"].([]any) {
+		if m, _ := r.(map[string]any); m["id"] == projConvID {
+			t.Fatalf("expected conversation %s to be cleared from active-sessions after read-at", projConvID)
+		}
+	}
+	// Strict conversation CWD refusal: creating a conversation with a folder outside opened workspaces -> 403.
+	code, badCWDConv := reqJSON(http.MethodPost, "/api/durable/conversations", map[string]any{"title": "Outside", "cwd": outsideDir})
+	if code != http.StatusForbidden || badCWDConv["error"] == nil {
+		t.Fatalf("expected 403 on conversation cwd outside opened workspaces, got %d %v", code, badCWDConv)
+	}
+	// /api/things/locate: ready for existing workspace, non-oracle denied for missing, 400 for conflicting target params, 401 remote.
+	code, locReady := reqJSON(http.MethodGet, "/api/things/locate?workspace="+symID, nil)
+	if code != http.StatusOK || locReady["kind"] != "ready" {
+		t.Fatalf("GET /api/things/locate?workspace=%s: status %d (%v)", symID, code, locReady)
+	}
+	code, locDenied := reqJSON(http.MethodGet, "/api/things/locate?workspace=no-such-ws", nil)
+	if code != http.StatusOK || locDenied["kind"] != "denied" {
+		t.Fatalf("expected non-oracle denied on missing workspace locate, got %d %v", code, locDenied)
+	}
+	code, locBad := reqJSON(http.MethodGet, "/api/things/locate?thing=a&person=b", nil)
+	if code != http.StatusBadRequest || locBad["error"] == nil {
+		t.Fatalf("expected 400 on conflicting locate selectors, got %d %v", code, locBad)
+	}
+	{
+		rec := httptest.NewRecorder()
+		rReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/things/locate", nil)
+		rReq.RemoteAddr = "10.0.0.99:54321"
+		srv.Handler().ServeHTTP(rec, rReq)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for unauthenticated remote GET /api/things/locate, got %d", rec.Code)
+		}
+	}
 	// 5. Verify compiled web bundles expose the shared Things primitives and newly wired states.
 	code, rtInfo := reqJSON(http.MethodGet, "/api/runtime", nil)
 	if code != http.StatusOK {

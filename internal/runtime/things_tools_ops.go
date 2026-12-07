@@ -148,6 +148,10 @@ func (r *Runtime) initThingsWorld() error {
 		Name:     markPinned,
 		Fallback: false,
 	})
+	w.RegisterMark(&things.MarkSpec{
+		Name:     "readAt",
+		Fallback: int64(0),
+	})
 	for _, d := range defaultWorkspaceThings() {
 		registerGenericThingKind(w, d.Kind)
 	}
@@ -184,6 +188,9 @@ func (r *Runtime) initThingsWorld() error {
 	seeder := things.NewOneSeeding(w, nil)
 	seeder.All()
 	_ = r.thingsRunner.RunPending(context.Background())
+	if err := r.registerCodingWorkspaceKinds(w); err != nil {
+		return fmt.Errorf("register coding workspace kinds: %w", err)
+	}
 	return nil
 }
 

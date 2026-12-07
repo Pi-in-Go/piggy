@@ -273,6 +273,7 @@ type Runtime struct {
 	port            int
 	pluginDigests   map[string]string
 	applyMu         sync.Mutex
+	projectMu       sync.Mutex
 
 	minimal bool
 	closed  bool

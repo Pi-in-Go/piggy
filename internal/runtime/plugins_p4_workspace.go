@@ -757,8 +757,20 @@ export default defineFacet(() => {
 			const list = document.createElement("div");
 			list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
 
+			// Upstream apps/p4/plugins/things/what-is-here.tsx:37-160 & folded-rows.tsx:20-70 & from-label.tsx:14-30.
+			const managedBar = document.createElement("label");
+			managedBar.style.cssText =
+				"display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;" +
+				"border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-size:11.5px;color:var(--text);cursor:pointer;";
+			const showsLbl = document.createElement("span");
+			showsLbl.textContent = "Show things from above";
+			const showsInput = document.createElement("input");
+			showsInput.type = "checkbox";
+			showsInput.checked = true;
+			showsInput.dataset.thingsShowsThings = "";
+			managedBar.append(showsLbl, showsInput);
 			const actionErr = createActionError();
-			wrap.append(summary, actionErr.el, searchInput, kindBar, list);
+			wrap.append(summary, managedBar, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);
 
 			let disposed = false;
@@ -766,6 +778,52 @@ export default defineFacet(() => {
 			let searchQuery = "";
 			let activeKind = "all";
 			let offlineMode = false;
+			interface ManagedMeta {
+				here: boolean;
+				from?: string;
+				hidden: boolean;
+				letIn: boolean;
+				onlyHere: boolean;
+			}
+			let managedById = new Map<string, ManagedMeta>();
+			const loadManaged = async () => {
+				try {
+					const snap = await requestJSON("/api/things/managed");
+					if (disposed || !snap) return;
+					showsInput.checked = Boolean(snap.showsThings);
+					const nextMap = new Map<string, ManagedMeta>();
+					for (const row of [...(snap.here || []), ...(snap.above || [])]) {
+						if (row && row.id) {
+							nextMap.set(String(row.id), {
+								here: Boolean(row.here),
+								from: row.from ? String(row.from) : undefined,
+								hidden: Boolean(row.hidden),
+								letIn: row.letIn !== false,
+								onlyHere: Boolean(row.onlyHere),
+							});
+						}
+					}
+					managedById = nextMap;
+					renderList();
+				} catch {}
+			};
+			showsInput.onchange = async () => {
+				const nextVal = showsInput.checked;
+				showsInput.disabled = true;
+				try {
+					await requestJSON("/api/things/managed", {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json", Accept: "application/json" },
+						body: JSON.stringify({ showsThings: nextVal }),
+					});
+					actionErr.clear();
+				} catch (err: any) {
+					showsInput.checked = !nextVal;
+					actionErr.set(err?.message ? String(err.message) : String(err));
+				} finally {
+					showsInput.disabled = false;
+				}
+			};
 
 			const requestJSON = async (path: string, init?: RequestInit) => {
 				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, init);
@@ -846,6 +904,7 @@ export default defineFacet(() => {
 					return;
 				}
 
+				const hiddenCards: HTMLElement[] = [];
 				for (const item of visible) {
 					const card = document.createElement("div");
 					card.style.cssText =
@@ -897,7 +956,18 @@ export default defineFacet(() => {
 						void deleteThing(item);
 					};
 
-					controls.append(pinBtn, delBtn);
+					const meta = managedById.get(item.id);
+					const fromEl = document.createElement("span");
+					if (meta && !meta.here) {
+						fromEl.dataset.thingsFrom = "above";
+						fromEl.textContent = meta.from ? ("from " + meta.from) : "from above";
+					} else {
+						fromEl.dataset.thingsFrom = "here";
+						fromEl.textContent = "set here";
+					}
+					fromEl.style.cssText = "font-size:10px;color:var(--text-dim);flex-shrink:0;";
+
+					controls.append(fromEl, pinBtn, delBtn);
 					top.append(openBtn, controls);
 
 					const desc = document.createElement("div");
@@ -906,7 +976,21 @@ export default defineFacet(() => {
 					desc.onclick = () => openThing(item);
 
 					card.append(top, desc);
-					list.append(card);
+					if (meta && meta.hidden) {
+						hiddenCards.push(card);
+					} else {
+						list.append(card);
+					}
+				}
+				if (hiddenCards.length > 0) {
+					const fold = document.createElement("details");
+					fold.dataset.thingsHiddenFold = "";
+					fold.style.cssText = "margin-top:6px;border-top:1px solid var(--border);padding-top:6px;";
+					const sum = document.createElement("summary");
+					sum.textContent = "Hidden (" + hiddenCards.length + ")";
+					sum.style.cssText = "cursor:pointer;font-size:11.5px;font-weight:600;color:var(--text-muted);margin-bottom:6px;";
+					fold.append(sum, ...hiddenCards);
+					list.append(fold);
 				}
 			};
 
@@ -1062,6 +1146,7 @@ export default defineFacet(() => {
 			renderKindFilters();
 			renderList();
 			void loadThings();
+			void loadManaged();
 
 			return () => {
 				disposed = true;

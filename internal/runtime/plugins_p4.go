@@ -413,34 +413,56 @@ export default defineFacet(() => {
 			const hostName = (window.location.hostname || "").toLowerCase();
 			const isLoopbackHost = hostName === "localhost" || hostName === "127.0.0.1" || hostName === "::1" || hostName === "[::1]";
 			let signOutBtn: HTMLButtonElement | null = null;
+			let signOutErrEl: HTMLParagraphElement | null = null;
 			if (!isLoopbackHost) {
+				// Upstream apps/p4/plugins/chrome/sign-out.ts:11-18 & messages.ts:35-37:
+				// map 403 -> signOutRefused, other failures -> signOutFailed, keep page signed in on error.
 				signOutBtn = document.createElement("button");
 				signOutBtn.type = "button";
 				signOutBtn.dataset.piggySignOutBtn = "";
+				signOutBtn.dataset.accountSignOut = "";
 				signOutBtn.textContent = "Sign out";
 				signOutBtn.title = "Revoke this remote session and sign out";
 				signOutBtn.style.cssText =
 					"background:var(--bg);color:var(--text-muted);border:1px solid var(--border);" +
 					"border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;cursor:pointer;";
+				signOutErrEl = document.createElement("p");
+				signOutErrEl.className = "pg-sign-out-error";
+				signOutErrEl.setAttribute("role", "alert");
+				signOutErrEl.hidden = true;
 				signOutBtn.onclick = async () => {
 					if (signOutBtn) signOutBtn.disabled = true;
+					if (signOutErrEl) { signOutErrEl.textContent = ""; signOutErrEl.hidden = true; }
 					try {
 						const tok = (() => { try { return (localStorage.getItem("p4.sign-in") || "").trim(); } catch { return ""; } })();
 						if (tok) {
-							await fetch("/_p4/sign-out", {
+							const resp = await fetch("/_p4/sign-out", {
 								method: "POST",
 								headers: { "Authorization": "Bearer " + tok },
-							}).catch(() => {});
+							});
+							if (!resp.ok && resp.status !== 401) {
+								const msg = resp.status === 403
+									? "This sign-in can't be ended here: another sign-in provider made it."
+									: "Signing out didn't work. Check the connection and try again.";
+								if (signOutErrEl) { signOutErrEl.textContent = msg; signOutErrEl.hidden = false; }
+								if (signOutBtn) signOutBtn.disabled = false;
+								return;
+							}
 						}
-					} finally {
 						try { localStorage.removeItem("p4.sign-in"); } catch {}
 						window.location.replace("/_p4/sign-in/owner/");
+					} catch {
+						if (signOutErrEl) {
+							signOutErrEl.textContent = "Signing out didn't work. Check the connection and try again.";
+							signOutErrEl.hidden = false;
+						}
+						if (signOutBtn) signOutBtn.disabled = false;
 					}
 				};
 			}
 
-			if (signOutBtn) {
-				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, signOutBtn);
+			if (signOutBtn && signOutErrEl) {
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, signOutBtn, signOutErrEl);
 			} else {
 				right.append(reloadBtn, connChip, themeBtn, inspectorBtn);
 			}
@@ -1223,7 +1245,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4SessionsWebTS = `import { defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
+const p4SessionsWebTS = `import { createActionError, createNotAvailable, createRenameField, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
 
 interface SessionItem {
 	id: string;
@@ -1326,6 +1348,247 @@ export default defineFacet(() => {
 			let activeID = (sh && typeof sh.getState === "function" && sh.getState().activeSessionId) || "";
 			let activeDurableID = (sh && typeof sh.getState === "function" && sh.getState().activeDurableId) || "";
 			const collapsedGroups = new Set<string>();
+			interface CodingProjectItem {
+				id: string;
+				name: string;
+				folder: string;
+				model?: string;
+				machine?: string;
+				parent?: string;
+			}
+			let codingProjects: CodingProjectItem[] = [];
+			const loadCodingProjects = async () => {
+				try {
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/coding/projects")
+						: await fetch("/api/coding/projects").then((r) => r.json());
+					if (disposed || !res) return;
+					codingProjects = Array.isArray(res.projects) ? res.projects : [];
+					renderList();
+				} catch {}
+			};
+			interface ActiveSessionItem {
+				id: string;
+				title: string;
+				status: string;
+				touchedAt: number;
+				answeredAt?: number;
+			}
+			let activeSessions: ActiveSessionItem[] = [];
+			let activeMoreAfter = false;
+			const loadActiveSessions = async (offset = 0, append = false) => {
+				try {
+					const url = "/api/coding/active-sessions?limit=20&offset=" + offset;
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch(url)
+						: await fetch(url).then((r) => r.json());
+					if (disposed || !res) return;
+					const rows: ActiveSessionItem[] = Array.isArray(res.rows) ? res.rows : [];
+					activeSessions = append ? [...activeSessions, ...rows] : rows;
+					activeMoreAfter = Boolean(res.moreAfter);
+					renderList();
+				} catch {}
+			};
+			const markConversationRead = async (convId: string, answeredAt: number) => {
+				if (!convId || !answeredAt || answeredAt <= 0) return;
+				try {
+					const body = JSON.stringify({ conversationId: convId, answeredAt });
+					if (sh && typeof sh.apiFetch === "function") {
+						await sh.apiFetch("/api/coding/read-at", { method: "POST", body });
+					} else {
+						await fetch("/api/coding/read-at", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+					}
+					activeSessions = activeSessions.filter((a) => a.id !== convId);
+					renderList();
+				} catch {}
+			};
+			// Upstream apps/p4/plugins/coding/new-project.tsx:19-69 & project-make.tsx:28-112.
+			const openNewProjectSheet = (triggerEl: HTMLElement | null) => {
+				const wrap = document.createElement("div");
+				wrap.dataset.codingNewProjectSheet = "";
+				const form = document.createElement("form");
+				form.className = "pg-form-stack";
+				form.dataset.codingProjectMake = "";
+
+				const nameField = document.createElement("div");
+				nameField.className = "pg-form-field";
+				const nameLbl = document.createElement("label");
+				nameLbl.className = "pg-form-label";
+				nameLbl.textContent = "Name";
+				const nameInput = document.createElement("input");
+				nameInput.type = "text";
+				nameInput.className = "pg-form-input";
+				nameInput.dataset.codingProjectName = "";
+				nameInput.setAttribute("aria-label", "Name");
+				const nameDesc = document.createElement("span");
+				nameDesc.className = "pg-form-desc";
+				nameDesc.textContent = "A name is needed.";
+				nameField.append(nameLbl, nameInput, nameDesc);
+
+				const folderField = document.createElement("div");
+				folderField.className = "pg-form-field";
+				const folderLbl = document.createElement("label");
+				folderLbl.className = "pg-form-label";
+				folderLbl.textContent = "Folder";
+				const folderInput = document.createElement("input");
+				folderInput.type = "text";
+				folderInput.className = "pg-form-input";
+				folderInput.dataset.codingFolder = "";
+				folderInput.placeholder = "/home/you/project";
+				folderInput.setAttribute("aria-label", "Folder");
+				const curCwd = (sh && typeof sh.getState === "function" && sh.getState()?.cwd) || "";
+				if (typeof curCwd === "string" && curCwd.startsWith("/")) {
+					folderInput.value = curCwd;
+				}
+				const folderDesc = document.createElement("span");
+				folderDesc.className = "pg-form-desc";
+				folderDesc.textContent = "A full path, starting with /.";
+				folderField.append(folderLbl, folderInput, folderDesc);
+
+				const submitBtn = document.createElement("button");
+				submitBtn.type = "submit";
+				submitBtn.className = "pg-btn-primary";
+				submitBtn.textContent = "Make";
+				const errBox = createActionError();
+				let pending = false;
+				const syncReady = () => {
+					const named = nameInput.value.trim() !== "";
+					const full = folderInput.value.trim().startsWith("/");
+					nameDesc.hidden = named;
+					folderDesc.hidden = full;
+					submitBtn.disabled = !named || !full || pending;
+				};
+				nameInput.oninput = syncReady;
+				folderInput.oninput = syncReady;
+				syncReady();
+
+				form.append(nameField, folderField, submitBtn, errBox.el);
+				wrap.append(form);
+				const sheet = openSheetFrame({
+					title: "New project",
+					children: wrap,
+					triggerEl,
+					onClose: () => {},
+				});
+				form.onsubmit = async (ev: SubmitEvent) => {
+					ev.preventDefault();
+					if (submitBtn.disabled) return;
+					pending = true;
+					errBox.clear();
+					syncReady();
+					try {
+						const payload = { name: nameInput.value.trim(), folder: folderInput.value.trim() };
+						const res = sh && typeof sh.apiFetch === "function"
+							? await sh.apiFetch("/api/coding/projects", { method: "POST", body: JSON.stringify(payload) })
+							: await fetch("/api/coding/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then(async (r) => {
+								const j = await r.json().catch(() => ({}));
+								if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+								return j;
+							});
+						if (res && res.project) {
+							codingProjects = [...codingProjects, res.project];
+							renderList();
+							sheet.close();
+							if (sh && typeof sh.selectWorkspace === "function" && res.project.folder) {
+								void sh.selectWorkspace(res.project.folder);
+							}
+						}
+					} catch (err: any) {
+						errBox.set(err?.message ? String(err.message) : String(err));
+					} finally {
+						pending = false;
+						syncReady();
+					}
+				};
+			};
+
+			// Upstream apps/p4/plugins/coding/project-screen.tsx:20-55.
+			const openProjectSheet = async (proj: CodingProjectItem, triggerEl: HTMLElement | null) => {
+				const wrap = document.createElement("div");
+				wrap.className = "pg-project-screen";
+				wrap.dataset.codingProject = proj.id;
+				try {
+					const res = sh && typeof sh.apiFetch === "function"
+						? await sh.apiFetch("/api/coding/projects/" + encodeURIComponent(proj.id))
+						: await fetch("/api/coding/projects/" + encodeURIComponent(proj.id)).then(async (r) => {
+							if (!r.ok) throw Object.assign(new Error("Not available"), { status: r.status });
+							return r.json();
+						});
+					const live: CodingProjectItem = (res && res.project) || proj;
+					const folderEl = document.createElement("p");
+					folderEl.className = "pg-project-folder";
+					folderEl.dataset.codingProjectFolder = "";
+					folderEl.textContent = live.folder ? ("Folder: " + live.folder) : "No folder of its own";
+
+					const rename = createRenameField({
+						name: live.name,
+						onRename: async (nextName: string) => {
+							const patched = sh && typeof sh.apiFetch === "function"
+								? await sh.apiFetch("/api/coding/projects/" + encodeURIComponent(live.id), { method: "PATCH", body: JSON.stringify({ name: nextName }) })
+								: await fetch("/api/coding/projects/" + encodeURIComponent(live.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nextName }) }).then(async (r) => {
+									const j = await r.json().catch(() => ({}));
+									if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+									return j;
+								});
+							if (patched && patched.project) {
+								codingProjects = codingProjects.map((p) => p.id === live.id ? patched.project : p);
+								renderList();
+							}
+						},
+					});
+
+					const actions = document.createElement("div");
+					actions.className = "pg-project-actions";
+					const newSessBtn = document.createElement("button");
+					newSessBtn.type = "button";
+					newSessBtn.className = "pg-btn-primary";
+					newSessBtn.dataset.codingNewSession = "";
+					newSessBtn.textContent = "New session";
+					const archiveBtn = document.createElement("button");
+					archiveBtn.type = "button";
+					archiveBtn.className = "pg-btn-danger";
+					archiveBtn.textContent = "Archive";
+					const errBox = createActionError();
+					actions.append(newSessBtn, archiveBtn);
+					wrap.append(folderEl, rename.el, actions, errBox.el);
+					const sheet = openSheetFrame({ title: live.name, children: wrap, triggerEl, onClose: () => {} });
+					newSessBtn.onclick = async () => {
+						newSessBtn.disabled = true;
+						errBox.clear();
+						try {
+							if (sh && typeof sh.createDurableConversation === "function") {
+								await sh.createDurableConversation({ title: live.name + " session", cwd: live.folder });
+							}
+							sheet.close();
+						} catch (err: any) {
+							errBox.set(err?.message ? String(err.message) : String(err));
+							newSessBtn.disabled = false;
+						}
+					};
+					archiveBtn.onclick = async () => {
+						archiveBtn.disabled = true;
+						errBox.clear();
+						try {
+							if (sh && typeof sh.apiFetch === "function") {
+								await sh.apiFetch("/api/coding/projects/" + encodeURIComponent(live.id), { method: "DELETE" });
+							} else {
+								const r = await fetch("/api/coding/projects/" + encodeURIComponent(live.id), { method: "DELETE" });
+								if (!r.ok) throw new Error("HTTP " + r.status);
+							}
+							codingProjects = codingProjects.filter((p) => p.id !== live.id);
+							renderList();
+							sheet.close();
+						} catch (err: any) {
+							errBox.set(err?.message ? String(err.message) : String(err));
+							archiveBtn.disabled = false;
+						}
+					};
+				} catch {
+					wrap.dataset.codingEmpty = "not-available";
+					wrap.append(createNotAvailable());
+					openSheetFrame({ title: "Not available", children: wrap, triggerEl, onClose: () => {} });
+				}
+			};
 			let disposed = false;
 			const sidebarExts = () => (sh && typeof sh.getSessionSidebarExts === "function" ? sh.getSessionSidebarExts() : []);
 			const isPinnedByExt = (sessionId: string): boolean => {
@@ -1369,6 +1632,8 @@ export default defineFacet(() => {
 				window.dispatchEvent(new CustomEvent("piggy:close-drawer"));
 				if (sh && typeof sh.selectDurableConversation === "function") {
 					await sh.selectDurableConversation(c);
+					const ts = typeof c.updatedAt === "number" ? c.updatedAt : Date.parse(String(c.updatedAt || ""));
+					if (Number.isFinite(ts) && ts > 0) void markConversationRead(c.id, ts);
 					return;
 				}
 				const title = formatDurableTitle(c);
@@ -1461,6 +1726,92 @@ export default defineFacet(() => {
 
 				durHeader.append(durTitle, newDurBtn);
 				durSection.append(durHeader);
+				// Active sessions section (upstream apps/p4/plugins/coding/rail-active.tsx:24-77).
+				if (activeSessions.length > 0 && !q) {
+					const actSection = document.createElement("div");
+					actSection.dataset.codingActive = "";
+					actSection.style.cssText = "margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);";
+					const actLabel = document.createElement("div");
+					actLabel.textContent = "Active";
+					actLabel.style.cssText = "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-dim);padding:2px 6px 6px;";
+					actSection.append(actLabel);
+					for (const a of activeSessions) {
+						const aBtn = document.createElement("button");
+						aBtn.type = "button";
+						aBtn.dataset.codingActiveOpen = "";
+						aBtn.dataset.codingActiveRow = a.id;
+						const isSel = activeDurableID === a.id;
+						if (isSel) aBtn.setAttribute("aria-current", "page");
+						aBtn.style.cssText =
+							"width:100%;display:flex;align-items:center;gap:6px;text-align:left;padding:5px 8px;margin-bottom:2px;" +
+							"border:0;border-radius:7px;cursor:pointer;background:" + (isSel ? "var(--accent-soft)" : "transparent") + ";" +
+							"color:var(--text);font-size:12.5px;" + (a.status === "unread" ? "font-weight:700;" : "font-weight:500;");
+						const dot = document.createElement("span");
+						dot.style.cssText = "width:6px;height:6px;border-radius:999px;flex-shrink:0;background:" +
+							(a.status === "failed" ? "var(--err)" : "var(--accent)") + ";";
+						const label = document.createElement("span");
+						label.textContent = a.title || ("Durable " + a.id.slice(0, 8));
+						label.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+						aBtn.append(dot, label);
+						aBtn.onclick = () => {
+							const found = durableConvs.find((d) => d.id === a.id) || { id: a.id, title: a.title, entryCount: 1, updatedAt: String(a.touchedAt) };
+							void openDurable(found);
+							if (a.answeredAt) void markConversationRead(a.id, a.answeredAt);
+						};
+						actSection.append(aBtn);
+					}
+					if (activeMoreAfter) {
+						const moreBtn = document.createElement("button");
+						moreBtn.type = "button";
+						moreBtn.textContent = "More";
+						moreBtn.style.cssText = "border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:600;cursor:pointer;padding:4px 8px;";
+						moreBtn.onclick = () => { void loadActiveSessions(activeSessions.length, true); };
+						actSection.append(moreBtn);
+					}
+					list.append(actSection);
+				}
+				// Projects section (upstream apps/p4/plugins/coding/rail-level.tsx, new-project.tsx, project-screen.tsx).
+				const projSection = document.createElement("div");
+				projSection.style.cssText = "margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);";
+				const projHeader = document.createElement("div");
+				projHeader.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 6px 6px;";
+				const projTitle = document.createElement("span");
+				projTitle.textContent = "Projects";
+				projTitle.style.cssText = "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-dim);";
+				const newProjBtn = document.createElement("button");
+				newProjBtn.type = "button";
+				newProjBtn.dataset.codingNewProject = "";
+				newProjBtn.textContent = "+ Project";
+				newProjBtn.title = "New project";
+				newProjBtn.style.cssText =
+					"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
+					"border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer;";
+				newProjBtn.onclick = () => openNewProjectSheet(newProjBtn);
+				projHeader.append(projTitle, newProjBtn);
+				projSection.append(projHeader);
+				const matchingProjects = codingProjects.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
+				for (const p of matchingProjects) {
+					const prow = document.createElement("a");
+					prow.href = "?route=coding&project=" + encodeURIComponent(p.id);
+					prow.dataset.codingRow = p.id;
+					prow.style.cssText =
+						"display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;" +
+						"margin-bottom:2px;border-radius:7px;color:var(--text);text-decoration:none;font-size:12.5px;";
+					const pname = document.createElement("span");
+					pname.textContent = p.name;
+					pname.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+					prow.append(pname);
+					// Upstream apps/p4/plugins/coding/rail-row.tsx:26-34: plain click navigates in-app, modifier click opens new tab.
+					prow.onclick = (ev: MouseEvent) => {
+						if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+						ev.preventDefault();
+						void openProjectSheet(p, prow);
+					};
+					projSection.append(prow);
+				}
+				if (matchingProjects.length > 0 || !q) {
+					list.append(projSection);
+				}
 
 				const matchingDur = durableConvs.filter((c) => {
 					if (!q) return true;
@@ -2015,6 +2366,8 @@ export default defineFacet(() => {
 					}
 				}
 			};
+			void loadCodingProjects();
+			void loadActiveSessions();
 			void loadSessions();
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
@@ -2041,6 +2394,7 @@ export default defineFacet(() => {
 				: undefined;
 			const onDurableUpdated = () => {
 				void loadDurable();
+				void loadActiveSessions();
 			};
 			window.addEventListener("piggy:durable-updated", onDurableUpdated);
 			const onWorkspaceChanged = () => {

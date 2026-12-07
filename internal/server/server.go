@@ -848,6 +848,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	var assistantText strings.Builder
 	var assistantThinking strings.Builder
 	var assistantError string
+	var assistantStopped bool
 	var toolOrder []string
 	toolByID := map[string]*runtime.DurableToolCallView{}
 	thinkingLevel := strings.TrimSpace(req.ThinkingLevel)
@@ -945,6 +946,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			} else if ev.Text != "" {
 				assistantError = ev.Text
 			}
+		case "done":
+			if ev.Error == "cancelled" {
+				assistantStopped = true
+			}
 		}
 		payload, err := json.Marshal(ev)
 		if err != nil {
@@ -966,13 +971,14 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				tools = append(tools, *tc)
 			}
 		}
-		if reply != "" || thought != "" || len(tools) > 0 || assistantError != "" {
+		if reply != "" || thought != "" || len(tools) > 0 || assistantError != "" || assistantStopped {
 			persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_, _ = s.cfg.Runtime.AppendDurableAssistantTurn(persistCtx, durableConvID, runtime.DurableAssistantTurn{
 				Text:     reply,
 				Thinking: thought,
 				Tools:    tools,
 				Error:    assistantError,
+				Stopped:  assistantStopped,
 				Harness:  h.ID,
 			})
 			cancel()

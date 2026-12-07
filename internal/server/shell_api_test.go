@@ -869,3 +869,143 @@ printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_de
 		t.Fatalf("expected positive epoch ms timestamp, got %d", asst.Timestamp)
 	}
 }
+
+func TestDurableStoppedAndCompactionMarkers(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell script harness fixture requires POSIX /bin/sh")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	iso := t.TempDir()
+	workDir := t.TempDir()
+	binDir := filepath.Join(iso, "home", ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+	fakePig := filepath.Join(binDir, "pig-stop")
+	script := `#!/bin/sh
+printf '%s\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Partial answer before stop."}}'
+sleep 10
+`
+	if err := os.WriteFile(fakePig, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake pig: %v", err)
+	}
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "stop-marker-test",
+		DataDir:      filepath.Join(iso, "data"),
+		IsolatedRoot: iso,
+		CWD:          workDir,
+		DisableChord: true,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: iso,
+		BinDirs:      []string{binDir},
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	cResp, cRaw := doJSONRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/durable/conversations", map[string]any{"title": "Stop & compact"})
+	if cResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create conversation = %d body=%s", cResp.StatusCode, string(cRaw))
+	}
+	var created struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+	}
+	if err := json.Unmarshal(cRaw, &created); err != nil || created.Conversation.ID == "" {
+		t.Fatalf("decode conversation: %v", err)
+	}
+	convID := created.Conversation.ID
+
+	// Start streaming in background and stop via /api/chat/stop once partial delta arrives.
+	streamDone := make(chan string, 1)
+	go func() {
+		body, _ := json.Marshal(map[string]any{
+			"harness":               "pig-stop",
+			"prompt":                "Start a long answer",
+			"durableConversationId": convID,
+			"cwd":                   workDir,
+		})
+		resp, err := ts.Client().Post(ts.URL+"/api/chat/stream", "application/json", bytes.NewReader(body))
+		if err != nil {
+			streamDone <- ""
+			return
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		streamDone <- string(raw)
+	}()
+
+	// Poll /api/chat/stop until it stops the active run.
+	deadline := time.Now().Add(5 * time.Second)
+	stopped := 0
+	for time.Now().Before(deadline) {
+		time.Sleep(80 * time.Millisecond)
+		sResp, sRaw := doJSONRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/chat/stop", map[string]any{})
+		if sResp.StatusCode == http.StatusOK {
+			var res struct {
+				Stopped int `json:"stopped"`
+			}
+			_ = json.Unmarshal(sRaw, &res)
+			if res.Stopped > 0 {
+				stopped = res.Stopped
+				break
+			}
+		}
+	}
+	if stopped == 0 {
+		t.Fatalf("expected /api/chat/stop to stop active run")
+	}
+	sseOut := <-streamDone
+	if !strings.Contains(sseOut, `"error":"cancelled"`) {
+		t.Fatalf("expected cancelled done event in SSE stream, got:\n%s", sseOut)
+	}
+
+	// Compact conversation so a compaction marker entry is also persisted.
+	cmpResp, cmpRaw := doJSONRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/durable/conversations/"+convID+"/compact", map[string]any{"summary": "Context compacted"})
+	if cmpResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST compact = %d body=%s", cmpResp.StatusCode, string(cmpRaw))
+	}
+
+	// Reload entries and verify stopped assistant entry + compaction entry both survive.
+	eResp, eRaw := doJSONRequest(t, ts.Client(), http.MethodGet, ts.URL+"/api/durable/conversations/"+convID+"/entries", nil)
+	if eResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET entries = %d body=%s", eResp.StatusCode, string(eRaw))
+	}
+	var entriesPayload struct {
+		Entries []runtime.DurableEntryView `json:"entries"`
+	}
+	if err := json.Unmarshal(eRaw, &entriesPayload); err != nil {
+		t.Fatalf("decode entries: %v", err)
+	}
+	var sawStopped, sawCompaction bool
+	for _, e := range entriesPayload.Entries {
+		if e.Role == "assistant" && e.Stopped {
+			sawStopped = true
+		}
+		if e.Kind == "compaction" {
+			sawCompaction = true
+		}
+	}
+	if !sawStopped {
+		t.Fatalf("expected persisted assistant entry with stopped=true, got: %s", string(eRaw))
+	}
+	if !sawCompaction {
+		t.Fatalf("expected persisted compaction entry, got: %s", string(eRaw))
+	}
+}

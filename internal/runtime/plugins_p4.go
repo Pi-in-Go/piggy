@@ -196,10 +196,9 @@ export default defineFacet(() => {
 			const isMacDesktop = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") && !/Chrome|Firefox/i.test(navigator.userAgent || "");
 			bar.style.cssText =
 				"display:flex;align-items:center;justify-content:space-between;gap:8px;" +
-				"height:42px;padding:0 12px 0 " + (isMacDesktop ? "78px" : "12px") + ";" +
+				"height:64px;padding:0 16px 0 " + (isMacDesktop ? "78px" : "16px") + ";" +
 				"background:var(--bg-elev);border-bottom:1px solid var(--border);" +
 				"flex-shrink:0;user-select:none;overflow:hidden;-webkit-app-region:drag;";
-
 			const left = document.createElement("div");
 			left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;-webkit-app-region:no-drag;";
 
@@ -1474,13 +1473,17 @@ export default defineFacet(() => {
 							(isActive ? "font-weight:600;color:var(--accent);" : "");
 						leftCol.append(titleSpan);
 
-						const badge = document.createElement("span");
-						badge.textContent = "Durable";
-						badge.style.cssText =
-							"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
-							"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
-
-						row.append(leftCol, badge);
+						const hasMixedSessions = groups.some((g) => Array.isArray(g.sessions) && g.sessions.length > 0);
+						if (hasMixedSessions) {
+							const badge = document.createElement("span");
+							badge.textContent = "Durable";
+							badge.style.cssText =
+								"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
+								"border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);";
+							row.append(leftCol, badge);
+						} else {
+							row.append(leftCol);
+						}
 						row.onclick = () => {
 							void openDurable(c);
 						};
@@ -2244,15 +2247,18 @@ interface ToolCallItem {
 interface TurnItem {
 	id: string;
 	entryId?: string;
-	role: "user" | "assistant";
+	kind?: string; // message (default), compaction, custom
+	markerKind?: "compacted" | "stopped";
+	role: "user" | "assistant" | "system";
 	harness: string;
 	text: string;
 	thinking: string;
 	tools: ToolCallItem[];
 	error: string;
+	stopped?: boolean;
 	timestamp?: string;
+	raw?: any;
 }
-
 const transcriptState: {
 	turns: TurnItem[];
 	activeRunId: string;
@@ -2592,6 +2598,21 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 							match.result = String(ev.result || "");
 							match.status = ev.isError ? "err" : "ok";
 						}
+					} else if (ev.type === "compaction") {
+						transcriptState.turns.push({
+							id: "cmp-" + Date.now(),
+							kind: "compaction",
+							markerKind: "compacted",
+							role: "system",
+							harness,
+							text: String(ev.text || "Context compacted"),
+							thinking: "",
+							tools: [],
+							error: "",
+							timestamp: new Date().toISOString(),
+						});
+					} else if (ev.type === "done" && ev.error === "cancelled") {
+						assistantTurn.stopped = true;
 					} else if (ev.type === "error" && ev.error) {
 						assistantTurn.error = String(ev.error);
 					}
@@ -3389,11 +3410,8 @@ export default defineFacet(() => {
 				jumpLatestBtn.style.display = distanceFromBottom > 160 ? "inline-flex" : "none";
 			};
 
-			const fillAssistantBody = (wrap: HTMLElement, turn: TurnItem, shNow: any, isLastTurn: boolean) => {
-				// Remove all children after the header (index 0)
-				while (wrap.children.length > 1) {
-					wrap.lastElementChild?.remove();
-				}
+			const fillAssistantBody = (wrap: HTMLElement, turn: TurnItem, shNow: any, isLastTurn: boolean, activeDurId = "") => {
+				wrap.innerHTML = "";
 				if (turn.thinking) {
 					const details = document.createElement("details");
 					details.className = "pg-thought-details";
@@ -3441,18 +3459,30 @@ export default defineFacet(() => {
 				}
 				const prose = document.createElement("div");
 				prose.className = "pg-prose";
+				const isStreamingThis = Boolean(transcriptState.streaming && isLastTurn);
 				prose.style.cssText =
-					"color:var(--text);font-size:14px;line-height:1.6;word-break:break-word;";
-				prose.innerHTML = renderBasicMarkdown(turn.text || (transcriptState.streaming ? "..." : ""));
+					"color:var(--text);font-size:15px;line-height:1.6;word-break:break-word;";
+				if (isStreamingThis) prose.classList.add("pg-streaming-cursor");
+				prose.innerHTML = renderBasicMarkdown(turn.text || (isStreamingThis ? "" : ""));
 				wrap.append(prose);
 
 				if (turn.error) {
 					const errBox = document.createElement("div");
-					errBox.textContent = turn.error;
+					errBox.setAttribute("role", "alert");
+					errBox.dataset.transcriptFailed = "";
 					errBox.style.cssText =
 						"padding:8px 12px;border-radius:8px;border:1px solid var(--err, #f4948c);" +
 						"background:rgba(244,148,140,0.12);color:var(--err, #f4948c);font-size:12.5px;";
+					errBox.textContent = turn.error;
 					wrap.append(errBox);
+				}
+				if (turn.stopped) {
+					const stoppedMarker = document.createElement("div");
+					stoppedMarker.className = "pg-marker-row";
+					stoppedMarker.dataset.transcriptMarker = "stopped";
+					stoppedMarker.dataset.rules = "false";
+					stoppedMarker.textContent = "Stopped";
+					wrap.append(stoppedMarker);
 				}
 				const isFinished = !transcriptState.streaming || !isLastTurn;
 				if (isFinished && turn.text) {
@@ -3494,12 +3524,32 @@ export default defineFacet(() => {
 					};
 
 					footer.append(copyBtn, quoteBtn);
+					if (activeDurId && turn.entryId) {
+						const forkBtn = document.createElement("button");
+						forkBtn.type = "button";
+						forkBtn.className = "pg-answer-icon-btn";
+						forkBtn.dataset.transcriptFork = "";
+						forkBtn.setAttribute("aria-label", "Fork conversation from this answer");
+						forkBtn.title = "Fork durable conversation from this answer";
+						forkBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v1a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9"/><path d="M12 12v3"/></svg>';
+						forkBtn.onpointerdown = keepFocus;
+						forkBtn.onmousedown = keepFocus;
+						forkBtn.onclick = async () => {
+							forkBtn.disabled = true;
+							try {
+								await forkFromEntry(activeDurId, turn.entryId!);
+							} catch {
+								forkBtn.disabled = false;
+							}
+						};
+						footer.append(forkBtn);
+					}
 					const ft = formatShortTime(turn.timestamp);
 					if (ft) {
 						const timeEl = document.createElement("time");
 						timeEl.dateTime = ft.iso;
 						timeEl.textContent = ft.label;
-						timeEl.style.cssText = "margin-left:auto;font-size:11px;color:var(--text-dim);";
+						timeEl.style.cssText = "margin-left:auto;font-size:12px;color:var(--text-dim);";
 						footer.append(timeEl);
 					}
 					wrap.append(footer);
@@ -3507,8 +3557,25 @@ export default defineFacet(() => {
 			};
 
 			const buildTurnElement = (turn: TurnItem, shNow: any, activeDurId: string, isLastTurn: boolean): HTMLElement => {
+				if (turn.kind === "compaction" || turn.markerKind === "compacted") {
+					const mk = document.createElement("div");
+					mk.className = "pg-marker-row";
+					mk.dataset.transcriptMarker = "compacted";
+					mk.dataset.rules = "true";
+					mk.textContent = turn.text || "Context compacted";
+					return mk;
+				}
+				if (turn.kind && turn.kind !== "message" && shNow && typeof shNow.getEntryRenderer === "function") {
+					const customRender = shNow.getEntryRenderer(turn.kind);
+					if (typeof customRender === "function") {
+						const host = document.createElement("div");
+						host.dataset.transcriptEntryKind = turn.kind;
+						try { customRender(host, turn.raw ?? turn); return host; } catch {}
+					}
+				}
 				const isUser = turn.role === "user";
 				const wrap = document.createElement("article");
+				wrap.tabIndex = 0;
 				wrap.dataset.turnId = turn.id;
 				wrap.style.cssText = isUser
 					? "align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:4px;"
@@ -3520,7 +3587,7 @@ export default defineFacet(() => {
 					bubble.style.cssText =
 						"padding:10px 14px;border-radius:14px 14px 4px 14px;" +
 						"background:var(--bg-hover);border:1px solid var(--border);" +
-						"color:var(--text);font-size:14px;line-height:1.55;word-break:break-word;display:flex;flex-direction:column;gap:4px;";
+						"color:var(--text);font-size:15px;line-height:1.5;word-break:break-word;display:flex;flex-direction:column;gap:4px;";
 					const body = document.createElement("div");
 					body.innerHTML = renderBasicMarkdown(turn.text);
 					bubble.append(body);
@@ -3528,36 +3595,12 @@ export default defineFacet(() => {
 						const timeEl = document.createElement("time");
 						timeEl.dateTime = timeInfo.iso;
 						timeEl.textContent = timeInfo.label;
-						timeEl.style.cssText = "align-self:flex-end;font-size:11px;color:var(--text-dim);";
+						timeEl.style.cssText = "align-self:flex-end;font-size:12px;color:var(--text-dim);";
 						bubble.append(timeEl);
 					}
 					wrap.append(bubble);
 				} else {
-					const head = document.createElement("div");
-					head.style.cssText =
-						"display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-dim);";
-					if (activeDurId && turn.entryId) {
-						const forkBtn = document.createElement("button");
-						forkBtn.type = "button";
-						forkBtn.textContent = "Fork";
-						forkBtn.title = "Fork durable conversation from this turn";
-						forkBtn.style.cssText =
-							"background:transparent;color:var(--text-muted);border:1px solid var(--border);" +
-							"border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:600;cursor:pointer;";
-						forkBtn.onclick = async () => {
-							forkBtn.disabled = true;
-							forkBtn.textContent = "Forking...";
-							try {
-								await forkFromEntry(activeDurId, turn.entryId!);
-							} catch {
-								forkBtn.disabled = false;
-								forkBtn.textContent = "Fork";
-							}
-						};
-						head.append(forkBtn);
-					}
-					wrap.append(head);
-					fillAssistantBody(wrap, turn, shNow, isLastTurn);
+					fillAssistantBody(wrap, turn, shNow, isLastTurn, activeDurId);
 				}
 				return wrap;
 			};
@@ -3642,7 +3685,8 @@ export default defineFacet(() => {
 					turns[turns.length - 1].id === renderedLastId &&
 					turns[turns.length - 1].role === "assistant"
 				) {
-					fillAssistantBody(renderedLastWrap, turns[turns.length - 1], shNow, true);
+					const activeDurIdFast = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
+					fillAssistantBody(renderedLastWrap, turns[turns.length - 1], shNow, true, activeDurIdFast);
 					if (stickToBottom) {
 						timeline.scrollTop = timeline.scrollHeight;
 					}
@@ -3792,11 +3836,13 @@ export default defineFacet(() => {
 
 			const mapMessagesToTurns = (msgs: any[], harness: string): TurnItem[] => {
 				return msgs
-					.filter((m: any) => m && (m.role === "user" || m.role === "assistant"))
+					.filter((m: any) => m && (m.role === "user" || m.role === "assistant" || m.kind === "compaction"))
 					.map((m: any, idx: number) => ({
 						id: String(m.id || ("hist-" + idx)),
 						entryId: m.entryId ? String(m.entryId) : undefined,
-						role: m.role === "user" ? "user" : "assistant",
+						kind: m.kind ? String(m.kind) : undefined,
+						markerKind: m.kind === "compaction" ? "compacted" : undefined,
+						role: m.kind === "compaction" ? "system" : (m.role === "user" ? "user" : "assistant"),
 						harness: String(m.harness || harness || "pig"),
 						text: String(m.text ?? m.content ?? ""),
 						thinking: m.thinking ? String(m.thinking) : "",
@@ -3813,6 +3859,8 @@ export default defineFacet(() => {
 							}))
 							: [],
 						error: m.error ? String(m.error) : "",
+						stopped: Boolean(m.stopped),
+						raw: m,
 					}));
 			};
 
@@ -3870,9 +3918,22 @@ export default defineFacet(() => {
 					renderTurns(true);
 				}
 			};
+			const onTimelineKeyDown = (ev: KeyboardEvent) => {
+				if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+				const articles = Array.from(timeline.querySelectorAll<HTMLElement>("article[data-turn-id]"));
+				const idx = articles.indexOf(document.activeElement as HTMLElement);
+				if (idx === -1) return;
+				const next = ev.key === "ArrowDown" ? articles[idx + 1] : articles[idx - 1];
+				if (next) {
+					ev.preventDefault();
+					next.focus();
+					next.scrollIntoView({ block: "nearest" });
+				}
+			};
 			transcriptState.listeners.add(renderTurns);
 			timeline.addEventListener("scroll", onTimelineScroll, { passive: true });
 			timeline.addEventListener("click", onTimelineClick);
+			timeline.addEventListener("keydown", onTimelineKeyDown);
 			const onTranscriptHeaderRegistry = (ev: Event) => {
 				const detail = (ev as CustomEvent).detail || {};
 				if (!detail.kind || detail.kind === "transcriptHeader") {
@@ -3906,6 +3967,7 @@ export default defineFacet(() => {
 				transcriptState.listeners.delete(renderTurns);
 				timeline.removeEventListener("scroll", onTimelineScroll);
 				timeline.removeEventListener("click", onTimelineClick);
+				timeline.removeEventListener("keydown", onTimelineKeyDown);
 				document.removeEventListener("click", onDocClick);
 				window.removeEventListener("piggy:send-prompt", onSendPrompt);
 				window.removeEventListener("piggy:session-clear", onClear);

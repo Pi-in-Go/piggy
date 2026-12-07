@@ -54,6 +54,7 @@ type DurableAssistantTurn struct {
 	Thinking string                `json:"thinking,omitempty"`
 	Tools    []DurableToolCallView `json:"tools,omitempty"`
 	Error    string                `json:"error,omitempty"`
+	Stopped  bool                  `json:"stopped,omitempty"`
 	Harness  string                `json:"harness,omitempty"`
 }
 
@@ -66,6 +67,7 @@ type DurableEntryView struct {
 	Thinking  string                `json:"thinking,omitempty"`
 	Tools     []DurableToolCallView `json:"tools,omitempty"`
 	Error     string                `json:"error,omitempty"`
+	Stopped   bool                  `json:"stopped,omitempty"`
 	Harness   string                `json:"harness,omitempty"`
 	Timestamp int64                 `json:"timestamp"`
 	ParentID  string                `json:"parentId,omitempty"`
@@ -330,7 +332,9 @@ func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string,
 		blocks = append(blocks, ai.TextContent{Text: turn.Text})
 	}
 	stopReason := ai.StopReasonStop
-	if turn.Error != "" {
+	if turn.Stopped {
+		stopReason = ai.StopReasonAborted
+	} else if turn.Error != "" {
 		stopReason = ai.StopReasonError
 	}
 	msg := ai.AssistantMessage{
@@ -340,7 +344,7 @@ func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string,
 		Timestamp:    nowMs,
 	}
 	var data map[string]any
-	if turn.Thinking != "" || len(turn.Tools) > 0 || turn.Error != "" || turn.Harness != "" {
+	if turn.Thinking != "" || len(turn.Tools) > 0 || turn.Error != "" || turn.Stopped || turn.Harness != "" {
 		data = map[string]any{}
 		if turn.Thinking != "" {
 			data["thinking"] = turn.Thinking
@@ -364,6 +368,9 @@ func (r *Runtime) AppendDurableAssistantTurn(ctx context.Context, convID string,
 		}
 		if turn.Error != "" {
 			data["error"] = turn.Error
+		}
+		if turn.Stopped {
+			data["stopped"] = true
 		}
 		if turn.Harness != "" {
 			data["harness"] = turn.Harness
@@ -879,6 +886,9 @@ func entryRecordToView(rec durable.EntryRecord, parentID string) DurableEntryVie
 				if am.ErrorMessage != "" {
 					view.Error = am.ErrorMessage
 				}
+				if am.StopReason == ai.StopReasonAborted {
+					view.Stopped = true
+				}
 			}
 		}
 	}
@@ -894,6 +904,9 @@ func entryRecordToView(rec durable.EntryRecord, parentID string) DurableEntryVie
 				}
 				if view.Error == "" && extra.Error != "" {
 					view.Error = extra.Error
+				}
+				if extra.Stopped {
+					view.Stopped = true
 				}
 				if extra.Harness != "" {
 					view.Harness = extra.Harness

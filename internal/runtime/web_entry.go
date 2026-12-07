@@ -423,13 +423,13 @@ html, body {
   padding: 0;
 }
 .pg-prose h1, .pg-prose h2, .pg-prose h3, .pg-prose h4 {
-  margin: 14px 0 6px;
+  margin: 12px 0 8px;
   line-height: 1.3;
   color: var(--text);
 }
-.pg-prose h2 { font-size: 1.35em; font-weight: 700; }
-.pg-prose h3 { font-size: 1.2em; font-weight: 700; }
-.pg-prose h4 { font-size: 1.05em; font-weight: 600; }
+.pg-prose h2 { font-size: 21px; font-weight: 700; }
+.pg-prose h3 { font-size: 21px; font-weight: 700; }
+.pg-prose h4 { font-size: 17px; font-weight: 600; }
 .pg-prose ul, .pg-prose ol {
   margin: 6px 0;
   padding-left: 22px;
@@ -509,13 +509,13 @@ html, body {
 .pg-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 12px 0;
-  font-size: 13.5px;
+  margin: 14px 0;
+  font-size: 14px;
 }
 .pg-prose th, .pg-prose td {
   border: 0;
   border-bottom: 1px solid var(--border);
-  padding: 8px 10px;
+  padding: 10px 10px;
 }
 .pg-prose th {
   background: transparent;
@@ -590,6 +590,28 @@ html, body {
 .pg-answer-icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+.pg-marker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin: 4px 0;
+}
+.pg-marker-row[data-rules="true"]::before,
+.pg-marker-row[data-rules="true"]::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.pg-streaming-cursor::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent);
+  animation: pg-pulse 0.9s ease-in-out infinite;
 }
 .pg-approval-dock {
   display: flex;

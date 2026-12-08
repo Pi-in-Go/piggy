@@ -279,10 +279,15 @@ export function mountTerminalTab(
         }
       };
 
-      const wsUrl = openRes.wsUrl.startsWith("ws://") || openRes.wsUrl.startsWith("wss://")
-        ? openRes.wsUrl
-        : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${openRes.wsUrl}`;
-      const ws = new WebSocket(wsUrl);
+      // The single-use ticket in wsUrl authenticates the upgrade (internal/server/terminal.go
+      // consumeTicket). The sign-in token is not offered as a subprotocol: the server selects
+      // none, and a browser fails a handshake whose offered subprotocols get no answer.
+      const parsed = new URL(openRes.wsUrl, window.location.href);
+      if (parsed.host !== window.location.host) {
+        throw new Error("Refusing cross-origin terminal WebSocket URL");
+      }
+      parsed.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(parsed.toString());
       ws.binaryType = "arraybuffer";
       sess.ws = ws;
 

@@ -2924,7 +2924,7 @@ export default defineFacet((host) => {
 // 8. @piggy/transcript (upstream apps/p4/plugins/transcript)
 // ---------------------------------------------------------------------------
 
-const p4TranscriptWebTS = `import { createActionError, createRenameField, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
+const p4TranscriptWebTS = `import { ConversationTranscriptModel, createActionError, createRenameField, createTranscriptImageGrid, defineFacet, getShell, KeptHeights, markConversationRead, openSheetFrame, registerView, RowCache, RowEstimator, senderOf, ShownTracker, SOMEONE_SENDER, TRANSCRIPT_MESSAGES, VirtualLayout } from "@piggy/app/v1/web";
 
 interface ToolCallItem {
 	id: string;
@@ -2947,6 +2947,9 @@ interface TurnItem {
 	error: string;
 	stopped?: boolean;
 	timestamp?: string;
+	author?: { kind: "person"; id: string; name?: string } | { kind: "agent"; session: string; name?: string } | { kind: "subagent"; conversation: string; name: string; outcome: "answered" | "failed" };
+	images?: Array<{ url?: string; ref?: string; mimeType: string; width?: number | null; height?: number | null }>;
+	gap?: { minEntryId?: number; maxEntryId?: number };
 	raw?: any;
 }
 const transcriptState: {
@@ -4015,6 +4018,50 @@ export default defineFacet(() => {
 			let renderedLastId = "";
 			let renderedLastWrap: HTMLElement | null = null;
 			let renderedCol: HTMLElement | null = null;
+			const transcriptModels = new Map<string, ConversationTranscriptModel>();
+			const modelOf = (convKey: string): ConversationTranscriptModel => {
+				const k = convKey || "__default__";
+				let m = transcriptModels.get(k);
+				if (!m) {
+					m = new ConversationTranscriptModel();
+					transcriptModels.set(k, m);
+				}
+				return m;
+			};
+			let activeModelKey = "__default__";
+			let activeModelUnsub: (() => void) | null = null;
+			const bindModel = (convKey: string): ConversationTranscriptModel => {
+				const k = convKey || "__default__";
+				const m = modelOf(k);
+				if (activeModelKey !== k || !activeModelUnsub) {
+					if (activeModelUnsub) activeModelUnsub();
+					activeModelKey = k;
+					activeModelUnsub = m.subscribe(() => {
+						const st = m.state();
+						if (st === "missing") {
+							transcriptState.loadState = "missing";
+							transcriptState.turns = [];
+						} else if (st === "ready") {
+							transcriptState.loadState = "ready";
+							transcriptState.turns = m.items()
+								.map((it) => it.kind === "entry" ? (it.entry as TurnItem) : (it.kind === "gap" ? ({ id: "gap-" + (it.minEntryId ?? 0), role: "system", harness: "pig", text: "", thinking: "", tools: [], error: "", gap: { minEntryId: it.minEntryId, maxEntryId: it.maxEntryId } } as TurnItem) : null))
+								.filter((t): t is TurnItem => t !== null);
+						}
+						renderTurns();
+					});
+				}
+				return m;
+			};
+			const rowCache = new RowCache<HTMLElement>();
+			const keptHeights = new KeptHeights();
+			const rowEstimator = new RowEstimator();
+			const shownUnwatchers: Array<() => void> = [];
+			const imageDisposers: Array<() => void> = [];
+			let activeShownSession = "";
+			const shownTracker = new ShownTracker((answeredAt) => {
+				if (activeShownSession) void markConversationRead(activeShownSession, answeredAt);
+			});
+			shownTracker.root(timeline);
 
 			const isNearBottom = (): boolean => {
 				return timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
@@ -4185,6 +4232,13 @@ export default defineFacet(() => {
 			};
 
 			const buildTurnElement = (turn: TurnItem, shNow: any, activeDurId: string, isLastTurn: boolean): HTMLElement => {
+				if (turn.gap) {
+					const gapEl = document.createElement("div");
+					gapEl.className = "pg-transcript-gap";
+					gapEl.dataset.transcriptGap = "";
+					gapEl.textContent = TRANSCRIPT_MESSAGES.gap;
+					return gapEl;
+				}
 				if (turn.kind === "compaction" || turn.markerKind === "compacted") {
 					const mk = document.createElement("div");
 					mk.className = "pg-marker-row";
@@ -4205,7 +4259,8 @@ export default defineFacet(() => {
 						const fallback = document.createElement("article");
 						fallback.dataset.transcriptEntry = turn.kind;
 						fallback.style.cssText = "align-self:flex-start;max-width:78%;display:flex;flex-direction:column;gap:4px;";
-						fallback.append(renderSenderLine({ kind: "person" }));
+						const resolved = turn.author ? senderOf(turn.author, { reader: undefined, nameOf: () => undefined }) : SOMEONE_SENDER;
+						fallback.append(renderSenderLine(resolved.kind === "reader" ? { kind: "person" } : resolved));
 						const body = document.createElement("p");
 						body.style.cssText = "margin:0;white-space:pre-wrap;font-size:15px;color:var(--text);";
 						body.textContent = turn.text;
@@ -4253,6 +4308,13 @@ export default defineFacet(() => {
 						body.style.cssText = "margin:0;white-space:pre-wrap;";
 						body.textContent = bodyText;
 						bubble.append(body);
+					}
+					if (Array.isArray(turn.images) && turn.images.length > 0) {
+						const grid = createTranscriptImageGrid(turn.images);
+						if (grid.el) {
+							bubble.append(grid.el);
+							imageDisposers.push(grid.dispose);
+						}
 					}
 					if (timeInfo) {
 						const timeEl = document.createElement("time");
@@ -4360,6 +4422,8 @@ export default defineFacet(() => {
 				const prevScrollTop = preserveScroll ? timeline.scrollTop : 0;
 
 				timeline.innerHTML = "";
+				for (const fn of shownUnwatchers.splice(0)) fn();
+				for (const fn of imageDisposers.splice(0)) fn();
 				renderedCol = null;
 				renderedLastWrap = null;
 				renderedCount = turns.length;
@@ -4476,6 +4540,9 @@ export default defineFacet(() => {
 				renderedCol = col;
 
 				const activeDurId = (shNow && typeof shNow.getState === "function" && shNow.getState().activeDurableId) || "";
+				activeShownSession = activeDurId;
+				const heightsMap = activeDurId ? keptHeights.of(activeDurId) : new Map<string, number>();
+				if (timeline.clientWidth > 0) rowEstimator.resize(Math.min(744, timeline.clientWidth));
 				if (qLower) {
 					let totalMatches = 0;
 					let matchedTurns = 0;
@@ -4528,15 +4595,36 @@ export default defineFacet(() => {
 					col.append(edgeRow);
 
 					const startIdx = Math.max(0, turns.length - visibleLimit);
+					const sliceTurns = turns.slice(startIdx);
+					const layout = new VirtualLayout(
+						sliceTurns.map((t) => t.id),
+						(k, i) => heightsMap.get(k) ?? rowEstimator.estimate({
+							kind: sliceTurns[i].role === "user" ? "user" : "answer",
+							chars: (sliceTurns[i].text || "").length,
+							images: (sliceTurns[i].images || []).map((im) => ({ width: im.width ?? null, height: im.height ?? null })),
+						})
+					);
+					void layout.total;
 					for (let idx = startIdx; idx < turns.length; idx++) {
 						const turn = turns[idx];
 						const isLastTurn = idx === turns.length - 1;
-						const wrap = buildTurnElement(turn, shNow, activeDurId, isLastTurn);
+						const wrap = rowCache.row(
+							turn.id,
+							[turn, activeDurId, isLastTurn, transcriptState.streaming && isLastTurn],
+							() => buildTurnElement(turn, shNow, activeDurId, isLastTurn)
+						);
 						if (isLastTurn) {
 							renderedLastWrap = wrap;
 						}
+						if (turn.role === "assistant" && turn.timestamp && !(transcriptState.streaming && isLastTurn)) {
+							const tsMs = Date.parse(turn.timestamp);
+							if (Number.isFinite(tsMs) && tsMs > 0) {
+								shownUnwatchers.push(shownTracker.watch(wrap, tsMs));
+							}
+						}
 						col.append(wrap);
 					}
+					rowCache.sweep();
 					for (const qItem of transcriptState.queued) {
 						const qEl = document.createElement("article");
 						qEl.className = "pg-queued-row";
@@ -4609,8 +4697,10 @@ export default defineFacet(() => {
 
 			if (sh && typeof sh.getState === "function") {
 				const st = sh.getState();
+				const initKey = String(st.activeDurableId || st.activeSessionId || "__default__");
+				const m = bindModel(initKey);
 				if (transcriptState.turns.length === 0 && Array.isArray(st.messages) && st.messages.length > 0) {
-					transcriptState.turns = mapMessagesToTurns(st.messages, st.activeHarness || "pig");
+					m.merge(mapMessagesToTurns(st.messages, st.activeHarness || "pig"));
 				}
 			}
 
@@ -4639,11 +4729,20 @@ export default defineFacet(() => {
 				const msgs = Array.isArray(detail.messages) ? detail.messages : [];
 				const h = (detail.session && detail.session.harness) ? String(detail.session.harness) : "pig";
 				const nextLoad = detail.loadState === "denied" || detail.loadState === "missing" ? detail.loadState : "ready";
+				const convKey = String(detail.conversationId || detail.session?.id || "__default__");
 				visibleLimit = 60;
 				renderedCount = 0;
-				transcriptState.loadState = nextLoad;
-				transcriptState.turns = nextLoad === "ready" ? mapMessagesToTurns(msgs, h) : [];
-				notifyTranscript();
+				transcriptModels.delete(convKey);
+				const m = bindModel(convKey);
+				if (nextLoad === "denied") {
+					transcriptState.loadState = "denied";
+					transcriptState.turns = [];
+					notifyTranscript();
+				} else if (nextLoad === "missing") {
+					m.merge(null);
+				} else {
+					m.merge(mapMessagesToTurns(msgs, h));
+				}
 			};
 
 			const onTimelineClick = (ev: MouseEvent) => {
@@ -4711,6 +4810,10 @@ export default defineFacet(() => {
 			renderTurns();
 
 			return () => {
+				if (activeModelUnsub) { activeModelUnsub(); activeModelUnsub = null; }
+				for (const fn of shownUnwatchers.splice(0)) fn();
+				for (const fn of imageDisposers.splice(0)) fn();
+				shownTracker.close();
 				for (const h of headerExtHandles.splice(0)) {
 					try { if (typeof h.dispose === "function") h.dispose(); } catch {}
 				}
@@ -4760,10 +4863,11 @@ export default defineFacet(() => {
 			chipsRow.style.display = "none";
 
 			interface ComposerChipItem {
-				kind: "paste" | "quote";
+				kind: "paste" | "quote" | "mention";
 				id: string;
 				label: string;
 				text: string;
+				party?: "person" | "agent";
 			}
 			const chips: ComposerChipItem[] = [];
 			const promptHistory: string[] = [];
@@ -4807,7 +4911,9 @@ export default defineFacet(() => {
 					const pill = document.createElement("span");
 					pill.className = "pg-composer-chip";
 					pill.dataset.composerChip = ch.kind;
-					pill.title = ch.text.slice(0, 300);
+					pill.title = ch.kind === "mention"
+						? (ch.party === "person" ? TRANSCRIPT_MESSAGES.mentionedPerson(ch.label.replace(/^@/, "")) : TRANSCRIPT_MESSAGES.mentionedAgent(ch.label.replace(/^@/, "")))
+						: ch.text.slice(0, 300);
 					const lbl = document.createElement("span");
 					lbl.className = "pg-composer-chip-label";
 					lbl.textContent = ch.label;
@@ -4945,6 +5051,21 @@ export default defineFacet(() => {
 				}
 				const start = typeof item.replaceStart === "number" ? item.replaceStart : (acAtStart >= 0 ? acAtStart : 0);
 				const end = typeof item.replaceEnd === "number" ? item.replaceEnd : (acAtEnd >= 0 ? acAtEnd : textarea.value.length);
+				if (item.kind === "mention") {
+					const before = textarea.value.slice(0, start);
+					const after = textarea.value.slice(end);
+					textarea.value = (before + after).replace(/^\s+/, "");
+					const party: "person" | "agent" = item.detail === "person" ? "person" : "agent";
+					const label = item.label.startsWith("@") ? item.label : "@" + item.label;
+					chips.push({ kind: "mention", id: "mention:" + label + ":" + Date.now(), label, text: label, party });
+					renderChips();
+					syncControls();
+					resizeTextarea();
+					saveDraftNow(currentDraftKey, textarea.value);
+					closeAc();
+					textarea.focus();
+					return;
+				}
 				const insertion = item.insertText !== undefined ? item.insertText : item.label;
 				const before = textarea.value.slice(0, start);
 				const after = textarea.value.slice(end);

@@ -89,9 +89,29 @@ export function renderRightSidebar(
   const activeTab = ui.rightTabs.find((t) => t.id === ui.activeRightTabId) || ui.rightTabs[0];
   const paneHead = document.createElement("div");
   paneHead.className = "dsh-right-pane-header";
-  paneHead.innerHTML = `<span>${escapeHtml(activeTab?.filePath || activeTab?.title || "Workspace")}</span>`;
+  const paneTitle = document.createElement("span");
+  paneTitle.textContent = activeTab?.filePath || activeTab?.title || "Workspace";
+  paneHead.appendChild(paneTitle);
+  if (activeTab?.kind === "preview" && activeTab.filePath && shellState.selectedFileContent) {
+    const addSnippetBtn = document.createElement("button");
+    addSnippetBtn.type = "button";
+    addSnippetBtn.className = "dsh-outline-btn dsh-pane-action-btn";
+    addSnippetBtn.textContent = "Add snippet";
+    addSnippetBtn.onclick = () => {
+      const content = shellState.selectedFileContent || "";
+      const lines = content.split("\n");
+      const excerpt = lines.slice(0, 60).join("\n");
+      store.set((prev) => ({
+        contextSnippets: [
+          ...prev.contextSnippets,
+          { path: activeTab.filePath!, startLine: 1, endLine: Math.min(lines.length, 60), text: excerpt },
+        ],
+      }));
+      store.showToast(`Added snippet from ${activeTab.filePath}`);
+    };
+    paneHead.appendChild(addSnippetBtn);
+  }
   el.appendChild(paneHead);
-
   // 3. Pane Body
   const body = document.createElement("div");
   body.className = "dsh-right-pane-body";
@@ -127,7 +147,15 @@ export function renderRightSidebar(
     if (files.length === 0) {
       body.innerHTML = `<div class="dsh-muted-13">No workspace files indexed yet.</div>`;
     } else {
-      for (const f of files.slice(0, 120)) {
+      for (const raw of files.slice(0, 120) as unknown[]) {
+        const f =
+          typeof raw === "string"
+            ? raw
+            : raw && typeof raw === "object" && "path" in raw && typeof raw.path === "string"
+              ? raw.path
+              : raw && typeof raw === "object" && "name" in raw && typeof raw.name === "string"
+                ? raw.name
+                : String(raw);
         const row = document.createElement("button");
         row.type = "button";
         row.className = "dsh-file-row";

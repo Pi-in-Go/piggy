@@ -210,6 +210,20 @@ function renderShell(el: HTMLElement, ctx: ViewContext, store: DshStore): () => 
       }
     }).catch(() => {});
   }
+  const refreshProjectsAndWorktrees = () => {
+    if (typeof shell.listProjects === "function") {
+      void shell.listProjects().then((projects) => {
+        if (Array.isArray(projects)) store.set({ projects });
+      }).catch(() => {});
+    }
+    if (typeof shell.listWorktrees === "function") {
+      const cwd = shell.getState().cwd;
+      void shell.listWorktrees(cwd || undefined).then((worktrees) => {
+        if (Array.isArray(worktrees)) store.set({ worktrees });
+      }).catch(() => {});
+    }
+  };
+  refreshProjectsAndWorktrees();
 
   const onResize = () => paint();
   window.addEventListener("resize", onResize);

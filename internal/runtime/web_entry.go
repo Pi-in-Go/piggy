@@ -1468,6 +1468,188 @@ html, body {
   color: var(--err);
   font-size: 11.5px;
 }
+.pg-move-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pg-move-level {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+}
+.pg-move-level-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-move-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pg-move-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-move-destination {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  text-align: left;
+}
+.pg-move-confirm {
+  align-self: flex-start;
+}
+.pg-move-report {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.pg-move-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.pg-move-dialog[data-narrow] li,
+.pg-move-dialog[data-narrow] button {
+  min-block-size: 48px;
+}
+.pg-moved-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+}
+[data-things-drop="allowed"] {
+  outline: 1px dashed var(--accent);
+}
+[data-things-drop="refused"] {
+  opacity: 0.5;
+}
+[data-things-drop-over] {
+  outline: 2px solid var(--accent);
+  background: var(--accent-soft);
+}
+.pg-transcript-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.pg-transcript-images[data-lone="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pg-transcript-image-cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  aspect-ratio: 1 / 1;
+}
+.pg-transcript-images[data-lone="true"] .pg-transcript-image-cell {
+  aspect-ratio: auto;
+}
+.pg-transcript-image-cell img {
+  width: 100%;
+  height: 100%;
+  max-height: 480px;
+  object-fit: cover;
+  display: block;
+}
+.pg-transcript-image-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+.pg-transcript-gap {
+  text-align: center;
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pg-admin-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  overflow: hidden;
+}
+.pg-admin-tree {
+  width: 228px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  overflow-y: auto;
+}
+.pg-admin-tree-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.pg-admin-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-admin-tree-children {
+  list-style: none;
+  margin: 2px 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-admin-tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: grab;
+  user-select: none;
+}
+.pg-admin-tree-row:hover {
+  background: var(--bg-hover);
+}
+.pg-admin-tree-err {
+  margin: 0;
+  font-size: 12px;
+  color: var(--err);
+}
 `
 
 const piggyWebAPITS = `// @piggy/app/v1/web — Browser Plugin API for Piggy Chord AppWeb.
@@ -3349,6 +3531,1211 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
   openSheetFrame({ title: "Who is here", children: wrap, triggerEl, onClose: () => { disposed = true; } });
   void load();
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Workspace MoveReport, MoveDialog, MovedNotice, MoveOptions, Drag-and-Drop
+// Upstream: apps/p4/plugins/things/{move-read.ts,move-options.ts,move-dialog.tsx,
+//           moved-notice.tsx,move-drop.ts,move-drag.ts}
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface MoveWorkspaceKindView {
+  readonly leaf: boolean;
+  readonly madeIn?: readonly string[];
+}
+
+export interface MoveReportLostThing {
+  readonly thing?: string;
+  readonly id?: string;
+  readonly kind: string;
+  readonly name: string;
+}
+
+export interface MoveReportLostParty {
+  readonly partyKey?: string;
+  readonly name: string;
+  readonly unnamed?: boolean;
+}
+
+export interface MoveReportChoice {
+  readonly thing: string;
+  readonly what: string | { readonly key: string; readonly text?: string };
+  readonly count: number;
+}
+
+export interface MoveReportData {
+  readonly things: readonly MoveReportLostThing[];
+  readonly unseenThings: number;
+  readonly parties: readonly MoveReportLostParty[];
+  readonly unseenParties: number;
+  readonly groupUses: { readonly members: number; readonly ticks: number; readonly invites: number };
+  readonly choices?: readonly MoveReportChoice[];
+  readonly references?: readonly MoveReportChoice[];
+  readonly archivedLeftOut: boolean;
+}
+
+export interface MoveOffer {
+  readonly key: string;
+  readonly label: string;
+  readonly byDefault: boolean;
+  run(signal?: AbortSignal): Promise<unknown>;
+}
+
+export interface MoveOfferArgs {
+  readonly workspace: string;
+  readonly kind: string;
+  readonly to: string;
+}
+
+export interface MoveOption {
+  readonly plugin?: string;
+  readonly kinds: readonly string[];
+  offer(args: MoveOfferArgs, signal?: AbortSignal): Promise<MoveOffer | undefined>;
+}
+
+const _moveOptions: MoveOption[] = [];
+
+// Upstream: apps/p4/plugins/things/move-options.ts:43-61 (moveOption, offersOf).
+export function registerMoveOption(option: MoveOption): () => void {
+  _moveOptions.push(option);
+  return () => {
+    const idx = _moveOptions.indexOf(option);
+    if (idx !== -1) _moveOptions.splice(idx, 1);
+  };
+}
+
+export function getMoveOptions(): readonly MoveOption[] {
+  return [..._moveOptions].sort((a, b) => (a.plugin || "").localeCompare(b.plugin || ""));
+}
+
+export async function offersOf(
+  options: readonly MoveOption[],
+  args: MoveOfferArgs,
+  signal?: AbortSignal
+): Promise<MoveOffer[]> {
+  const offers: MoveOffer[] = [];
+  for (const option of options) {
+    if (signal?.aborted) break;
+    if (!option.kinds.includes(args.kind)) continue;
+    const offer = await option.offer(args, signal);
+    if (offer !== undefined) offers.push(offer);
+  }
+  return offers;
+}
+
+// Upstream: apps/p4/plugins/things/move-read.ts:63-101 (mayGo, takesNothing, readMove, moveFrom).
+export function mayGo(
+  kinds: Readonly<Record<string, MoveWorkspaceKindView>>,
+  moved: { readonly kind: string; readonly parent: string },
+  destination: { readonly workspace: string; readonly kind: string; readonly link: boolean }
+): boolean {
+  const holds = kinds[destination.kind];
+  const madeIn = kinds[moved.kind]?.madeIn;
+  return (
+    destination.link &&
+    destination.workspace !== moved.parent &&
+    holds !== undefined &&
+    !holds.leaf &&
+    (madeIn === undefined || madeIn.length === 0 || madeIn.includes(destination.kind))
+  );
+}
+
+export function takesNothing(report: MoveReportData): boolean {
+  const choices = report.choices ?? report.references ?? [];
+  const uses = report.groupUses
+    ? report.groupUses.members + report.groupUses.ticks + report.groupUses.invites
+    : 0;
+  return (
+    (report.things?.length ?? 0) === 0 &&
+    (report.unseenThings ?? 0) === 0 &&
+    (report.parties?.length ?? 0) === 0 &&
+    (report.unseenParties ?? 0) === 0 &&
+    uses === 0 &&
+    choices.length === 0
+  );
+}
+
+export interface MoveTarget {
+  readonly parent: string;
+  readonly workspace: string;
+  readonly kind: string;
+  readonly to: string;
+}
+
+export interface ReadMoveResult {
+  readonly kind: "ready";
+  readonly report: MoveReportData;
+  readonly offers: readonly MoveOffer[];
+}
+
+export async function readMove(
+  target: MoveTarget,
+  options: readonly MoveOption[] = getMoveOptions(),
+  signal?: AbortSignal
+): Promise<ReadMoveResult> {
+  const res = await apiFetch("/api/things/workspaces/move-report", {
+    method: "POST",
+    body: JSON.stringify({ parent: target.parent, workspace: target.workspace, to: target.to }),
+    signal,
+  });
+  const report: MoveReportData = res?.report ?? {
+    things: [],
+    unseenThings: 0,
+    parties: [],
+    unseenParties: 0,
+    groupUses: { members: 0, ticks: 0, invites: 0 },
+    choices: [],
+    archivedLeftOut: false,
+  };
+  const offers = await offersOf(options, { workspace: target.workspace, kind: target.kind, to: target.to }, signal);
+  return { kind: "ready", report, offers };
+}
+
+export async function moveFrom(
+  args: { readonly parent: string; readonly workspace: string; readonly to: string },
+  signal?: AbortSignal
+): Promise<void> {
+  await apiFetch("/api/things/workspaces/move", {
+    method: "POST",
+    body: JSON.stringify({ parent: args.parent, workspace: args.workspace, to: args.to }),
+    signal,
+  });
+}
+
+// Upstream: apps/p4/plugins/things/moved-notice.tsx:16-60 (MovedNotice).
+export function createMovedNotice(opts: {
+  name: string;
+  toName: string;
+  onUndo: () => void | Promise<void>;
+  onDone: () => void;
+  durationMs?: number;
+}): { el: HTMLElement; dismiss: () => void } {
+  const card = document.createElement("div");
+  card.className = "pg-moved-notice";
+  card.dataset.thingsMoved = "";
+  card.setAttribute("role", "status");
+  card.setAttribute("aria-live", "polite");
+
+  const msg = document.createElement("span");
+  msg.textContent = opts.name + " moved to " + opts.toName;
+
+  const undoBtn = document.createElement("button");
+  undoBtn.type = "button";
+  undoBtn.className = "pg-btn-secondary";
+  undoBtn.dataset.thingsMovedUndo = "";
+  undoBtn.textContent = "Undo";
+
+  let finished = false;
+  const startPath = typeof location !== "undefined" ? location.pathname + location.search : "";
+  let timer: number | undefined;
+
+  const dismiss = () => {
+    if (finished) return;
+    finished = true;
+    if (timer !== undefined) clearTimeout(timer);
+    window.removeEventListener("popstate", onRoute);
+    window.removeEventListener("piggy:route-changed", onRoute);
+    card.remove();
+    opts.onDone();
+  };
+
+  const onRoute = () => {
+    const nowPath = typeof location !== "undefined" ? location.pathname + location.search : "";
+    if (nowPath !== startPath) dismiss();
+  };
+
+  undoBtn.onclick = () => {
+    void Promise.resolve(opts.onUndo());
+    dismiss();
+  };
+
+  card.append(msg, undoBtn);
+  timer = window.setTimeout(dismiss, opts.durationMs ?? 8000);
+  window.addEventListener("popstate", onRoute);
+  window.addEventListener("piggy:route-changed", onRoute);
+  return { el: card, dismiss };
+}
+
+// Upstream: apps/p4/plugins/things/move-dialog.tsx:44-330 (MoveDialog).
+export function openMoveDialog(opts: {
+  parent: string;
+  workspace: string;
+  kind: string;
+  name?: string;
+  to?: string;
+  onMoved?: (destination: string) => void;
+  onClose?: () => void;
+  triggerEl?: HTMLElement | null;
+}): { close: () => void } {
+  let disposed = false;
+  let currentTo: string | undefined = opts.to;
+  let currentLevel: string = opts.to ?? opts.parent;
+  let moved = false;
+  let pending = false;
+  let wsName = opts.name || "";
+  let currentRead: { kind: "none" } | { kind: "loading" } | { kind: "failed"; error: string } | ReadMoveResult = { kind: "none" };
+  let chosen = new Set<MoveOffer>();
+  let readAbort: AbortController | null = null;
+
+  const wrap = document.createElement("div");
+  wrap.className = "pg-move-dialog";
+  wrap.dataset.thingsMove = opts.workspace;
+  const isNarrow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 47.99rem)").matches;
+  const syncNarrow = () => {
+    if (isNarrow()) wrap.dataset.narrow = "";
+    else delete wrap.dataset.narrow;
+  };
+  syncNarrow();
+
+  const destSection = document.createElement("div");
+  destSection.className = "pg-move-level";
+  const destLabel = document.createElement("span");
+  destLabel.className = "pg-form-label";
+  destLabel.textContent = "Where it goes";
+  const levelHost = document.createElement("div");
+  levelHost.className = "pg-move-level";
+  destSection.append(destLabel, levelHost);
+
+  const reportHost = document.createElement("div");
+  const confirmBtn = document.createElement("button");
+  confirmBtn.type = "button";
+  confirmBtn.className = "pg-btn-primary pg-move-confirm";
+  confirmBtn.dataset.thingsMoveConfirm = "";
+  confirmBtn.textContent = "Move";
+  confirmBtn.disabled = true;
+
+  const actionErr = createActionError();
+  wrap.append(destSection, reportHost, confirmBtn, actionErr.el);
+
+  const syncConfirm = () => {
+    confirmBtn.disabled = currentTo === undefined || currentRead.kind !== "ready" || moved || pending;
+  };
+
+  const renderReport = () => {
+    reportHost.innerHTML = "";
+    syncConfirm();
+    if (currentTo === undefined) return;
+    if (currentRead.kind === "failed") {
+      const errEl = createActionError();
+      errEl.set(currentRead.error);
+      reportHost.append(errEl.el);
+      return;
+    }
+    if (currentRead.kind !== "ready") return;
+    const { report, offers } = currentRead;
+    const stack = document.createElement("div");
+    stack.className = "pg-move-report";
+    stack.dataset.thingsMoveReport = "";
+
+    const names = new Map<string, string>();
+    for (const t of report.things || []) {
+      const tid = t.id || t.thing || "";
+      if (tid) names.set(tid, t.name);
+    }
+    const uses = report.groupUses
+      ? report.groupUses.members + report.groupUses.ticks + report.groupUses.invites
+      : 0;
+    const people = (report.parties || []).map((row) => (row.unnamed ? "an agent" : row.name));
+
+    if (takesNothing(report)) {
+      const p = document.createElement("div");
+      p.textContent = "What comes here from above and who is here stay as they are.";
+      stack.append(p);
+    }
+    if ((report.things?.length ?? 0) > 0) {
+      const p = document.createElement("div");
+      p.dataset.thingsMoveLost = "";
+      p.textContent = "Stops coming here: " + report.things.map((t) => t.name).join(", ");
+      stack.append(p);
+    }
+    if ((report.unseenThings ?? 0) > 0) {
+      const p = document.createElement("div");
+      p.textContent = report.unseenThings === 1
+        ? "1 more thing you can't see"
+        : report.unseenThings + " more things you can't see";
+      stack.append(p);
+    }
+    if (people.length > 0) {
+      const p = document.createElement("div");
+      p.dataset.thingsMovePeople = "";
+      p.textContent = "No longer here: " + people.join(", ");
+      stack.append(p);
+    }
+    if ((report.unseenParties ?? 0) > 0) {
+      const p = document.createElement("div");
+      p.textContent = report.unseenParties === 1
+        ? "1 more person"
+        : report.unseenParties + " more people";
+      stack.append(p);
+    }
+    if (uses > 0) {
+      const p = document.createElement("div");
+      p.dataset.thingsMoveUses = "";
+      p.textContent = uses === 1
+        ? "1 use of a group that can't be used there is removed"
+        : uses + " uses of groups that can't be used there are removed";
+      stack.append(p);
+    }
+    const choices = report.choices ?? report.references ?? [];
+    for (const ch of choices) {
+      const p = document.createElement("div");
+      p.dataset.thingsMoveChoice = ch.thing;
+      const whatText = typeof ch.what === "string" ? ch.what : (ch.what?.text || ch.what?.key || "Choices");
+      const thingName = names.get(ch.thing) || "a thing you can't see";
+      p.textContent = whatText + ": " + ch.count + " here use " + thingName;
+      stack.append(p);
+    }
+    if (report.archivedLeftOut) {
+      const p = document.createElement("div");
+      p.textContent = "Archived sessions below aren't counted.";
+      stack.append(p);
+    }
+    for (const offer of offers) {
+      const lbl = document.createElement("label");
+      lbl.className = "pg-move-option";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = chosen.has(offer);
+      cb.dataset.thingsMoveOption = offer.key;
+      cb.onchange = () => {
+        if (cb.checked) chosen.add(offer);
+        else chosen.delete(offer);
+      };
+      const span = document.createElement("span");
+      span.textContent = offer.label;
+      lbl.append(cb, span);
+      stack.append(lbl);
+    }
+    reportHost.append(stack);
+  };
+
+  const loadReport = async (dest: string | undefined) => {
+    if (readAbort) {
+      readAbort.abort();
+      readAbort = null;
+    }
+    if (dest === undefined) {
+      currentRead = { kind: "none" };
+      chosen = new Set();
+      renderReport();
+      return;
+    }
+    const abort = new AbortController();
+    readAbort = abort;
+    currentRead = { kind: "loading" };
+    chosen = new Set();
+    renderReport();
+    try {
+      const ready = await readMove(
+        { parent: opts.parent, workspace: opts.workspace, kind: opts.kind, to: dest },
+        getMoveOptions(),
+        abort.signal
+      );
+      if (disposed || abort.signal.aborted) return;
+      currentRead = ready;
+      chosen = new Set(ready.offers.filter((o) => o.byDefault));
+      renderReport();
+    } catch (e: any) {
+      if (disposed || abort.signal.aborted) return;
+      currentRead = { kind: "failed", error: e?.message || "Could not check move." };
+      renderReport();
+    }
+  };
+
+  const loadLevel = async (at: string) => {
+    levelHost.innerHTML = "";
+    try {
+      const data = await apiFetch("/api/things/workspaces?workspace=" + encodeURIComponent(at));
+      if (disposed || !data?.info) return;
+      const info = data.info;
+      const kinds: Record<string, MoveWorkspaceKindView> = data.workspaceKinds || {};
+      const children: Array<{ workspace: string; kind: string; name: string; link: boolean }> = Array.isArray(data.children) ? data.children : [];
+      const sorted = [...children].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+
+      const bar = document.createElement("div");
+      bar.className = "pg-move-level-bar";
+      if (info.parent) {
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "pg-btn-secondary";
+        upBtn.dataset.thingsMoveUp = "";
+        upBtn.setAttribute("aria-label", "Up");
+        upBtn.textContent = "↑";
+        upBtn.onclick = () => {
+          currentLevel = info.parent;
+          void loadLevel(currentLevel);
+        };
+        bar.append(upBtn);
+      }
+      const hereBtn = document.createElement("button");
+      hereBtn.type = "button";
+      hereBtn.dataset.thingsMoveHere = info.workspace;
+      hereBtn.className = currentTo === info.workspace ? "pg-btn-primary" : "pg-btn-secondary";
+      hereBtn.textContent = "Move here";
+      const canHere = info.workspace !== opts.workspace && mayGo(
+        kinds,
+        { kind: opts.kind, parent: opts.parent },
+        { workspace: info.workspace, kind: info.kind, link: Boolean(data.link) }
+      );
+      hereBtn.disabled = !canHere;
+      hereBtn.onclick = () => {
+        currentTo = info.workspace;
+        void loadLevel(currentLevel);
+        void loadReport(currentTo);
+      };
+      bar.append(hereBtn);
+      levelHost.append(bar);
+
+      const ul = document.createElement("ul");
+      ul.className = "pg-move-rows";
+      for (const row of sorted) {
+        const li = document.createElement("li");
+        li.className = "pg-move-row";
+        const isSelf = row.workspace === opts.workspace;
+        const allowed = !isSelf && mayGo(
+          kinds,
+          { kind: opts.kind, parent: opts.parent },
+          { workspace: row.workspace, kind: row.kind, link: Boolean(row.link) }
+        );
+        const destBtn = document.createElement("button");
+        destBtn.type = "button";
+        destBtn.className = (currentTo === row.workspace ? "pg-btn-primary" : "pg-btn-secondary") + " pg-move-destination";
+        destBtn.dataset.thingsMoveDestination = row.workspace;
+        destBtn.disabled = !allowed;
+        destBtn.textContent = row.name || row.workspace;
+        destBtn.onclick = () => {
+          currentTo = row.workspace;
+          void loadLevel(currentLevel);
+          void loadReport(currentTo);
+        };
+        li.append(destBtn);
+
+        const isContainer = kinds[row.kind]?.leaf === false;
+        if (isContainer && !isSelf) {
+          const intoBtn = document.createElement("button");
+          intoBtn.type = "button";
+          intoBtn.className = "pg-btn-secondary";
+          intoBtn.dataset.thingsMoveInto = row.workspace;
+          intoBtn.setAttribute("aria-label", "Into " + (row.name || row.workspace));
+          intoBtn.textContent = "›";
+          intoBtn.onclick = () => {
+            currentLevel = row.workspace;
+            void loadLevel(currentLevel);
+          };
+          li.append(intoBtn);
+        }
+        ul.append(li);
+      }
+      levelHost.append(ul);
+    } catch (e: any) {
+      actionErr.set(e?.message || "Failed to load workspace level.");
+    }
+  };
+
+  const sheet = openSheetFrame({
+    title: "Move " + (wsName || opts.workspace),
+    children: wrap,
+    triggerEl: opts.triggerEl,
+    onClose: () => {
+      disposed = true;
+      if (readAbort) readAbort.abort();
+      opts.onClose?.();
+    },
+  });
+
+  confirmBtn.onclick = async () => {
+    if (currentTo === undefined || currentRead.kind !== "ready" || moved || pending) return;
+    const dest = currentTo;
+    const offersToRun = currentRead.offers.filter((o) => chosen.has(o));
+    pending = true;
+    actionErr.clear();
+    syncConfirm();
+    try {
+      await moveFrom({ parent: opts.parent, workspace: opts.workspace, to: dest });
+      moved = true;
+      for (const offer of offersToRun) {
+        await offer.run();
+      }
+      opts.onMoved?.(dest);
+      sheet.close();
+    } catch (e: any) {
+      actionErr.set(e?.message || "Move failed.");
+    } finally {
+      pending = false;
+      syncConfirm();
+    }
+  };
+
+  void loadLevel(currentLevel);
+  if (currentTo !== undefined) void loadReport(currentTo);
+  return sheet;
+}
+
+// Upstream: apps/p4/plugins/things/move-drop.ts:29-71 (useMoveDrop).
+export async function handleMoveDrop(
+  args: MoveTarget & { readonly name: string; readonly toName: string },
+  opts: {
+    noticeHost?: HTMLElement | null;
+    onMoved?: (destination: string) => void;
+    onError?: (msg: string) => void;
+  } = {}
+): Promise<"moved" | "dialog" | "error"> {
+  try {
+    const read = await readMove(args, getMoveOptions());
+    if (!takesNothing(read.report) || read.offers.some((o) => o.byDefault)) {
+      openMoveDialog({
+        parent: args.parent,
+        workspace: args.workspace,
+        kind: args.kind,
+        name: args.name,
+        to: args.to,
+        onMoved: opts.onMoved,
+      });
+      return "dialog";
+    }
+    await moveFrom(args);
+    opts.onMoved?.(args.to);
+    if (opts.noticeHost) {
+      const notice = createMovedNotice({
+        name: args.name,
+        toName: args.toName,
+        onUndo: async () => {
+          try {
+            await moveFrom({ parent: args.to, workspace: args.workspace, to: args.parent });
+            opts.onMoved?.(args.parent);
+          } catch (e: any) {
+            opts.onError?.(e?.message || "Undo failed.");
+          }
+        },
+        onDone: () => {},
+      });
+      opts.noticeHost.prepend(notice.el);
+    }
+    return "moved";
+  } catch (e: any) {
+    opts.onError?.(e?.message || "Move failed.");
+    return "error";
+  }
+}
+
+// Upstream: apps/p4/plugins/things/move-drag.ts:62-154 (useWorkspaceDrag).
+export interface DraggedWorkspace {
+  readonly workspace: string;
+  readonly kind: string;
+  readonly parent: string;
+  readonly name: string;
+}
+
+export interface WorkspaceDropTarget {
+  readonly workspace: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly link: boolean;
+  readonly path: readonly string[];
+  readonly onHover?: () => void;
+}
+
+export function createWorkspaceDrag(
+  getKinds: () => Readonly<Record<string, MoveWorkspaceKindView>>,
+  onDrop: (item: DraggedWorkspace, target: WorkspaceDropTarget) => void
+) {
+  const DRAG_START = 5;
+  const HOVER_MS = 600;
+  const targets = new Map<string, { target: WorkspaceDropTarget; el: HTMLElement }>();
+  let activeItem: DraggedWorkspace | undefined;
+  let overId: string | undefined;
+
+  const allowed = (item: DraggedWorkspace, target: WorkspaceDropTarget): boolean =>
+    mayGo(getKinds(), item, target) && !target.path.includes(item.workspace);
+
+  const syncAttrs = () => {
+    for (const [id, entry] of targets) {
+      entry.el.dataset.thingsDropTarget = id;
+      if (!activeItem) {
+        delete entry.el.dataset.thingsDrop;
+        delete entry.el.dataset.thingsDropOver;
+      } else {
+        entry.el.dataset.thingsDrop = allowed(activeItem, entry.target) ? "allowed" : "refused";
+        if (overId === id) entry.el.dataset.thingsDropOver = "";
+        else delete entry.el.dataset.thingsDropOver;
+      }
+    }
+  };
+
+  const swallowClick = (ev: MouseEvent) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+  };
+
+  const start = (item: DraggedWorkspace, ev: PointerEvent) => {
+    if (ev.button !== 0 || ev.pointerType === "touch") return;
+    const { pointerId, clientX, clientY } = ev;
+    let moving = false;
+    let at: WorkspaceDropTarget | undefined;
+    let hoverTimer: number | undefined;
+
+    const targetAt = (x: number, y: number): WorkspaceDropTarget | undefined => {
+      const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-things-drop-target]");
+      const id = hit?.getAttribute("data-things-drop-target") ?? "";
+      const entry = targets.get(id);
+      return entry && allowed(item, entry.target) ? entry.target : undefined;
+    };
+
+    const onMove = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      if (!moving && Math.hypot(next.clientX - clientX, next.clientY - clientY) < DRAG_START) return;
+      if (!moving) {
+        moving = true;
+        activeItem = item;
+        syncAttrs();
+      }
+      const t = targetAt(next.clientX, next.clientY);
+      if (t?.workspace === at?.workspace) return;
+      at = t;
+      overId = t?.workspace;
+      syncAttrs();
+      if (hoverTimer !== undefined) { clearTimeout(hoverTimer); hoverTimer = undefined; }
+      if (t?.onHover) hoverTimer = window.setTimeout(t.onHover, HOVER_MS);
+    };
+
+    const stop = (drop: boolean) => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      window.removeEventListener("keydown", onKey, true);
+      if (hoverTimer !== undefined) { clearTimeout(hoverTimer); hoverTimer = undefined; }
+      activeItem = undefined;
+      overId = undefined;
+      syncAttrs();
+      if (!moving) return;
+      window.addEventListener("click", swallowClick, { capture: true, once: true });
+      if (drop && at) onDrop(item, at);
+    };
+
+    const onUp = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      if (moving) at = targetAt(next.clientX, next.clientY);
+      stop(true);
+    };
+    const onCancel = (next: PointerEvent) => {
+      if (next.pointerId === pointerId) stop(false);
+    };
+    const onKey = (next: KeyboardEvent) => {
+      if (next.key === "Escape") stop(false);
+    };
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    window.addEventListener("keydown", onKey, true);
+  };
+
+  return {
+    bindSource(el: HTMLElement, item: DraggedWorkspace): () => void {
+      const handler = (ev: PointerEvent) => start(item, ev);
+      el.addEventListener("pointerdown", handler);
+      return () => el.removeEventListener("pointerdown", handler);
+    },
+    registerTarget(el: HTMLElement, target: WorkspaceDropTarget): () => void {
+      el.dataset.thingsDropTarget = target.workspace;
+      targets.set(target.workspace, { target, el });
+      syncAttrs();
+      return () => {
+        if (targets.get(target.workspace)?.el === el) targets.delete(target.workspace);
+      };
+    },
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ConversationTranscript primitives: RowCache, VirtualLayout, KeptHeights,
+// RowEstimator, ShownTracker, markRead, Senders, TranscriptMessages, ImageGrid
+// Upstream: apps/p4/plugins/transcript/{row-cache.ts,list/layout.ts,
+//           list/heights.ts,list/estimate.ts,shown.ts,mark-read.ts,senders.ts,
+//           messages.ts,rows/images.tsx,conversation-model.ts}
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Upstream: apps/p4/plugins/transcript/row-cache.ts:7-29 (RowCache).
+export class RowCache<R> {
+  private _rows = new Map<string, { readonly inputs: readonly unknown[]; readonly row: R }>();
+  private _seen = new Map<string, { readonly inputs: readonly unknown[]; readonly row: R }>();
+
+  row(key: string, inputs: readonly unknown[], build: () => R): R {
+    const kept = this._rows.get(key) ?? this._seen.get(key);
+    const row =
+      kept !== undefined &&
+      kept.inputs.length === inputs.length &&
+      kept.inputs.every((input, i) => input === inputs[i])
+        ? kept.row
+        : build();
+    this._seen.set(key, row === kept?.row ? kept : { inputs, row });
+    return row;
+  }
+
+  sweep(): void {
+    this._rows = this._seen;
+    this._seen = new Map();
+  }
+}
+
+// Upstream: apps/p4/plugins/transcript/list/layout.ts:6-87 (Layout).
+export class VirtualLayout {
+  readonly keys: readonly string[];
+  private readonly _heights: Float64Array;
+  private readonly _offsets: Float64Array;
+  private readonly _index = new Map<string, number>();
+  private _stale: number;
+
+  constructor(keys: readonly string[], heightOf: (key: string, index: number) => number) {
+    this.keys = keys;
+    this._heights = new Float64Array(keys.length);
+    this._offsets = new Float64Array(keys.length + 1);
+    for (let i = 0; i < keys.length; i++) {
+      this._heights[i] = heightOf(keys[i]!, i);
+      this._offsets[i + 1] = this._offsets[i]! + this._heights[i]!;
+      this._index.set(keys[i]!, i);
+    }
+    this._stale = keys.length + 1;
+  }
+
+  get length(): number { return this.keys.length; }
+  get total(): number { this._refresh(); return this._offsets[this.keys.length]!; }
+  indexOf(key: string): number | undefined { return this._index.get(key); }
+  offset(index: number): number { this._refresh(); return this._offsets[index]!; }
+  height(index: number): number { return this._heights[index]!; }
+
+  setHeight(index: number, height: number): boolean {
+    if (this._heights[index] === height) return false;
+    this._heights[index] = height;
+    this._stale = Math.min(this._stale, index + 1);
+    return true;
+  }
+
+  rowAt(y: number): number {
+    this._refresh();
+    let low = 0;
+    let high = this.keys.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (this._offsets[middle]! <= y) low = middle;
+      else high = middle - 1;
+    }
+    return Math.max(low, 0);
+  }
+
+  range(top: number, bottom: number): readonly [number, number] {
+    if (this.keys.length === 0) return [0, 0];
+    return [this.rowAt(top), Math.min(this.rowAt(bottom) + 1, this.keys.length)];
+  }
+
+  private _refresh(): void {
+    if (this._stale > this.keys.length) return;
+    for (let i = this._stale; i <= this.keys.length; i++) {
+      this._offsets[i] = this._offsets[i - 1]! + this._heights[i - 1]!;
+    }
+    this._stale = this.keys.length + 1;
+  }
+}
+
+// Upstream: apps/p4/plugins/transcript/list/heights.ts:6-29 (KeptHeights).
+export const KEPT_CONVERSATIONS = 8;
+export class KeptHeights {
+  private readonly _conversations = new Map<string, Map<string, number>>();
+
+  of(id: string): Map<string, number> {
+    let heights = this._conversations.get(id);
+    if (heights === undefined) heights = new Map();
+    else this._conversations.delete(id);
+    this._conversations.set(id, heights);
+    if (this._conversations.size > KEPT_CONVERSATIONS) {
+      const oldest = this._conversations.keys().next().value;
+      if (oldest !== undefined) this._conversations.delete(oldest);
+    }
+    return heights;
+  }
+
+  has(id: string): boolean { return this._conversations.has(id); }
+}
+
+// Upstream: apps/p4/plugins/transcript/list/estimate.ts:39-73 (RowEstimator).
+export interface EstimableRow {
+  readonly kind: string;
+  readonly chars: number;
+  readonly images: readonly { readonly width: number | null; readonly height: number | null }[];
+}
+
+const _EST_BASE: Readonly<Record<string, number>> = {
+  edge: 40, gap: 40, user: 48, answer: 56, streaming: 56, activity: 40,
+  call: 44, thought: 32, entry: 48, marker: 32, failed: 56, queued: 48,
+  compacting: 32, "run-failed": 56,
+};
+
+export class RowEstimator {
+  private _width = 600;
+  private readonly _learned = new Map<string, { measured: number; estimated: number }>();
+
+  resize(width: number): void { if (width > 0) this._width = width; }
+
+  estimate(row: EstimableRow): number {
+    const learned = this._learned.get(row.kind);
+    const scale = learned === undefined || learned.estimated === 0 ? 1 : learned.measured / learned.estimated;
+    return Math.round(this._raw(row) * scale);
+  }
+
+  learn(row: EstimableRow, height: number): void {
+    const learned = this._learned.get(row.kind) ?? { measured: 0, estimated: 0 };
+    learned.measured += height;
+    learned.estimated += this._raw(row);
+    this._learned.set(row.kind, learned);
+  }
+
+  private _raw(row: EstimableRow): number {
+    const perLine = Math.max(Math.floor(this._width / 7.5), 20);
+    const lines = row.chars === 0 ? 0 : Math.ceil(row.chars / perLine);
+    const images = row.images.reduce((sum, { width, height }) => {
+      if (width === null || height === null || width === 0) return sum + 240;
+      return sum + Math.min((height * Math.min(width, this._width)) / width, 480);
+    }, 0);
+    return (_EST_BASE[row.kind] ?? 40) + lines * 24 + images;
+  }
+}
+
+// Upstream: apps/p4/plugins/transcript/shown.ts:7-63 (ShownTracker) + mark-read.ts:9-20 (markRead).
+export class ShownTracker {
+  private readonly _report: (answeredAt: number) => void;
+  private readonly _rows = new Map<Element, number>();
+  private readonly _onScreen = new Set<Element>();
+  private _observer: IntersectionObserver | undefined;
+  private _reported = 0;
+  private readonly _check = (): void => {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    let newest = this._reported;
+    for (const el of this._onScreen) newest = Math.max(newest, this._rows.get(el) ?? 0);
+    if (newest === this._reported) return;
+    this._reported = newest;
+    this._report(newest);
+  };
+
+  constructor(report: (answeredAt: number) => void) {
+    this._report = report;
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this._check);
+    }
+  }
+
+  root(rootEl: Element | null): void {
+    this._observer?.disconnect();
+    this._observer = undefined;
+    this._onScreen.clear();
+    if (rootEl === null || typeof IntersectionObserver === "undefined") return;
+    this._observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) this._onScreen.add(entry.target);
+          else this._onScreen.delete(entry.target);
+        }
+        this._check();
+      },
+      { root: rootEl }
+    );
+    for (const el of this._rows.keys()) this._observer.observe(el);
+  }
+
+  watch(el: Element, answeredAt: number): () => void {
+    this._rows.set(el, answeredAt);
+    this._observer?.observe(el);
+    return () => {
+      this._rows.delete(el);
+      this._onScreen.delete(el);
+      this._observer?.unobserve(el);
+    };
+  }
+
+  close(): void {
+    this._observer?.disconnect();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._check);
+    }
+  }
+}
+
+export async function markConversationRead(sessionId: string, answeredAt: number): Promise<void> {
+  if (!sessionId || answeredAt <= 0) return;
+  try {
+    await apiFetch("/api/coding/read-at", {
+      method: "POST",
+      body: JSON.stringify({ conversationId: sessionId, answeredAt }),
+    });
+  } catch {}
+}
+
+// Upstream: apps/p4/plugins/transcript/senders.ts:13-88 (Senders, senderOf, sameAuthor).
+export type InputAuthor =
+  | { readonly kind: "person"; readonly id: string; readonly name?: string }
+  | { readonly kind: "agent"; readonly session: string; readonly name?: string }
+  | { readonly kind: "subagent"; readonly conversation: string; readonly name: string; readonly outcome: "answered" | "failed" };
+
+export type ResolvedSender =
+  | { readonly kind: "reader" }
+  | { readonly kind: "person"; readonly name?: string }
+  | { readonly kind: "agent"; readonly title?: string }
+  | { readonly kind: "subagent"; readonly name: string; readonly intent: "answered" | "failed" };
+
+export interface SendersTable {
+  readonly reader: string | undefined;
+  readonly nameOf: (person: string) => string | undefined;
+}
+
+export const SOMEONE_SENDER: ResolvedSender = { kind: "person", name: undefined };
+
+export function senderOf(author: InputAuthor | undefined, senders: SendersTable): ResolvedSender {
+  switch (author?.kind) {
+    case undefined:
+      return { kind: "agent", title: undefined };
+    case "person":
+      return senders.reader === undefined || author.id === senders.reader
+        ? { kind: "reader" }
+        : { kind: "person", name: senders.nameOf(author.id) ?? author.name };
+    case "agent":
+      return { kind: "agent", title: author.name };
+    case "subagent":
+      return { kind: "subagent", name: author.name, intent: author.outcome };
+    default:
+      return SOMEONE_SENDER;
+  }
+}
+
+export function sameAuthor(one: InputAuthor | undefined, other: InputAuthor | undefined): boolean {
+  switch (one?.kind) {
+    case undefined:
+      return other === undefined;
+    case "person":
+      return other?.kind === "person" && other.id === one.id;
+    case "agent":
+      return other?.kind === "agent" && other.session === one.session;
+    case "subagent":
+      return other?.kind === "subagent" && other.conversation === one.conversation;
+  }
+}
+
+// Upstream: apps/p4/plugins/transcript/conversation-model.ts:44-201 (ConversationModel, ConversationModels).
+export type TranscriptItem =
+  | { readonly kind: "earlier" }
+  | { readonly kind: "gap"; readonly minEntryId?: number; readonly maxEntryId?: number }
+  | { readonly kind: "entry"; readonly entry: { readonly id: number | string; [k: string]: any } };
+
+export type ConversationModelState = "waiting" | "missing" | "ready";
+export type EarlierState = "more" | "loading" | "start";
+
+export class ConversationTranscriptModel {
+  private _items: readonly TranscriptItem[] = [];
+  private _byId = new Map<string, TranscriptItem>();
+  private _earlier: EarlierState = "start";
+  private _state: ConversationModelState = "waiting";
+  private readonly _listeners = new Set<() => void>();
+
+  items(): readonly TranscriptItem[] { return this._items; }
+  state(): ConversationModelState { return this._state; }
+  earlier(): EarlierState { return this._earlier; }
+
+  subscribe(listener: () => void): () => void {
+    this._listeners.add(listener);
+    return () => { this._listeners.delete(listener); };
+  }
+
+  merge(entries: readonly any[] | null, opts?: { hasEarlier?: boolean; gap?: { minEntryId?: number; maxEntryId?: number } }): void {
+    if (entries === null) {
+      if (this._state !== "missing") {
+        this._state = "missing";
+        this._notify();
+      }
+      return;
+    }
+    let changed = this._state !== "ready";
+    for (const e of entries) {
+      const key = String(e.id ?? e.entryId ?? "");
+      if (!key) continue;
+      if (!this._byId.has(key)) {
+        this._byId.set(key, { kind: "entry", entry: e });
+        changed = true;
+      }
+    }
+    const nextEarlier: EarlierState = opts?.hasEarlier ? (this._earlier === "loading" ? "loading" : "more") : "start";
+    if (nextEarlier !== this._earlier) changed = true;
+    if (!changed) return;
+    this._state = "ready";
+    this._earlier = nextEarlier;
+    const nextItems: TranscriptItem[] = [];
+    if (opts?.hasEarlier) nextItems.push({ kind: "earlier" });
+    if (opts?.gap) nextItems.push({ kind: "gap", ...opts.gap });
+    for (const item of this._byId.values()) nextItems.push(item);
+    this._items = nextItems;
+    this._notify();
+  }
+
+  setEarlier(state: EarlierState): void {
+    if (this._earlier === state) return;
+    this._earlier = state;
+    this._notify();
+  }
+
+  private _notify(): void {
+    for (const fn of this._listeners) fn();
+  }
+}
+
+// Upstream: apps/p4/plugins/transcript/rows/images.tsx:21-84 (ImageGrid).
+export interface TranscriptImageRef {
+  readonly url?: string;
+  readonly ref?: string;
+  readonly mimeType: string;
+  readonly width?: number | null;
+  readonly height?: number | null;
+}
+
+export function createTranscriptImageGrid(
+  images: readonly TranscriptImageRef[],
+  fetchBytes?: (ref: string, signal: AbortSignal) => Promise<Uint8Array>
+): { el: HTMLElement | null; dispose: () => void } {
+  if (!images || images.length === 0) return { el: null, dispose: () => {} };
+  const CELLS = 4;
+  const shown = images.slice(0, CELLS);
+  const more = images.length - shown.length;
+  const lone = images.length === 1;
+  const grid = document.createElement("div");
+  grid.className = "pg-transcript-images";
+  grid.dataset.transcriptImages = "";
+  if (lone) grid.dataset.lone = "true";
+
+  const aborts: AbortController[] = [];
+  const objectUrls: string[] = [];
+
+  shown.forEach((image, idx) => {
+    const cell = document.createElement("div");
+    cell.className = "pg-transcript-image-cell";
+    const img = document.createElement("img");
+    img.alt = "Image " + (idx + 1) + " of " + images.length;
+    img.loading = "lazy";
+    if (lone && image.width) img.width = image.width;
+    if (lone && image.height) img.height = image.height;
+    if (image.url) {
+      img.src = image.url;
+      img.dataset.transcriptImage = "loaded";
+    } else if (image.ref && fetchBytes) {
+      img.dataset.transcriptImage = "loading";
+      const abort = new AbortController();
+      aborts.push(abort);
+      fetchBytes(image.ref, abort.signal).then((bytes) => {
+        if (abort.signal.aborted) return;
+        const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
+        objectUrls.push(url);
+        img.src = url;
+        img.dataset.transcriptImage = "loaded";
+      }).catch(() => {});
+    }
+    cell.append(img);
+    if (idx === shown.length - 1 && more > 0) {
+      const ov = document.createElement("div");
+      ov.className = "pg-transcript-image-overlay";
+      ov.textContent = "+" + more;
+      cell.append(ov);
+    }
+    grid.append(cell);
+  });
+
+  return {
+    el: grid,
+    dispose: () => {
+      for (const a of aborts) a.abort();
+      for (const u of objectUrls) URL.revokeObjectURL(u);
+    },
+  };
+}
+
+// Upstream: apps/p4/plugins/transcript/messages.ts:16-110 (Transcript English message catalog).
+export const TRANSCRIPT_MESSAGES = {
+  sessionView: "Conversation",
+  denied: "You can't read this conversation.",
+  missing: "This conversation isn't here.",
+  loading: "Loading…",
+  loadingConversation: "Loading the conversation",
+  earlier: "Earlier messages",
+  loadingEarlier: "Loading earlier messages…",
+  start: "Start of conversation",
+  gap: "Load more",
+  jump: "Jump to latest",
+  copyAnswer: "Copy answer",
+  copied: "Copied",
+  thought: "Thought",
+  compacted: "Context compacted",
+  handoff: "Context handed off",
+  reset: "New context",
+  compacting: "Compacting context…",
+  stopped: "Stopped",
+  answerFailed: "The answer failed",
+  runFailed: "The run ended without an answer",
+  used: (count: number) => (count === 1 ? "Used a tool" : "Used " + count + " tools"),
+  failures: (count: number) => (count === 1 ? "1 failed" : count + " failed"),
+  joined: (parts: readonly string[]) => parts.join(", "),
+  running: (tool: string) => "Running " + tool,
+  statusRunning: "Running",
+  statusParked: "Waiting",
+  statusError: "Failed",
+  statusInterrupted: "Interrupted",
+  statusCancelled: "Cancelled",
+  arguments: "Arguments",
+  ranScript: "Ran a script",
+  runningScript: "Running a script",
+  ranScripts: (count: number) => (count === 1 ? "Ran a script" : "Ran " + count + " scripts"),
+  scriptCalls: (count: number, failed: number) =>
+    (count === 1 ? "1 call" : count + " calls") + (failed === 0 ? "" : ", " + failed + " failed"),
+  script: "Script",
+  output: "Output",
+  message: "Message",
+  placeholder: "Message the agent…",
+  send: "Send",
+  stop: "Stop",
+  close: "Close",
+  draftNotSaved: "This draft can't be saved on this device: the browser's storage is full or turned off.",
+  suggestions: "Suggestions",
+  peopleAndAgents: "People and agents",
+  nobodyFound: "Nobody found",
+  person: "person",
+  agent: "agent",
+  mentionedPerson: (name: string) => name + " · person",
+  mentionedAgent: (name: string) => name + " · agent",
+  pasted: "Pasted",
+  pastedText: "pasted text",
+  lines: (count: number) => count + " lines",
+  quoted: "Quoted response:",
+  quotedShort: "Quote:",
+  quotedResponse: "quoted response",
+  chipSelected: (name: string, description: string, key: string) =>
+    name + ", " + description + ", selected. Press " + key + " to remove it",
+  chipRemoved: (name: string) => "Removed " + name,
+  quote: "Quote",
+  model: "Model",
+  defaultModel: "Default model",
+  chooseModel: "Choose a model",
+  searchModels: "Search models",
+  noModels: "No models found.",
+  thinkingLevel: "Thinking level",
+  thinkingPlaceholder: "Thinking",
+  pickedModel: (name: string, provider: string) => "Model: " + name + " (" + provider + ")",
+  pickedLevel: (level: string) => "Thinking level: " + level,
+  modelRefused: (name: string, reason: string) => name + " wasn't chosen: " + reason,
+  levelRefused: (level: string, reason: string) => "Thinking level " + level + " wasn't set: " + reason,
+  you: "You",
+  messageRole: "message",
+  someone: "Someone",
+  anAgent: "Agent",
+  subagentFailed: (name: string) => name + " · failed",
+  showMore: "Show more",
+  showLess: "Show less",
+  imageOf: (index: number, count: number) => "Image " + index + " of " + count,
+  morePictures: (count: number) => "+" + count,
+  queuedSteer: "Queued (steer)",
+  queuedFollowUp: "Queued (follow-up)",
+} as const;
 `
 
 const piggyWebEntryTS = `import "./tokens.css";
@@ -6158,8 +7545,139 @@ function createPiggyShell(): PiggyShell & {
         renderAdminPhoneSettings(paneHost, insViews);
       }
     } else {
+      const adminBody = document.createElement("div");
+      adminBody.className = "pg-admin-body";
+      // Upstream apps/p4/plugins/admin/admin-tree.tsx:81-118 (AdminTree with useMoveDrop + useWorkspaceDrag).
+      const treeNav = document.createElement("nav");
+      treeNav.className = "pg-admin-tree";
+      treeNav.setAttribute("aria-label", "Workspaces");
+      treeNav.dataset.adminTree = "";
+      const treeTitle = document.createElement("div");
+      treeTitle.className = "pg-admin-tree-title";
+      treeTitle.textContent = "Workspaces";
+      const moveNoticeHost = document.createElement("div");
+      moveNoticeHost.dataset.adminMoveNoticeHost = "";
+      const moveErrEl = document.createElement("p");
+      moveErrEl.className = "pg-admin-tree-err";
+      moveErrEl.dataset.adminMoveError = "";
+      moveErrEl.setAttribute("role", "alert");
+      moveErrEl.hidden = true;
+      const treeListHost = document.createElement("div");
+      treeNav.append(treeTitle, moveNoticeHost, moveErrEl, treeListHost);
+
+      let treeDisposed = false;
+      let treeKinds: Record<string, piggyWebAPI.MoveWorkspaceKindView> = {};
+      const treeNodeCleanups: Array<() => void> = [];
+      const clearTreeNodes = () => {
+        for (const fn of treeNodeCleanups.splice(0)) {
+          try { fn(); } catch (_) {}
+        }
+      };
+      const setMoveErr = (msg: string) => {
+        moveErrEl.textContent = msg;
+        moveErrEl.hidden = !msg;
+      };
+      const drag = piggyWebAPI.createWorkspaceDrag(
+        () => treeKinds,
+        (item, target) => {
+          setMoveErr("");
+          void piggyWebAPI.handleMoveDrop(
+            { ...item, to: target.workspace, toName: target.name },
+            {
+              noticeHost: moveNoticeHost,
+              onMoved: () => { void loadAdminTree(); },
+              onError: (msg) => setMoveErr(msg),
+            }
+          );
+        }
+      );
+
+      const loadAdminTree = async () => {
+        try {
+          const root = await piggyWebAPI.apiFetch("/api/things/workspaces");
+          if (treeDisposed || !root?.info?.workspace) return;
+          treeKinds = root.workspaceKinds || {};
+          clearTreeNodes();
+          treeListHost.innerHTML = "";
+
+          const ul = document.createElement("ul");
+          ul.className = "pg-admin-tree-list";
+
+          const mountNode = async (
+            node: { workspace: string; kind: string; name: string; link: boolean },
+            parentId: string | undefined,
+            pathIds: readonly string[],
+            depth: number
+          ): Promise<HTMLLIElement> => {
+            const li = document.createElement("li");
+            const row = document.createElement("div");
+            row.className = "pg-admin-tree-row";
+            row.dataset.adminWorkspace = node.workspace;
+            row.textContent = node.name || node.workspace;
+            treeNodeCleanups.push(
+              drag.registerTarget(row, {
+                workspace: node.workspace,
+                kind: node.kind,
+                name: node.name || node.workspace,
+                link: Boolean(node.link),
+                path: pathIds,
+              })
+            );
+            if (parentId) {
+              treeNodeCleanups.push(
+                drag.bindSource(row, {
+                  workspace: node.workspace,
+                  kind: node.kind,
+                  parent: parentId,
+                  name: node.name || node.workspace,
+                })
+              );
+            }
+            li.append(row);
+
+            if (depth < 2 && treeKinds[node.kind]?.leaf === false) {
+              try {
+                const lvl = depth === 0 ? root : await piggyWebAPI.apiFetch("/api/things/workspaces?workspace=" + encodeURIComponent(node.workspace));
+                const kids: Array<{ workspace: string; kind: string; name: string; link: boolean }> = Array.isArray(lvl?.children) ? lvl.children : [];
+                if (!treeDisposed && kids.length > 0) {
+                  const childUl = document.createElement("ul");
+                  childUl.className = "pg-admin-tree-children";
+                  for (const kid of kids) {
+                    childUl.append(await mountNode(kid, node.workspace, [...pathIds, kid.workspace], depth + 1));
+                  }
+                  li.append(childUl);
+                }
+              } catch (_) {}
+            }
+            return li;
+          };
+
+          const rootId = String(root.info.workspace);
+          const rootLi = await mountNode(
+            { workspace: rootId, kind: String(root.info.kind || ""), name: String(root.info.name || "Pi"), link: Boolean(root.link) },
+            undefined,
+            [rootId],
+            0
+          );
+          if (!treeDisposed) {
+            ul.append(rootLi);
+            treeListHost.append(ul);
+          }
+        } catch (_) {}
+      };
+
+      adminPaneCleanups.push(() => {
+        treeDisposed = true;
+        clearTreeNodes();
+      });
+      void loadAdminTree();
+
       const totalLeaves = countLeaves(adminLayout);
-      paneHost.appendChild(renderAdminPaneNode(adminLayout, insViews, totalLeaves));
+      const paneArea = renderAdminPaneNode(adminLayout, insViews, totalLeaves);
+      paneArea.style.flex = "1";
+      paneArea.style.minWidth = "0";
+      adminBody.append(treeNav, paneArea);
+      paneHost.appendChild(adminBody);
     }
 
     wrap.append(head, paneHost);

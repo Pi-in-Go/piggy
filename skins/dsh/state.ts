@@ -15,6 +15,42 @@ export interface RightTab {
   title: string;
   filePath?: string;
 }
+export interface PendingAttachment {
+  id: string;
+  name: string;
+  path?: string;
+  mime: string;
+  size: number;
+  status: "uploading" | "ready" | "error";
+  progress: number;
+  error?: string;
+}
+
+export interface ContextSnippet {
+  path: string;
+  startLine?: number;
+  endLine?: number;
+  text: string;
+}
+
+export interface PendingQuote {
+  messageId?: string;
+  text: string;
+}
+
+export interface ProjectEntry {
+  path: string;
+  name: string;
+  lastUsed?: string;
+}
+
+export interface WorktreeEntry {
+  path: string;
+  head?: string;
+  branch?: string;
+  bare?: boolean;
+}
+
 
 export interface DshUIState {
   // Shell layout geometry
@@ -49,6 +85,12 @@ export interface DshUIState {
   expandedTurns: Record<string, boolean>;
   expandedTools: Record<string, boolean>;
   codeWrapByBlock: Record<string, boolean>;
+  pendingAttachments: PendingAttachment[];
+  contextSnippets: ContextSnippet[];
+  pendingQuote: PendingQuote | null;
+  projects: ProjectEntry[];
+  worktrees: WorktreeEntry[];
+  workspacePickerOpen: boolean;
 
   // Trajectory view
   trajectorySearch: string;
@@ -122,6 +164,12 @@ export class DshStore {
       expandedTurns: {},
       expandedTools: {},
       codeWrapByBlock: {},
+      pendingAttachments: [],
+      contextSnippets: [],
+      pendingQuote: null,
+      projects: [],
+      worktrees: [],
+      workspacePickerOpen: false,
 
       trajectorySearch: "",
       trajectoryShowTurns: true,

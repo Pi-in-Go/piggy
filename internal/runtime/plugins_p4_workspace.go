@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openInviteSheet, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openInviteSheet, openMoveDialog, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -790,7 +790,34 @@ export default defineFacet(() => {
 			inviteBtn.textContent = "Invite";
 			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
-			peopleActions.append(whoIsHereBtn, whoMayBtn, inviteBtn);
+			const moveBtn = document.createElement("button");
+			moveBtn.type = "button";
+			moveBtn.dataset.thingsOpenMove = "";
+			moveBtn.textContent = "Move";
+			moveBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			moveBtn.onclick = async () => {
+				try {
+					const root = await requestJSON("/api/things/workspaces");
+					const children: Array<{ workspace: string; kind: string; name: string }> = Array.isArray(root?.children) ? root.children : [];
+					if (!root?.info?.workspace || children.length === 0) {
+						actionErr.set("No child workspaces to move.");
+						return;
+					}
+					actionErr.clear();
+					const first = children[0];
+					openMoveDialog({
+						parent: root.info.workspace,
+						workspace: first.workspace,
+						kind: first.kind,
+						name: first.name,
+						triggerEl: moveBtn,
+						onMoved: () => { void loadManaged(); },
+					});
+				} catch (err: any) {
+					actionErr.set(err?.message ? String(err.message) : String(err));
+				}
+			};
+			peopleActions.append(whoIsHereBtn, whoMayBtn, inviteBtn, moveBtn);
 			const actionErr = createActionError();
 			wrap.append(summary, managedBar, peopleActions, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);

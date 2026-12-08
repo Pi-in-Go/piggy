@@ -168,8 +168,22 @@ export function renderSidebar(
       addWsBtn.onclick = () => {
         const cwd = window.prompt("Workspace directory path:", shellState.cwd || "");
         if (cwd && cwd.trim()) {
-          shell.setState({ cwd: cwd.trim() });
-          store.showToast(`Switched workspace to ${basenameOf(cwd.trim())}`);
+          const trimmed = cwd.trim();
+          if (typeof shell.selectProject === "function") {
+            void shell.selectProject(trimmed).then(() => {
+              if (typeof shell.listProjects === "function") {
+                void shell.listProjects().then((projects) => {
+                  if (Array.isArray(projects)) store.set({ projects });
+                }).catch(() => {});
+              }
+              store.showToast(`Switched workspace to ${basenameOf(trimmed)}`);
+            }).catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to switch workspace");
+            });
+          } else {
+            shell.setState({ cwd: trimmed });
+            store.showToast(`Switched workspace to ${basenameOf(trimmed)}`);
+          }
         }
       };
       actions.appendChild(addWsBtn);
@@ -277,13 +291,16 @@ export function renderSidebar(
 
           row.oncontextmenu = (ev) => {
             ev.preventDefault();
+            const isDurable = (shellState.durableConversations || []).some((d) => d.id === sess.id);
+            const opts = isDurable
+              ? "rename, pin, fork, export, archive, or delete"
+              : "rename, pin, archive, or delete";
             const action = window.prompt(
-              `Session "${title}" — type: rename, pin, archive, or delete`,
+              `Session "${title}" — type: ${opts}`,
               "pin"
             );
             if (action === "pin") {
               const nextPinned = !pinned;
-              const isDurable = (shellState.durableConversations || []).some((d) => d.id === sess.id);
               if (isDurable && typeof shell.pinSession === "function") {
                 void shell.pinSession(sess.id, nextPinned).then(() => {
                   store.showToast(nextPinned ? "Pinned session" : "Unpinned session");
@@ -296,31 +313,67 @@ export function renderSidebar(
                 });
                 store.showToast(nextPinned ? "Pinned session" : "Unpinned session");
               }
+            } else if (action === "fork" && isDurable && typeof shell.forkSession === "function") {
+              void shell.forkSession(sess.id).then((forked) => {
+                if (forked) store.showToast(`Forked "${title}"`);
+              }).catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Failed to fork session");
+              });
+            } else if (action === "export" && isDurable && typeof shell.exportSession === "function") {
+              void shell.exportSession(sess.id, "markdown").then((md) => {
+                const blob = new Blob([md], { type: "text/markdown" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `session-${sess.id}.md`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                store.showToast(`Exported "${title}"`);
+              }).catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Failed to export session");
+              });
             } else if (action === "archive") {
-              store.set({
-                archivedSessions: { ...ui.archivedSessions, [sess.id]: true },
-              });
               if (typeof shell.archiveSession === "function") {
-                void shell.archiveSession(sess.id, true);
+                void shell.archiveSession(sess.id, true).then(() => {
+                  store.set({ archivedSessions: { ...ui.archivedSessions, [sess.id]: true } });
+                  store.showToast(`Archived "${title}"`);
+                }).catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to archive session");
+                });
+              } else {
+                store.set({ archivedSessions: { ...ui.archivedSessions, [sess.id]: true } });
+                store.showToast(`Archived "${title}"`);
               }
-              store.showToast(`Archived "${title}"`);
             } else if (action === "delete") {
-              store.set({
-                archivedSessions: { ...ui.archivedSessions, [sess.id]: true },
-              });
               if (typeof shell.deleteSession === "function") {
-                void shell.deleteSession(sess.id);
+                void shell.deleteSession(sess.id).then(() => {
+                  store.set({ archivedSessions: { ...ui.archivedSessions, [sess.id]: true } });
+                  store.showToast(`Deleted "${title}"`);
+                }).catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to delete session");
+                });
+              } else {
+                store.set({ archivedSessions: { ...ui.archivedSessions, [sess.id]: true } });
+                store.showToast(`Deleted "${title}"`);
               }
-              store.showToast(`Deleted "${title}"`);
             } else if (action === "rename") {
               const next = window.prompt("New session title:", title);
               if (next && next.trim()) {
                 const trimmed = next.trim();
-                store.set({
-                  sessionTitleOverrides: { ...ui.sessionTitleOverrides, [sess.id]: trimmed },
-                });
                 if (typeof shell.renameSession === "function") {
-                  void shell.renameSession(sess.id, trimmed);
+                  void shell.renameSession(sess.id, trimmed).then(() => {
+                    store.set({
+                      sessionTitleOverrides: { ...ui.sessionTitleOverrides, [sess.id]: trimmed },
+                    });
+                  }).catch((err: unknown) => {
+                    store.showToast(err instanceof Error ? err.message : "Failed to rename session");
+                  });
+                } else {
+                  store.set({
+                    sessionTitleOverrides: { ...ui.sessionTitleOverrides, [sess.id]: trimmed },
+                  });
                 }
               }
             }

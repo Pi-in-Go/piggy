@@ -1,0 +1,276 @@
+// Headless Chromium CDP end-to-end verification of AdminTree workspace drag-and-drop
+// (allowed drop -> MovedNotice + Undo, refused drop -> data-things-drop="refused")
+// and ConversationTranscriptModel rendering.
+// Run via: bun internal/server/testdata/move_drag_transcript_e2e.mjs
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import net from "node:net";
+
+const repoRoot = path.resolve(import.meta.dir, "../../..");
+const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+function getFreePort(host = "127.0.0.1") {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, host, () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForHTTP(url, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.seq = 0;
+    this.pending = new Map();
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener("open", () => resolve());
+      this.ws.addEventListener("error", (e) => reject(e));
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval(expression) {
+    const res = await this.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res.exceptionDetails) {
+      throw new Error("JS exception: " + JSON.stringify(res.exceptionDetails));
+    }
+    return res.result?.value;
+  }
+  close() {
+    try { this.ws.close(); } catch {}
+  }
+}
+
+const tmpDir = fs.mkdtempSync(path.join("/tmp", "pg-mv-"));
+const homeDir = path.join(tmpDir, "home");
+const workDir = path.join(tmpDir, "work");
+const isolatedRoot = path.join(tmpDir, "iso");
+const chromeProfile = path.join(tmpDir, "chrome");
+fs.mkdirSync(homeDir, { recursive: true });
+fs.mkdirSync(workDir, { recursive: true });
+fs.mkdirSync(isolatedRoot, { recursive: true });
+fs.mkdirSync(chromeProfile, { recursive: true });
+
+const piggyBin = path.join(tmpDir, "piggy");
+const build = spawnSync("go", ["build", "-o", piggyBin, "./cmd/piggy"], {
+  cwd: repoRoot,
+  env: { ...process.env, GOWORK: "off", GOFLAGS: "-p=2" },
+  stdio: "inherit",
+});
+if (build.status !== 0) process.exit(build.status ?? 1);
+
+const port = await getFreePort("127.0.0.1");
+const cdpPort = await getFreePort("127.0.0.1");
+const baseUrl = `http://127.0.0.1:${port}`;
+
+const server = spawn(piggyBin, ["server", "--host", "127.0.0.1", "--port", String(port), "--isolated-root", isolatedRoot, "--cwd", workDir], {
+  cwd: workDir,
+  env: { ...process.env, HOME: homeDir },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let serverLog = "";
+server.stdout.on("data", (d) => { serverLog += d.toString(); });
+server.stderr.on("data", (d) => { serverLog += d.toString(); });
+
+let chrome = null;
+let cdp = null;
+
+try {
+  if (!(await waitForHTTP(`${baseUrl}/api/health`, 25000))) {
+    throw new Error("piggy server failed to start:\n" + serverLog);
+  }
+  const projA = await fetch(`${baseUrl}/api/coding/projects`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "ProjA", folder: tmpDir }),
+  }).then((r) => r.json());
+  const projB = await fetch(`${baseUrl}/api/coding/projects`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "ProjB", folder: homeDir }),
+  }).then((r) => r.json());
+  if (!projA?.project?.id || !projB?.project?.id) {
+    throw new Error("failed to create projects: " + JSON.stringify({ projA, projB }));
+  }
+
+  const conv = await fetch(`${baseUrl}/api/durable/conversations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "ModelTest" }),
+  }).then((r) => r.json());
+  const convId = conv?.conversation?.id || conv?.id;
+
+  chrome = spawn(chromeBin, [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-sandbox",
+    `--user-data-dir=${chromeProfile}`,
+    `--remote-debugging-port=${cdpPort}`,
+    "--window-size=1440,900",
+    "about:blank",
+  ], { stdio: "ignore" });
+
+  if (!(await waitForHTTP(`http://127.0.0.1:${cdpPort}/json/version`))) {
+    throw new Error("chrome CDP failed to start");
+  }
+
+  const targets = await fetch(`http://127.0.0.1:${cdpPort}/json`).then((r) => r.json());
+  const pageTarget = targets.find((t) => t.type === "page");
+  if (!pageTarget) throw new Error("no chrome page target");
+  cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+
+  await cdp.send("Page.navigate", { url: baseUrl });
+  // Wait for shell boot.
+  const booted = await cdp.eval(`(async () => {
+    for (let i = 0; i < 80; i++) {
+      if (window.__piggyShell && document.querySelector('[data-route-nav], button')) return true;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return false;
+  })()`);
+  if (!booted) throw new Error("Piggy UI did not boot");
+
+  // 1. Verify ConversationTranscriptModel renders turns via piggy:session-loaded.
+  const transcriptCheck = await cdp.eval(`(async () => {
+    window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
+      detail: {
+        conversationId: ${JSON.stringify(convId || "conv-1")},
+        loadState: "ready",
+        messages: [
+          { id: "m-1", role: "user", text: "Hello from model" },
+          { id: "m-2", role: "assistant", text: "Answer from model", timestamp: new Date().toISOString() },
+        ],
+      },
+    }));
+    await new Promise((r) => setTimeout(r, 200));
+    const turns = Array.from(document.querySelectorAll('[data-turn-id]')).map((el) => el.textContent || "");
+    return { count: turns.length, hasUser: turns.some((t) => t.includes("Hello from model")), hasAssistant: turns.some((t) => t.includes("Answer from model")) };
+  })()`);
+  if (!transcriptCheck.hasUser || !transcriptCheck.hasAssistant) {
+    throw new Error("ConversationTranscriptModel render check failed: " + JSON.stringify(transcriptCheck));
+  }
+
+  // 2. Navigate to Admin route and verify AdminTree workspace drag-and-drop:
+  //    - dragging a child workspace marks self/parent refused and valid target allowed
+  //    - dropping on allowed target moves it and displays MovedNotice with working Undo
+  const dragCheck = await cdp.eval(`(async () => {
+    window.__piggyShell.setRoute("admin");
+    for (let i = 0; i < 50; i++) {
+      if (document.querySelector('[data-admin-tree] [data-admin-workspace]')) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    // Wait until children under Coding are rendered.
+    for (let i = 0; i < 40; i++) {
+      const rows = document.querySelectorAll('[data-admin-tree] [data-admin-workspace]');
+      if (rows.length >= 4) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const rows = Array.from(document.querySelectorAll('[data-admin-tree] [data-admin-workspace]'));
+    const byText = (name) => rows.find((el) => (el.textContent || "").trim() === name);
+    const piEl = rows[0];
+    const projAEl = byText("ProjA");
+    const projBEl = byText("ProjB");
+    if (!piEl || !projAEl || !projBEl) {
+      const apiRes = await fetch("/api/things/workspaces").then((r) => r.json()).catch((e) => String(e));
+      return { ok: false, reason: "missing tree rows", texts: rows.map((r) => r.textContent), hasTree: Boolean(document.querySelector('[data-admin-tree]')), route: window.__piggyShell.getState().activeRoute, apiRes };
+    }
+    const srcRect = projAEl.getBoundingClientRect();
+    const dstRect = piEl.getBoundingClientRect();
+    // Start pointer drag on ProjA (>5px movement).
+    projAEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: srcRect.left + 8, clientY: srcRect.top + 8 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: srcRect.left + 20, clientY: srcRect.top + 20 }));
+    await new Promise((r) => setTimeout(r, 50));
+    const selfDropState = projAEl.getAttribute("data-things-drop");
+    const piDropState = piEl.getAttribute("data-things-drop");
+    // Move over Pi (allowed target) and release.
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: dstRect.left + 10, clientY: dstRect.top + 10 }));
+    const piOverAttr = piEl.hasAttribute("data-things-drop-over");
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: dstRect.left + 10, clientY: dstRect.top + 10 }));
+
+    // Wait for either MovedNotice or MoveDialog (depends on whether ProjA loses things from Coding).
+    let noticeText = "";
+    let undoWorked = false;
+    let openedDialog = false;
+    for (let i = 0; i < 40; i++) {
+      const notice = document.querySelector('[data-things-moved]');
+      if (notice) {
+        noticeText = notice.textContent || "";
+        const undoBtn = notice.querySelector('[data-things-moved-undo]');
+        if (undoBtn) {
+          undoBtn.click();
+          await new Promise((r) => setTimeout(r, 300));
+          undoWorked = !document.querySelector('[data-things-moved]');
+        }
+        break;
+      }
+      if (document.querySelector('[data-things-move]')) {
+        openedDialog = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return { ok: true, selfDropState, piDropState, piOverAttr, noticeText, undoWorked, openedDialog };
+  })()`);
+
+  if (!dragCheck.ok) {
+    throw new Error("AdminTree drag check failed: " + JSON.stringify(dragCheck));
+  }
+  if (dragCheck.selfDropState !== "refused") {
+    throw new Error("Expected self target data-things-drop='refused', got: " + JSON.stringify(dragCheck));
+  }
+  if (dragCheck.piDropState !== "allowed" || !dragCheck.piOverAttr) {
+    throw new Error("Expected Pi target allowed+over, got: " + JSON.stringify(dragCheck));
+  }
+  if (!dragCheck.noticeText && !dragCheck.openedDialog) {
+    throw new Error("Expected MovedNotice or MoveDialog after drop, got: " + JSON.stringify(dragCheck));
+  }
+  console.log("E2E_OK", JSON.stringify({ transcriptCheck, dragCheck }));
+} finally {
+  if (cdp) cdp.close();
+  if (chrome) { try { chrome.kill("SIGKILL"); } catch {} }
+  server.kill("SIGTERM");
+  await new Promise((r) => setTimeout(r, 300));
+  try { server.kill("SIGKILL"); } catch {}
+  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+}

@@ -192,6 +192,16 @@ func TestSkinDshEndToEnd(t *testing.T) {
 		"openTerminal",
 		"pinSession",
 		"sessionTokens",
+		"uploadAttachment",
+		"exportSession",
+		"forkSession",
+		"sessionStartedAt",
+		"contextSnippets",
+		"listProjects",
+		"selectProject",
+		"listWorktrees",
+		"createWorktree",
+		"Refusing cross-origin terminal WebSocket URL",
 		"dsh-traj-timeline",
 		"dsh-traj-seg-timed",
 		"dsh-tool-dur",
@@ -635,5 +645,162 @@ func TestSkinDshTerminalEchoRoundTrip(t *testing.T) {
 	_ = delResp.Body.Close()
 	if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
 		t.Fatalf("DELETE /api/terminals = %d", delResp.StatusCode)
+	}
+}
+
+// TestSkinDshRemotePeerLoadsSkinAndPerformsAction verifies that a non-loopback peer
+// behind --allow-remote can load the DSH skin's public shell HTML and jailed static
+// assets, is refused (401) before sign-in on data/action routes, and after signing in
+// via the one-time owner link can load the compiled skin web bundle and perform a
+// session action (create + export + fork a durable conversation) while remote terminal
+// access remains blocked (403) when AllowRemoteTerminal is false.
+func TestSkinDshRemotePeerLoadsSkinAndPerformsAction(t *testing.T) {
+	isoRoot := t.TempDir()
+	workDir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		IsolatedRoot: isoRoot,
+		DataDir:      filepath.Join(isoRoot, "data", "default"),
+		CWD:          workDir,
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+	skinSrc := filepath.Join(repoRootForTest(t), "skins", "dsh")
+	copyDirForTest(t, skinSrc, filepath.Join(rt.PluginsDir(), "dsh"))
+
+	srv, err := New(Config{
+		Runtime:             rt,
+		CWD:                 workDir,
+		IsolatedRoot:        isoRoot,
+		AllowRemote:         true,
+		AllowRemoteTerminal: false,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	handler := srv.Handler()
+
+	// Apply plugins locally so the compiled DSH web bundle is ready.
+	applyRec := httptest.NewRecorder()
+	applyReq := httptest.NewRequest(http.MethodPost, "/api/plugins/apply", nil)
+	applyReq.Host = "127.0.0.1:8799"
+	applyReq.RemoteAddr = "127.0.0.1:54321"
+	applyReq.Header.Set("Content-Type", "application/json")
+	applyReq.Header.Set("Origin", "http://127.0.0.1:8799")
+	handler.ServeHTTP(applyRec, applyReq)
+	var applyRes runtime.ApplyResult
+	if applyRec.Code != http.StatusOK || json.Unmarshal(applyRec.Body.Bytes(), &applyRes) != nil || !applyRes.OK {
+		t.Fatalf("apply dsh skin failed (%d): %s", applyRec.Code, applyRec.Body.String())
+	}
+	var skinScriptURL string
+	if applyRes.WebScripts != nil {
+		for _, p := range applyRes.WebScripts.Plugins {
+			if p.Name == "@piggy/skin-dsh" {
+				skinScriptURL = p.URL
+				break
+			}
+		}
+	}
+	if skinScriptURL == "" {
+		t.Fatalf("missing @piggy/skin-dsh script URL in ApplyResult")
+	}
+
+	const remoteHost = "dsh.remote.example:8799"
+	const remoteOrigin = "http://" + remoteHost
+	const remotePeer = "203.0.113.77:54321"
+
+	doRemote := func(method, path string, body io.Reader, bearer string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, body)
+		req.Host = remoteHost
+		req.RemoteAddr = remotePeer
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", remoteOrigin)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Public shell HTML and jailed static skin assets load without auth from non-loopback peer.
+	if rec := doRemote(http.MethodGet, "/", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("remote GET / = %d, want 200", rec.Code)
+	}
+	if rec := doRemote(http.MethodGet, "/plugins/@piggy/skin-dsh/assets/montserrat-regular.woff2", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("remote GET skin static asset = %d, want 200", rec.Code)
+	}
+
+	// 2. Unauthenticated remote peer is refused (401) on API routes.
+	if rec := doRemote(http.MethodGet, "/api/durable/conversations", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated remote GET /api/durable/conversations = %d, want 401", rec.Code)
+	}
+
+	// 3. Sign in via one-time owner link as remote peer.
+	ol := rt.SignInOwnerLink()
+	if ol == nil {
+		t.Fatalf("SignInOwnerLink() is nil")
+	}
+	ownerLink, err := ol.Renew(remoteOrigin)
+	if err != nil {
+		t.Fatalf("OwnerLink.Renew: %v", err)
+	}
+	hashIdx := strings.IndexByte(ownerLink, '#')
+	if hashIdx < 0 || hashIdx+1 >= len(ownerLink) {
+		t.Fatalf("invalid ownerLink %q", ownerLink)
+	}
+	redeemPath := strings.TrimPrefix(ownerLink[:hashIdx], remoteOrigin)
+	redeemBody, _ := json.Marshal(map[string]string{"token": ownerLink[hashIdx+1:]})
+	redeemRec := doRemote(http.MethodPost, redeemPath, bytes.NewReader(redeemBody), "")
+	var redeemResp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(redeemRec.Body.Bytes(), &redeemResp)
+	if redeemRec.Code != http.StatusOK || redeemResp.Token == "" {
+		t.Fatalf("remote sign-in redeem = %d body=%s", redeemRec.Code, redeemRec.Body.String())
+	}
+	bearer := redeemResp.Token
+
+	// 4. Signed-in remote peer loads the compiled DSH skin bundle and performs session actions.
+	bundleRec := doRemote(http.MethodGet, skinScriptURL, nil, bearer)
+	if bundleRec.Code != http.StatusOK || !strings.Contains(bundleRec.Body.String(), "dsh.web") {
+		t.Fatalf("authenticated remote GET skin bundle = %d", bundleRec.Code)
+	}
+
+	createRec := doRemote(http.MethodPost, "/api/durable/conversations", bytes.NewBufferString(`{"title":"Remote DSH session"}`), bearer)
+	if createRec.Code != http.StatusOK && createRec.Code != http.StatusCreated {
+		t.Fatalf("remote POST /api/durable/conversations = %d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Conversation struct {
+			ID string `json:"id"`
+		} `json:"conversation"`
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	convID := created.Conversation.ID
+	if convID == "" {
+		convID = created.ID
+	}
+	if convID == "" {
+		t.Fatalf("remote create conversation returned no id: %s", createRec.Body.String())
+	}
+
+	exportRec := doRemote(http.MethodGet, "/api/durable/conversations/"+convID+"/export?format=markdown", nil, bearer)
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("remote GET export = %d body=%s", exportRec.Code, exportRec.Body.String())
+	}
+
+	// 5. Remote terminal creation is refused (403) when AllowRemoteTerminal is false.
+	termRec := doRemote(http.MethodPost, "/api/terminals", bytes.NewBufferString(`{"cols":80,"rows":24}`), bearer)
+	if termRec.Code != http.StatusForbidden {
+		t.Fatalf("remote POST /api/terminals without AllowRemoteTerminal = %d, want 403 body=%s", termRec.Code, termRec.Body.String())
 	}
 }

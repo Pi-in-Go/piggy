@@ -448,10 +448,54 @@ function renderComposer(
     const pop = document.createElement("div");
     pop.className = "dsh-trigger-popover";
     pop.setAttribute("role", "listbox");
+    const triggerFileUpload = () => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.multiple = true;
+      input.onchange = () => {
+        const files = Array.from(input.files || []);
+        if (files.length > 0) void handleUploadFiles(files);
+      };
+      input.click();
+    };
     const slashItems: Array<{ label: string; detail: string; run: () => void }> = [
       { label: "/model", detail: "Open model settings", run: () => store.set({ settingsOpen: true, settingsSection: "models", triggerMode: null }) },
       { label: "/clear", detail: "Start a blank session", run: () => store.set({ forceBlankHero: true, triggerMode: null }) },
     ];
+    if (typeof shell.uploadAttachment === "function") {
+      slashItems.unshift({
+        label: "/file",
+        detail: "Attach file reference",
+        run: () => {
+          store.set({ triggerMode: null });
+          triggerFileUpload();
+        },
+      });
+    }
+    if (shellState.activeDurableId && typeof shell.exportSession === "function") {
+      slashItems.push({
+        label: "/export",
+        detail: "Export session as Markdown",
+        run: () => {
+          store.set({ triggerMode: null });
+          void triggerExportSession("markdown");
+        },
+      });
+    }
+    if (shellState.activeDurableId && typeof shell.forkSession === "function") {
+      slashItems.push({
+        label: "/fork",
+        detail: "Fork conversation",
+        run: () => {
+          store.set({ triggerMode: null });
+          void shell.forkSession(shellState.activeDurableId!).then((forked) => {
+            if (forked) store.showToast("Forked conversation");
+          }).catch((err: unknown) => {
+            store.showToast(err instanceof Error ? err.message : "Failed to fork session");
+          });
+        },
+      });
+    }
     if (shellState.activeDurableId && typeof shell.compactSession === "function") {
       slashItems.unshift({
         label: "/compact",
@@ -466,17 +510,26 @@ function renderComposer(
     const items =
       ui.triggerMode === "/"
         ? slashItems
-        : (shellState.workspaceFiles || []).slice(0, 8).map((f) => ({
-            label: `@${f}`,
-            detail: "Workspace file",
-            run: () => {
-              store.set({
-                drafts: { ...ui.drafts, [draftKey]: `${draftVal.replace(/@\S*$/, "")}@${f} ` },
-                triggerMode: null,
-              });
-            },
-          }));
-
+        : ((shellState.workspaceFiles || []) as unknown[]).slice(0, 8).map((raw) => {
+            const f =
+              typeof raw === "string"
+                ? raw
+                : raw && typeof raw === "object" && "path" in raw && typeof raw.path === "string"
+                  ? raw.path
+                  : raw && typeof raw === "object" && "name" in raw && typeof raw.name === "string"
+                    ? raw.name
+                    : String(raw);
+            return {
+              label: `@${f}`,
+              detail: "Workspace file",
+              run: () => {
+                store.set({
+                  drafts: { ...ui.drafts, [draftKey]: `${draftVal.replace(/@\S*$/, "")}@${f} ` },
+                  triggerMode: null,
+                });
+              },
+            };
+          });
     for (const item of items) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -490,6 +543,165 @@ function renderComposer(
       pop.appendChild(btn);
     }
     if (items.length > 0) card.appendChild(pop);
+  }
+
+  const handleUploadFiles = async (files: File[]) => {
+    if (typeof shell.uploadAttachment !== "function") {
+      store.showToast("Attachments are not supported by this shell");
+      return;
+    }
+    for (const file of files) {
+      const tempId = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      store.set((prev) => ({
+        pendingAttachments: [
+          ...prev.pendingAttachments,
+          {
+            id: tempId,
+            name: file.name || "file",
+            mime: file.type || "application/octet-stream",
+            size: file.size || 0,
+            status: "uploading",
+            progress: 0,
+          },
+        ],
+      }));
+      try {
+        const uploaded = await shell.uploadAttachment(file, {
+          onProgress: (pct) => {
+            store.set((prev) => ({
+              pendingAttachments: prev.pendingAttachments.map((a) =>
+                a.id === tempId ? { ...a, progress: pct } : a
+              ),
+            }));
+          },
+        });
+        store.set((prev) => ({
+          pendingAttachments: prev.pendingAttachments.map((a) =>
+            a.id === tempId
+              ? {
+                  id: uploaded.id,
+                  name: uploaded.name || file.name,
+                  path: uploaded.path,
+                  mime: uploaded.mime || file.type || "application/octet-stream",
+                  size: uploaded.size ?? file.size,
+                  status: "ready",
+                  progress: 100,
+                }
+              : a
+          ),
+        }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Upload failed";
+        store.set((prev) => ({
+          pendingAttachments: prev.pendingAttachments.map((a) =>
+            a.id === tempId ? { ...a, status: "error", error: msg } : a
+          ),
+        }));
+        store.showToast(msg);
+      }
+    }
+  };
+
+  const triggerExportSession = async (format: "markdown" | "json") => {
+    if (!shellState.activeDurableId || typeof shell.exportSession !== "function") return;
+    try {
+      const content = await shell.exportSession(shellState.activeDurableId, format);
+      const ext = format === "json" ? "json" : "md";
+      const mime = format === "json" ? "application/json" : "text/markdown";
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `session-${shellState.activeDurableId}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      store.showToast(`Exported session (${format})`);
+    } catch (err) {
+      store.showToast(err instanceof Error ? err.message : "Failed to export session");
+    }
+  };
+
+  // Drag-and-drop file upload on composer card (upstream ui-attachment/ComposerAttachments.tsx)
+  if (typeof shell.uploadAttachment === "function") {
+    card.ondragover = (ev) => {
+      ev.preventDefault();
+      card.dataset.dragOver = "true";
+    };
+    card.ondragleave = () => {
+      delete card.dataset.dragOver;
+    };
+    card.ondrop = (ev) => {
+      ev.preventDefault();
+      delete card.dataset.dragOver;
+      const files = Array.from(ev.dataTransfer?.files || []);
+      if (files.length > 0) void handleUploadFiles(files);
+    };
+  }
+
+  // Attachment, context snippet, and quote chips rail above draft editor
+  if (ui.pendingAttachments.length > 0 || ui.contextSnippets.length > 0 || ui.pendingQuote) {
+    const rail = document.createElement("div");
+    rail.className = "dsh-attachment-rail";
+    rail.dataset.dshAttachmentRail = "true";
+    if (ui.pendingQuote) {
+      const qChip = document.createElement("span");
+      qChip.className = "dsh-attachment-chip";
+      qChip.innerHTML = `<span class="dsh-attachment-name">Quote: ${escapeHtml(ui.pendingQuote.text.slice(0, 40))}${ui.pendingQuote.text.length > 40 ? "…" : ""}</span>`;
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "dsh-attachment-remove";
+      rmBtn.setAttribute("aria-label", "Remove quote");
+      rmBtn.innerHTML = svgIcon("close", 11);
+      rmBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        store.set({ pendingQuote: null });
+      };
+      qChip.appendChild(rmBtn);
+      rail.appendChild(qChip);
+    }
+    for (let i = 0; i < ui.contextSnippets.length; i++) {
+      const sn = ui.contextSnippets[i];
+      const sChip = document.createElement("span");
+      sChip.className = "dsh-attachment-chip";
+      const lineInfo = sn.startLine ? `:${sn.startLine}${sn.endLine ? `-${sn.endLine}` : ""}` : "";
+      sChip.innerHTML = `${svgIcon("file", 12)}<span class="dsh-attachment-name">${escapeHtml(basenameOf(sn.path) + lineInfo)}</span>`;
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "dsh-attachment-remove";
+      rmBtn.setAttribute("aria-label", `Remove snippet ${sn.path}`);
+      rmBtn.innerHTML = svgIcon("close", 11);
+      rmBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        store.set((prev) => ({
+          contextSnippets: prev.contextSnippets.filter((_, idx) => idx !== i),
+        }));
+      };
+      sChip.appendChild(rmBtn);
+      rail.appendChild(sChip);
+    }
+    for (const att of ui.pendingAttachments) {
+      const chip = document.createElement("span");
+      chip.className = "dsh-attachment-chip";
+      chip.dataset.status = att.status;
+      const statusText = att.status === "uploading" ? ` (${att.progress}%)` : att.status === "error" ? " (failed)" : "";
+      chip.innerHTML = `${svgIcon("file", 12)}<span class="dsh-attachment-name">${escapeHtml(att.name + statusText)}</span>`;
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "dsh-attachment-remove";
+      rmBtn.setAttribute("aria-label", `Remove ${att.name}`);
+      rmBtn.innerHTML = svgIcon("close", 11);
+      rmBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        store.set((prev) => ({
+          pendingAttachments: prev.pendingAttachments.filter((a) => a.id !== att.id),
+        }));
+      };
+      chip.appendChild(rmBtn);
+      rail.appendChild(chip);
+    }
+    card.appendChild(rail);
   }
 
   const ta = document.createElement("textarea");
@@ -506,26 +718,40 @@ function renderComposer(
 
   const doSend = (complementary = false) => {
     const text = ta.value.trim();
-    if (!text) return;
+    const curUi = store.get();
+    const readyAttachments = curUi.pendingAttachments
+      .filter((a) => a.status === "ready")
+      .map((a) => ({ id: a.id, name: a.name, path: a.path, mime: a.mime }));
+    const uploading = curUi.pendingAttachments.some((a) => a.status === "uploading");
+    if (uploading) {
+      store.showToast("Wait for file upload to finish");
+      return;
+    }
+    if (!text && readyAttachments.length === 0 && curUi.contextSnippets.length === 0) return;
     if (shellState.streaming && shellState.activeRunId) {
       const mode = complementary
-        ? ui.busyEnterMode === "queue"
+        ? curUi.busyEnterMode === "queue"
           ? "steer"
           : "queue"
-        : ui.busyEnterMode;
+        : curUi.busyEnterMode;
       if (typeof shell.steerRun === "function") {
         void shell.steerRun(shellState.activeRunId, text, mode);
       }
-      store.set({ drafts: { ...ui.drafts, [draftKey]: "" } });
+      store.set({ drafts: { ...curUi.drafts, [draftKey]: "" } });
       store.showToast(mode === "steer" ? "Steered active turn" : "Message queued");
       return;
     }
+    const snippetsToSend = curUi.contextSnippets.length > 0 ? [...curUi.contextSnippets] : undefined;
+    const quoteToSend = curUi.pendingQuote ? { ...curUi.pendingQuote } : undefined;
     store.set({
       forceBlankHero: false,
-      drafts: { ...ui.drafts, [draftKey]: "" },
-      promptHistory: [...ui.promptHistory, text],
+      drafts: { ...curUi.drafts, [draftKey]: "" },
+      promptHistory: text ? [...curUi.promptHistory, text] : curUi.promptHistory,
       historyIndex: -1,
       triggerMode: null,
+      pendingAttachments: [],
+      contextSnippets: [],
+      pendingQuote: null,
     });
     void shell.sendPrompt(text, {
       harness: shellState.activeHarness,
@@ -533,6 +759,9 @@ function renderComposer(
       model: shellState.activeModel,
       durableConversationId: shellState.activeDurableId ?? undefined,
       interactive: true,
+      ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
+      ...(snippetsToSend ? { contextSnippets: snippetsToSend } : {}),
+      ...(quoteToSend ? { quote: quoteToSend } : {}),
     });
   };
 
@@ -639,7 +868,8 @@ function renderComposer(
     };
   } else {
     sendBtn.setAttribute("aria-label", "Send message");
-    sendBtn.disabled = !draftVal.trim() || !hasWorkspace;
+    const hasAttachments = ui.pendingAttachments.some((a) => a.status === "ready") || ui.contextSnippets.length > 0;
+    sendBtn.disabled = (!draftVal.trim() && !hasAttachments) || !hasWorkspace;
     sendBtn.innerHTML = svgIcon("send", 15);
     sendBtn.onclick = (ev) => {
       ev.stopPropagation();
@@ -1080,6 +1310,32 @@ export function renderConversation(
   utils.className = "dsh-header-utilities";
 
   if (!isBlank) {
+    if (shellState.activeDurableId && typeof shell.exportSession === "function") {
+      const exportBtn = document.createElement("button");
+      exportBtn.type = "button";
+      exportBtn.className = "dsh-icon-btn";
+      exportBtn.dataset.dshExportBtn = "true";
+      exportBtn.setAttribute("aria-label", "Export session");
+      exportBtn.innerHTML = svgIcon("share", 16);
+      exportBtn.onclick = () => {
+        void shell.exportSession(shellState.activeDurableId!, "markdown").then((md) => {
+          const blob = new Blob([md], { type: "text/markdown" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `session-${shellState.activeDurableId}.md`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          store.showToast("Exported session as Markdown");
+        }).catch((err: unknown) => {
+          store.showToast(err instanceof Error ? err.message : "Failed to export session");
+        });
+      };
+      utils.appendChild(exportBtn);
+    }
+
     const spBtn = document.createElement("button");
     spBtn.type = "button";
     spBtn.className = "dsh-icon-btn";
@@ -1090,7 +1346,6 @@ export function renderConversation(
     spBtn.onclick = () => store.set({ sessionPanelOpen: !ui.sessionPanelOpen });
     utils.appendChild(spBtn);
   }
-
   const rightBtn = document.createElement("button");
   rightBtn.type = "button";
   rightBtn.className = "dsh-icon-btn";
@@ -1157,18 +1412,71 @@ export function renderConversation(
     const controlsRow = document.createElement("div");
     controlsRow.className = "dsh-hero-controls-row";
 
+    const wsPickerWrap = document.createElement("div");
+    wsPickerWrap.className = "dsh-ws-picker-wrap";
     const wsChip = document.createElement("button");
     wsChip.type = "button";
     wsChip.className = "dsh-workspace-chip";
     wsChip.setAttribute("aria-label", "Choose workspace");
+    wsChip.setAttribute("aria-haspopup", "menu");
+    wsChip.setAttribute("aria-expanded", String(ui.workspacePickerOpen));
     const hasWs = Boolean(shellState.cwd);
     wsChip.innerHTML = `${svgIcon(hasWs ? "folder-open" : "folder-close", 15)}<span>${escapeHtml(hasWs ? basenameOf(shellState.cwd) : "Choose workspace")}</span>${svgIcon("chevron-down", 12)}`;
-    wsChip.onclick = () => {
-      const next = window.prompt("Workspace directory path:", shellState.cwd || "");
-      if (next && next.trim()) shell.setState({ cwd: next.trim() });
+    wsChip.onclick = (ev) => {
+      ev.stopPropagation();
+      if (typeof shell.listProjects === "function") {
+        void shell.listProjects().then((projects) => {
+          if (Array.isArray(projects)) store.set({ projects });
+        }).catch(() => {});
+      }
+      store.set({ workspacePickerOpen: !ui.workspacePickerOpen });
     };
-    controlsRow.appendChild(wsChip);
-    stack.appendChild(controlsRow);
+    wsPickerWrap.appendChild(wsChip);
+    if (ui.workspacePickerOpen) {
+      const menu = document.createElement("div");
+      menu.className = "dsh-menu dsh-ws-picker-menu";
+      menu.setAttribute("role", "menu");
+      for (const proj of ui.projects) {
+        const mi = document.createElement("button");
+        mi.type = "button";
+        mi.className = "dsh-menu-item";
+        mi.setAttribute("role", "menuitem");
+        mi.innerHTML = `<span class="dsh-menu-item-left">${svgIcon("folder-open", 14)}<span>${escapeHtml(proj.name || basenameOf(proj.path))}</span></span>`;
+        mi.onclick = () => {
+          store.set({ workspacePickerOpen: false });
+          if (typeof shell.selectProject === "function") {
+            void shell.selectProject(proj.path).catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to switch project");
+            });
+          } else {
+            shell.setState({ cwd: proj.path });
+          }
+        };
+        menu.appendChild(mi);
+      }
+      const customBtn = document.createElement("button");
+      customBtn.type = "button";
+      customBtn.className = "dsh-menu-item";
+      customBtn.setAttribute("role", "menuitem");
+      customBtn.innerHTML = `<span class="dsh-menu-item-left">${svgIcon("folder-add", 14)}<span>Open folder path…</span></span>`;
+      customBtn.onclick = () => {
+        store.set({ workspacePickerOpen: false });
+        const next = window.prompt("Workspace directory path:", shellState.cwd || "");
+        if (next && next.trim()) {
+          const trimmed = next.trim();
+          if (typeof shell.selectProject === "function") {
+            void shell.selectProject(trimmed).catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to open project");
+            });
+          } else {
+            shell.setState({ cwd: trimmed });
+          }
+        }
+      };
+      menu.appendChild(customBtn);
+      wsPickerWrap.appendChild(menu);
+    }
+    controlsRow.appendChild(wsPickerWrap);
 
     stack.appendChild(renderComposer(shell, shellState, store, true));
     heroWrap.appendChild(stack);
@@ -1179,19 +1487,69 @@ export function renderConversation(
   // 3. Populated Body (Trajectory or Chat)
   const body = document.createElement("div");
   body.className = "dsh-conv-body";
-  body.dataset.asideOpen = ui.sessionPanelOpen && ui.activeViewTab === "chat" ? "true" : "false";
+  const showAside = ui.sessionPanelOpen && ui.activeViewTab === "chat" && !ui.rightbarOpen && !isDrawer;
+  body.dataset.asideOpen = showAside ? "true" : "false";
 
   if (ui.activeViewTab === "trajectory" && ui.developerTools) {
     renderTrajectoryView(body, shellState, store);
   } else {
-    if (ui.sessionPanelOpen) {
+    if (showAside) {
       const aside = document.createElement("aside");
       aside.className = "dsh-session-aside";
       aside.setAttribute("data-dsh-rounded", "");
       aside.setAttribute("aria-label", "Session panel");
-      aside.innerHTML =
+      const startedText = shellState.sessionStartedAt ? formatClock(shellState.sessionStartedAt) : "";
+      let asideHtml =
         `<div class="dsh-aside-title">Environment</div>` +
         `<div class="dsh-aside-row">${svgIcon("folder-close", 14)}<span>${escapeHtml(basenameOf(shellState.cwd))}</span><span class="dsh-aside-path">· ${escapeHtml(shellState.cwd || "")}</span></div>`;
+      if (startedText) {
+        asideHtml += `<div class="dsh-aside-row" data-dsh-session-started="true">${svgIcon("clock", 14)}<span>Started ${escapeHtml(startedText)}</span></div>`;
+      }
+      if (shellState.parentSessionId) {
+        asideHtml += `<div class="dsh-aside-row" data-dsh-parent-session="true">${svgIcon("branch", 14)}<span>Forked from ${escapeHtml(shellState.parentSessionId.slice(0, 12))}</span></div>`;
+      }
+      aside.innerHTML = asideHtml;
+      if (ui.worktrees.length > 0 || typeof shell.createWorktree === "function") {
+        const wtHead = document.createElement("div");
+        wtHead.className = "dsh-aside-title dsh-aside-subhead";
+        wtHead.textContent = "Worktrees";
+        aside.appendChild(wtHead);
+        for (const wt of ui.worktrees) {
+          const wtRow = document.createElement("div");
+          wtRow.className = "dsh-aside-row";
+          wtRow.innerHTML = `${svgIcon("branch", 13)}<span>${escapeHtml(wt.branch || basenameOf(wt.path))}</span>`;
+          if (typeof shell.selectProject === "function" && wt.path !== shellState.cwd) {
+            const openWtBtn = document.createElement("button");
+            openWtBtn.type = "button";
+            openWtBtn.className = "dsh-aside-mini-btn";
+            openWtBtn.textContent = "Open";
+            openWtBtn.onclick = () => {
+              void shell.selectProject(wt.path).catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Failed to switch worktree");
+              });
+            };
+            wtRow.appendChild(openWtBtn);
+          }
+          aside.appendChild(wtRow);
+        }
+        if (typeof shell.createWorktree === "function") {
+          const addWtBtn = document.createElement("button");
+          addWtBtn.type = "button";
+          addWtBtn.className = "dsh-outline-btn dsh-aside-wt-btn";
+          addWtBtn.textContent = "New worktree";
+          addWtBtn.onclick = () => {
+            const name = window.prompt("Sibling worktree directory name:", "");
+            if (!name || !name.trim()) return;
+            void shell.createWorktree({ path: name.trim(), cwd: shellState.cwd || undefined }).then((res) => {
+              store.set({ worktrees: res.worktrees || [] });
+              store.showToast(`Created worktree ${name.trim()}`);
+            }).catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to create worktree");
+            });
+          };
+          aside.appendChild(addWtBtn);
+        }
+      }
       body.appendChild(aside);
     }
 
@@ -1344,18 +1702,24 @@ export function renderConversation(
         };
         tail.appendChild(copyBtn);
 
-        if (shellState.activeDurableId && msg.entryId) {
+        if (shellState.activeDurableId && (msg.entryId || typeof shell.forkSession === "function")) {
           const forkBtn = document.createElement("button");
           forkBtn.type = "button";
           forkBtn.className = "dsh-tail-btn";
           forkBtn.setAttribute("aria-label", "Branch into a new conversation");
           forkBtn.innerHTML = svgIcon("branch", 14);
           forkBtn.onclick = () => {
-            void shell.forkDurableConversation(shellState.activeDurableId!, msg.entryId!);
+            const p = typeof shell.forkSession === "function"
+              ? shell.forkSession(shellState.activeDurableId!, msg.entryId)
+              : shell.forkDurableConversation(shellState.activeDurableId!, msg.entryId!);
+            void p.then((forked) => {
+              if (forked) store.showToast("Branched conversation");
+            }).catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to branch conversation");
+            });
           };
           tail.appendChild(forkBtn);
         }
-
         if (msg.tokens && (typeof msg.tokens.input === "number" || typeof msg.tokens.output === "number")) {
           const tokCount = (msg.tokens.input || 0) + (msg.tokens.output || 0);
           const costText = typeof msg.cost === "number" && msg.cost > 0 ? ` · $${msg.cost.toFixed(4)}` : "";

@@ -1,0 +1,18 @@
+{
+  "origin": "port",
+  "authors": [
+    "Michael Kinsy"
+  ],
+  "license": "MIT",
+  "licenseFile": "LICENSE",
+  "upstreams": [
+    {
+      "name": "earendil-works/pi (apps/p4)",
+      "repo": "https://github.com/earendil-works/pi",
+      "version": "1.8.0",
+      "path": "apps/p4",
+      "license": "MIT",
+      "notes": "Native Go desktop and web GUI for PiG porting upstream apps/p4 (Chord, Durable, and built-in plugins) plus dynamic GUI skins."
+    }
+  ]
+}

@@ -1,19 +1,51 @@
-# Piggy (`Pi-in-Go/piggy`)
+<h1 align="center">Piggy</h1>
 
-Native Go desktop & web GUI for **PiG**, porting upstream `earendil-works/pi` `apps/p4` (Chord + Durable + built-in plugins) and wrapping it with **`mygo`** (`egoist/mygo` / `Pi-in-Go/mygo-pig`) so one Go codebase runs:
-1. **Standalone web UI** (any browser — Chrome, Safari, Firefox — or embedded directly as a portal tab inside host platforms like MainstAI).
-2. **Native desktop app** (macOS, Windows, Linux via `mygo` WebView + `host-bridge` floating window controls & safe areas, replacing upstream's separate SwiftUI `apps/p4-mac` and C#/WinUI `apps/p4-windows`).
-3. **Mobile-ready responsive web UI** (matching `apps/p4`'s phone/desktop layout & safe-area contract).
+<p align="center">
+  Native Go desktop and web GUI for PiG, porting upstream Pi apps/p4 with dynamic harness skins.
+</p>
 
-## Architecture
+<p align="center">
+  <a href="https://github.com/Pi-in-Go/piggy/actions/workflows/ci.yml"><img src="https://github.com/Pi-in-Go/piggy/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Go-1.27+-00ADD8" alt="Go: 1.27+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
+  <br>
+  <a href="https://github.com/earendil-works/pi"><img src="https://img.shields.io/badge/Upstream-pi%20apps/p4-8A2BE2" alt="Upstream: pi apps/p4"></a>
+  <a href="https://pi-in-go.dev"><img src="https://img.shields.io/badge/PiG-pi--in--go.dev-25c99b" alt="PiG: pi-in-go.dev"></a>
+</p>
 
-- **Core server & plugins:** Go on top of `PiG`'s `chord`, `durable`, `coding`, `ai`, and `env` packages.
-- **Desktop shell:** `mygo` (`egoist/mygo`; keep `Pi-in-Go/mygo-pig` until we verify whether any `host-bridge` / WebView / floating-caption-button hooks need a patch).
-- **Host / Multi-Harness Bridge:** Plugin-extensible harness backend (`plugins/harness` + `plugins/environments` + `plugins/sessions`) so Piggy works both locally (default PiG) and against remote multi-harness backends (Claude Code, Codex, GitHub Copilot, OpenCode, Hermes, Antigravity, PiG Durable) without losing interactive session trees, branch navigation, credential slots, or 24/7 durable session resume.
+---
 
-## Development
+Piggy is a single Go codebase that runs as a standalone web UI, a responsive mobile web UI, and a native desktop app (macOS, Windows, Linux via WebView) on top of [PiG](https://github.com/MichaelKinsy/PiG)'s `chord`, `durable`, `coding`, `ai`, and `env` packages.
 
-```bash
+## Quick start
+
+```sh
 go build ./cmd/piggy
 ./piggy
 ```
+
+For the native desktop shell:
+
+```sh
+go -C cmd/piggy-desktop build .
+```
+
+## Layout
+
+```text
+cmd/piggy/             HTTP server and web UI entry point
+cmd/piggy-desktop/     native desktop shell (mygo WebView)
+internal/              Chord runtime, Durable sessions, Things world, HTTP API, web entry
+skins/                 dynamic GUI skins (Hermes, OpenCode, DSH)
+docs/parity/           machine-readable upstream inventory (*.jsonl) and handover
+```
+
+## Development
+
+```sh
+go test -count=1 ./...
+```
+
+## Upstream and license
+
+Ported from [earendil-works/pi](https://github.com/earendil-works/pi) `apps/p4`. See [`provenance.json`](provenance.json) and [`docs/parity/inventory/`](docs/parity/inventory/) for pinned scope and parity status.

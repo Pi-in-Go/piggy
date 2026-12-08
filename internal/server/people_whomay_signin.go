@@ -748,7 +748,22 @@ func (s *Server) handleThingsPicker(w http.ResponseWriter, r *http.Request) {
 		if len(query) > 200 {
 			query = query[:200]
 		}
-		page, err := world.AgentsPickerPage(caller, ws, query, nil, 50)
+		var after *things.PickCursor
+		if rawAfter := strings.TrimSpace(r.URL.Query().Get("after")); rawAfter != "" {
+			var cur things.PickCursor
+			if err := json.Unmarshal([]byte(rawAfter), &cur); err != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid after cursor")
+				return
+			}
+			after = &cur
+		}
+		limit := 50
+		if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+			if n, err := strconv.Atoi(rawLimit); err == nil && n > 0 && n <= 100 {
+				limit = n
+			}
+		}
+		page, err := world.AgentsPickerPage(caller, ws, query, after, limit)
 		if err != nil {
 			writeThingsError(w, err)
 			return

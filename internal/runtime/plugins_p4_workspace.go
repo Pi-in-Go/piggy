@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openInviteSheet, openMoveDialog, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openAddThingSheet, openInviteSheet, openMoveDialog, openSettingsSheet, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -772,6 +772,18 @@ export default defineFacet(() => {
 			// Upstream apps/p4/plugins/things/manage-dialog.tsx:12-28, who-is-here.tsx:57, share-and-ticks.tsx:62, invite-dialog.tsx:28.
 			const peopleActions = document.createElement("div");
 			peopleActions.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+			const addThingBtn = document.createElement("button");
+			addThingBtn.type = "button";
+			addThingBtn.dataset.thingsOpenAdd = "";
+			addThingBtn.textContent = "Add";
+			addThingBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			addThingBtn.onclick = () => openAddThingSheet({ triggerEl: addThingBtn, onAdded: () => { void loadManaged(); void loadThings(); } });
+			const settingsBtn = document.createElement("button");
+			settingsBtn.type = "button";
+			settingsBtn.dataset.thingsOpenSettings = "";
+			settingsBtn.textContent = "Settings";
+			settingsBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			settingsBtn.onclick = () => openSettingsSheet({ target: { kind: "workspace", workspace: "" }, triggerEl: settingsBtn, onChanged: () => { void loadManaged(); void loadThings(); } });
 			const whoIsHereBtn = document.createElement("button");
 			whoIsHereBtn.type = "button";
 			whoIsHereBtn.dataset.thingsOpenPeople = "";
@@ -790,7 +802,6 @@ export default defineFacet(() => {
 			inviteBtn.textContent = "Invite";
 			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
-			const moveBtn = document.createElement("button");
 			moveBtn.type = "button";
 			moveBtn.dataset.thingsOpenMove = "";
 			moveBtn.textContent = "Move";
@@ -817,7 +828,7 @@ export default defineFacet(() => {
 					actionErr.set(err?.message ? String(err.message) : String(err));
 				}
 			};
-			peopleActions.append(whoIsHereBtn, whoMayBtn, inviteBtn, moveBtn);
+			peopleActions.append(addThingBtn, settingsBtn, whoIsHereBtn, whoMayBtn, inviteBtn, moveBtn);
 			const actionErr = createActionError();
 			wrap.append(summary, managedBar, peopleActions, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);
@@ -1016,7 +1027,20 @@ export default defineFacet(() => {
 					}
 					fromEl.style.cssText = "font-size:10px;color:var(--text-dim);flex-shrink:0;";
 
-					controls.append(fromEl, pinBtn, delBtn);
+					const itemSettingsBtn = document.createElement("button");
+					itemSettingsBtn.type = "button";
+					itemSettingsBtn.dataset.thingsItemSettings = item.id;
+					itemSettingsBtn.title = "Settings";
+					itemSettingsBtn.textContent = "⚙";
+					itemSettingsBtn.style.cssText =
+						"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+						"background:var(--bg);font-size:11px;color:var(--text-muted);";
+					itemSettingsBtn.onclick = () => openSettingsSheet({
+						target: { kind: "thing", workspace: "", thing: item.id },
+						triggerEl: itemSettingsBtn,
+						onChanged: () => { void loadManaged(); void loadThings(); },
+					});
+					controls.append(fromEl, itemSettingsBtn, pinBtn, delBtn);
 					top.append(openBtn, controls);
 
 					const desc = document.createElement("div");

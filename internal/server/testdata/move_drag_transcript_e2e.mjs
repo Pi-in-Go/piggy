@@ -213,7 +213,7 @@ try {
       await new Promise((r) => setTimeout(r, 150));
     }
     const rows = Array.from(document.querySelectorAll('[data-admin-tree] [data-admin-workspace]'));
-    const byText = (name) => rows.find((el) => (el.textContent || "").trim() === name);
+    const byText = (name) => rows.find((el) => (el.querySelector("span")?.textContent || el.textContent || "").trim() === name);
     const folderAEl = byText("FolderA");
     const folderBEl = byText("FolderB");
     const subItemEl = byText("SubItem");

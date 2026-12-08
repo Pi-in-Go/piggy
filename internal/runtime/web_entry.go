@@ -1650,6 +1650,213 @@ html, body {
   font-size: 12px;
   color: var(--err);
 }
+/* Things SettingsView, AddThing, PartyPicker, PersonView, GroupView */
+/* Upstream: apps/p4/plugins/things/{page-parts.module.css,people-pages.module.css} */
+.pg-things-part {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pg-things-section {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+.pg-things-section-toggle {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+}
+.pg-things-section-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 2px 4px;
+}
+.pg-things-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pg-things-seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  width: fit-content;
+}
+.pg-things-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-things-seg-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.pg-things-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pg-things-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pg-things-row-btn {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pg-things-row-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+.pg-things-row-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pg-things-faded {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.pg-things-fixed {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.pg-things-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pg-things-btn-danger {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--err);
+  background: transparent;
+  color: var(--err);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-things-btn-danger:hover:not(:disabled) {
+  background: rgba(244, 148, 140, 0.14);
+}
+.pg-things-btn-danger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pg-things-group-head {
+  margin: 4px 0 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.pg-things-plugin-head {
+  margin: 2px 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.pg-things-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.pg-things-person-page,
+.pg-things-group-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pg-things-page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pg-things-page-desc {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.pg-things-members-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pg-things-link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: left;
+}
+.pg-things-link-btn:hover {
+  text-decoration: underline;
+}
+.pg-things-touch {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+}
+.pg-things-gear-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pg-things-gear-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
 `
 
 const piggyWebAPITS = `// @piggy/app/v1/web — Browser Plugin API for Piggy Chord AppWeb.
@@ -3217,14 +3424,1511 @@ export function renderMePage(container: HTMLElement): () => void {
   return () => { disposed = true; };
 }
 
-// Upstream: apps/p4/plugins/things/share-and-ticks.tsx:62-450 (ShareAndTicks / WhoMay).
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared Things helpers: QUERY_MAX, matchesWords, compareNames, joinedById,
+// peopleTexts, PartyPicker, PersonView, GroupView, AddThing, SettingsView, SettingsButton
+// Upstream: apps/p4/plugins/things/{party-picker.tsx,person-view.tsx,group-view.tsx,
+//           add-thing.tsx,settings-view.tsx,settings-button.tsx,people-lines.ts}
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const QUERY_MAX = 200;
+
+// Upstream: apps/p4/plugins/things/fold.ts (matchesWords, compareNames).
+export function matchesWords(text: string, query: string): boolean {
+  const words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const tokens = String(text || "").toLowerCase().split(/[^a-z0-9]+/i).filter(Boolean);
+  return words.every((w) => tokens.some((t) => t.startsWith(w)));
+}
+
+export function compareNames(a: { name?: string; id?: string }, b: { name?: string; id?: string }): number {
+  const na = String(a.name || "").toLowerCase();
+  const nb = String(b.name || "").toLowerCase();
+  if (na !== nb) return na < nb ? -1 : 1;
+  const ia = String(a.id || "");
+  const ib = String(b.id || "");
+  return ia < ib ? -1 : (ia > ib ? 1 : 0);
+}
+
+// Upstream: apps/p4/plugins/things/people-lines.ts:26-106 (joinedById, peopleTexts).
+export interface PeopleSource {
+  readonly kind: string;
+  readonly person?: string;
+  readonly session?: string;
+  readonly thing?: string;
+  readonly name?: string;
+  readonly plugin?: string;
+}
+
+export interface JoinedRow<R> {
+  readonly row: R;
+  readonly sources: PeopleSource[];
+}
+
+export function joinedById<R extends { readonly id: string; readonly name: string; readonly source: PeopleSource }>(
+  rows: readonly R[]
+): JoinedRow<R>[] {
+  const map = new Map<string, JoinedRow<R>>();
+  for (const r of rows) {
+    const existing = map.get(r.id);
+    if (existing) existing.sources.push(r.source);
+    else map.set(r.id, { row: r, sources: [r.source] });
+  }
+  return Array.from(map.values()).sort((a, b) => compareNames(a.row, b.row));
+}
+
+export function formatPeopleSources(sources: readonly PeopleSource[]): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of sources) {
+    let text = "Added by hand";
+    if (s.kind === "manual" || s.kind === "person" || s.kind === "agent") text = "Added by hand";
+    else if (s.kind === "share") text = "Through a share";
+    else if (s.kind === "provider") text = "From " + (s.name || "provider");
+    else if (s.kind === "plugin") text = "From " + (s.plugin || "plugin");
+    else if (s.kind === "thing") text = "From " + (s.thing || "thing");
+    if (!seen.has(text)) {
+      seen.add(text);
+      out.push(text);
+    }
+  }
+  return out.join(", ");
+}
+
+export function formatGroupManager(managedBy: any, wsName?: string): string {
+  if (!managedBy || typeof managedBy !== "object") return "Managed by the owners";
+  switch (managedBy.kind) {
+    case "workspace":
+      return wsName ? ("Managed by " + wsName) : "Managed by a workspace elsewhere";
+    case "people":
+      return "Managed by the owners";
+    case "share":
+      return "A share's guests";
+    case "provider":
+      return "From " + (managedBy.name || "provider");
+    case "plugin":
+      return "From " + (managedBy.plugin || "plugin");
+    default:
+      return "Managed by the owners";
+  }
+}
+
+// Upstream: apps/p4/plugins/things/party-picker.tsx:21-130 (PartyPicker).
+export interface PartyPickerRow {
+  readonly id: string;
+  readonly partyKey: string;
+  readonly party: { readonly kind: string; readonly person?: string; readonly group?: string; readonly session?: string };
+  readonly name: string;
+  readonly unnamed?: boolean;
+}
+
+export interface PartyPickerHandle {
+  readonly el: HTMLElement;
+  setDisabled(disabled: boolean): void;
+  dispose(): void;
+}
+
+export function createPartyPicker(opts: {
+  workspace: string;
+  purpose: "people" | "agents" | "inviteGroup";
+  parties?: "persons";
+  label?: string;
+  disabled?: boolean;
+  onPick: (row: PartyPickerRow) => void | Promise<void>;
+}): PartyPickerHandle {
+  const root = document.createElement("div");
+  root.className = "pg-things-fields";
+  root.dataset.thingsPicker = opts.purpose;
+
+  const lbl = document.createElement("label");
+  lbl.className = "pg-things-rename-label";
+  lbl.textContent = opts.label || "Search";
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "pg-form-input";
+  input.dataset.thingsPickerQuery = "";
+  input.maxLength = QUERY_MAX;
+  input.placeholder = "Search...";
+  lbl.append(input);
+
+  const errHandle = createActionError();
+  const listHost = document.createElement("div");
+  root.append(lbl, errHandle.el, listHost);
+
+  let disabled = Boolean(opts.disabled);
+  let disposed = false;
+  let allRows: PartyPickerRow[] = [];
+  let agentRows: PartyPickerRow[] = [];
+  let agentNext: any = null;
+  let agentMore = false;
+  let debounceTimer: number | undefined;
+  let abortCtrl: AbortController | null = null;
+
+  const normalizeRow = (r: any): PartyPickerRow => ({
+    id: String(r?.partyKey || r?.id || ""),
+    partyKey: String(r?.partyKey || r?.id || ""),
+    party: r?.party || { kind: "everyone" },
+    name: r?.unnamed ? "an agent" : String(r?.name || r?.partyKey || ""),
+    unnamed: Boolean(r?.unnamed),
+  });
+
+  const renderRows = (rows: readonly PartyPickerRow[], showMore: boolean) => {
+    listHost.innerHTML = "";
+    const ul = document.createElement("ul");
+    ul.className = "pg-things-rows";
+    ul.dataset.thingsRows = "picker-" + opts.purpose;
+    for (const row of rows) {
+      const li = document.createElement("li");
+      li.className = "pg-things-row";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pg-things-row-btn";
+      btn.dataset.thingsPick = row.id;
+      btn.disabled = disabled;
+      btn.textContent = row.name || row.partyKey;
+      btn.onclick = () => {
+        if (disabled) return;
+        void opts.onPick(row);
+      };
+      li.append(btn);
+      ul.append(li);
+    }
+    listHost.append(ul);
+    if (showMore) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "pg-btn-secondary";
+      moreBtn.dataset.thingsMore = "";
+      moreBtn.textContent = "More";
+      moreBtn.onclick = () => void fetchAgents(input.value, true);
+      listHost.append(moreBtn);
+    }
+  };
+
+  const renderWhole = () => {
+    const q = input.value;
+    const filtered = allRows
+      .filter((r) => (!opts.parties || r.party.kind === "person") && matchesWords(r.name, q))
+      .sort(compareNames);
+    renderRows(filtered, false);
+  };
+
+  const fetchWhole = async () => {
+    errHandle.clear();
+    try {
+      const qs = new URLSearchParams();
+      if (opts.workspace) qs.set("workspace", opts.workspace);
+      qs.set("purpose", opts.purpose);
+      const res = await apiFetch<any>("/api/things/picker?" + qs.toString());
+      if (disposed) return;
+      allRows = (Array.isArray(res?.rows) ? res.rows : []).map(normalizeRow);
+      renderWhole();
+    } catch (e: any) {
+      if (!disposed) errHandle.set(e?.message || "Failed to load list.");
+    }
+  };
+
+  const fetchAgents = async (q: string, append: boolean) => {
+    if (abortCtrl) abortCtrl.abort();
+    abortCtrl = new AbortController();
+    errHandle.clear();
+    try {
+      const qs = new URLSearchParams();
+      if (opts.workspace) qs.set("workspace", opts.workspace);
+      qs.set("purpose", "agents");
+      if (q.trim()) qs.set("query", q.trim().slice(0, QUERY_MAX));
+      if (append && agentNext) qs.set("after", JSON.stringify(agentNext));
+      const res = await apiFetch<any>("/api/things/picker?" + qs.toString(), { signal: abortCtrl.signal });
+      if (disposed) return;
+      const incoming = (Array.isArray(res?.rows) ? res.rows : []).map(normalizeRow);
+      if (append) {
+        const seen = new Set(agentRows.map((r) => r.partyKey));
+        for (const r of incoming) {
+          if (!seen.has(r.partyKey)) {
+            seen.add(r.partyKey);
+            agentRows.push(r);
+          }
+        }
+      } else {
+        agentRows = incoming;
+      }
+      agentNext = res?.next || null;
+      agentMore = Boolean(res?.moreAfter && agentNext);
+      renderRows(agentRows, agentMore);
+    } catch (e: any) {
+      if (!disposed && e?.name !== "AbortError") errHandle.set(e?.message || "Failed to load agents.");
+    }
+  };
+
+  input.addEventListener("input", () => {
+    if (opts.purpose === "agents") {
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => { void fetchAgents(input.value, false); }, 300);
+    } else {
+      renderWhole();
+    }
+  });
+
+  if (opts.purpose === "agents") void fetchAgents("", false);
+  else void fetchWhole();
+
+  return {
+    el: root,
+    setDisabled(next: boolean) {
+      disabled = Boolean(next);
+      root.querySelectorAll<HTMLButtonElement>("[data-things-pick]").forEach((b) => { b.disabled = disabled; });
+    },
+    dispose() {
+      disposed = true;
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      if (abortCtrl) abortCtrl.abort();
+    },
+  };
+}
+
+// Upstream: apps/p4/plugins/things/person-view.tsx:24-85 (PersonView).
+export function openPersonViewSheet(workspace: string, person: string, triggerEl?: HTMLElement | null): void {
+  const wrap = document.createElement("div");
+  wrap.className = "pg-things-person-page";
+  wrap.dataset.thingsPerson = person;
+  const errHandle = createActionError();
+  wrap.append(errHandle.el);
+  let disposed = false;
+  let sheet: SheetFrameHandle | null = null;
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      const qs = new URLSearchParams({ person });
+      if (workspace) qs.set("workspace", workspace);
+      const [loc, meRes] = await Promise.all([
+        apiFetch<any>("/api/things/locate?" + qs.toString()),
+        apiFetch<any>("/api/me/sign-ins").catch(() => null),
+      ]);
+      if (disposed) return;
+      wrap.innerHTML = "";
+      if (!loc || loc.kind !== "ready" || loc.placement !== "people" || !loc.partyRow) {
+        wrap.append(createNotAvailable());
+        return;
+      }
+      const row = loc.partyRow;
+      const through: string | null = loc.through || null;
+      const me = meRes?.me;
+      const own = me?.person === person;
+
+      const head = document.createElement("header");
+      const h1 = document.createElement("h1");
+      h1.className = "pg-things-page-title";
+      h1.append(document.createTextNode(row.name || person));
+      const addMark = (marker: string, text: string) => {
+        const chip = document.createElement("span");
+        chip.className = "pg-chip";
+        chip.dataset.thingsPersonMark = marker;
+        chip.textContent = text;
+        h1.append(chip);
+      };
+      if (own) addMark("you", "You");
+      if (row.owner) addMark("owner", "Owner");
+      if (row.hidden) addMark("hidden", "Hidden here");
+      head.append(h1);
+
+      if (row.from || through) {
+        const desc = document.createElement("div");
+        desc.className = "pg-things-page-desc";
+        if (through) {
+          const throughSpan = document.createElement("span");
+          throughSpan.dataset.thingsPersonThrough = through;
+          throughSpan.textContent = "through " + through;
+          desc.append(throughSpan);
+          const gQs = new URLSearchParams({ group: through });
+          if (workspace) gQs.set("workspace", workspace);
+          apiFetch<any>("/api/things/locate?" + gQs.toString())
+            .then((gl) => { if (!disposed && gl?.kind === "ready" && gl?.partyRow?.name) throughSpan.textContent = "through " + gl.partyRow.name; })
+            .catch(() => {});
+        }
+        if (row.from) {
+          const fromEl = document.createElement("span");
+          fromEl.dataset.thingsFrom = "above";
+          fromEl.textContent = "from " + row.from;
+          desc.append(fromEl);
+        }
+        head.append(desc);
+      }
+      wrap.append(head);
+
+      // PersonDetails (shown for self or owner; upstream person-details.tsx:17-68).
+      if (own || me?.owner) {
+        try {
+          const pd = await apiFetch<any>("/api/things/persons/" + encodeURIComponent(person));
+          if (!disposed && pd) {
+            const det = document.createElement("section");
+            det.className = "pg-me-section";
+            det.dataset.personDetails = person;
+            if (pd.canRename) {
+              const rf = createRenameField({
+                label: "Name",
+                value: pd.person?.name || row.name || "",
+                onRename: async (nextName: string) => {
+                  await apiFetch("/api/things/persons/" + encodeURIComponent(person), {
+                    method: "PATCH",
+                    body: JSON.stringify({ name: nextName }),
+                  });
+                  await load();
+                },
+              });
+              det.append(rf.el);
+            }
+            const gh = document.createElement("h2");
+            gh.className = "pg-me-sec-title";
+            gh.textContent = "Groups";
+            det.append(gh);
+            const rawGroups: any[] = Array.isArray(pd.groups) ? pd.groups : [];
+            const joined = joinedById(rawGroups.map((g: any) => ({
+              id: String(g.group || ""),
+              name: String(g.name || g.group || ""),
+              source: g.source || { kind: "manual" },
+              managedBy: g.managedBy,
+            })));
+            if (joined.length === 0) {
+              const emp = document.createElement("p");
+              emp.className = "pg-things-faded";
+              emp.textContent = "Not in any group.";
+              det.append(emp);
+            } else {
+              const tbl = document.createElement("table");
+              tbl.className = "pg-me-table";
+              for (const j of joined) {
+                const tr = document.createElement("tr");
+                const td1 = document.createElement("td");
+                td1.textContent = j.row.name;
+                const td2 = document.createElement("td");
+                td2.textContent = formatPeopleSources(j.sources);
+                tr.append(td1, td2);
+                tbl.append(tr);
+              }
+              det.append(tbl);
+            }
+            wrap.append(det);
+          }
+        } catch {}
+      }
+
+      if (own) {
+        const acctRow = document.createElement("div");
+        const acctLink = document.createElement("a");
+        acctLink.className = "pg-btn-secondary";
+        acctLink.dataset.thingsPersonAccount = "";
+        acctLink.href = "/me";
+        acctLink.textContent = "Sign-ins and account";
+        acctLink.onclick = (ev: MouseEvent) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+          ev.preventDefault();
+          sheet?.close();
+          getShell().setRoute("me");
+        };
+        acctRow.append(acctLink);
+        wrap.append(acctRow);
+      }
+    } catch (e: any) {
+      if (!disposed) errHandle.set(e?.message || "Failed to load person.");
+    }
+  };
+
+  sheet = openSheetFrame({ title: "Person", children: wrap, triggerEl, onClose: () => { disposed = true; } });
+  void load();
+}
+
+// Upstream: apps/p4/plugins/things/group-view.tsx:42-253 (GroupView).
+export function openGroupViewSheet(workspace: string, group: string, triggerEl?: HTMLElement | null): void {
+  const wrap = document.createElement("div");
+  wrap.className = "pg-things-group-page";
+  wrap.dataset.thingsGroup = group;
+  const errHandle = createActionError();
+  wrap.append(errHandle.el);
+  let disposed = false;
+  const narrow = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)").matches : window.innerWidth < 768;
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      const qs = new URLSearchParams({ group });
+      if (workspace) qs.set("workspace", workspace);
+      const loc = await apiFetch<any>("/api/things/locate?" + qs.toString());
+      if (disposed) return;
+      wrap.innerHTML = "";
+      if (!loc || loc.kind !== "ready" || loc.placement !== "people" || !loc.partyRow) {
+        wrap.append(createNotAvailable());
+        return;
+      }
+      const row = loc.partyRow;
+      let groupInfo: any = null;
+      let groupDenied = false;
+      try {
+        const gRes = await apiFetch<any>("/api/things/groups/" + encodeURIComponent(group));
+        groupInfo = gRes?.group || null;
+      } catch (e: any) {
+        if (e?.status === 403 || e?.status === 404) groupDenied = true;
+        else throw e;
+      }
+      if (disposed) return;
+
+      const head = document.createElement("header");
+      const h1 = document.createElement("h1");
+      h1.className = "pg-things-page-title";
+      h1.append(document.createTextNode(row.name || group));
+      if (row.hidden) {
+        const chip = document.createElement("span");
+        chip.className = "pg-chip";
+        chip.dataset.thingsGroupMark = "hidden";
+        chip.textContent = "Hidden here";
+        h1.append(chip);
+      }
+      head.append(h1);
+
+      const desc = document.createElement("div");
+      desc.className = "pg-things-page-desc";
+      if (row.from) {
+        const fromEl = document.createElement("span");
+        fromEl.dataset.thingsFrom = "above";
+        fromEl.textContent = "from " + row.from;
+        desc.append(fromEl);
+      }
+      if (groupInfo?.managedBy) {
+        const mgrEl = document.createElement("span");
+        mgrEl.dataset.thingsGroupManager = "";
+        mgrEl.textContent = formatGroupManager(groupInfo.managedBy);
+        desc.append(mgrEl);
+        if (groupInfo.managedBy.kind === "workspace" && groupInfo.managedBy.workspace) {
+          apiFetch<any>("/api/things/workspaces?workspace=" + encodeURIComponent(groupInfo.managedBy.workspace))
+            .then((ws) => { if (!disposed && ws?.info?.name) mgrEl.textContent = formatGroupManager(groupInfo.managedBy, ws.info.name); })
+            .catch(() => {});
+        }
+      }
+      if (desc.childNodes.length > 0) head.append(desc);
+      wrap.append(head);
+
+      if (groupDenied) {
+        const p = document.createElement("p");
+        p.className = "pg-things-faded";
+        p.dataset.thingsMembersHidden = "";
+        p.textContent = "You can't see who is in this group.";
+        wrap.append(p);
+        return;
+      }
+      if (!groupInfo) return;
+
+      const canChange = groupInfo.access === "change";
+      const pickerAt = groupInfo.managedBy?.kind === "workspace" && groupInfo.managedBy?.workspace
+        ? String(groupInfo.managedBy.workspace)
+        : workspace;
+
+      const sec = document.createElement("section");
+      sec.className = "pg-things-part";
+      sec.dataset.thingsMembers = "";
+      const mh = document.createElement("div");
+      mh.className = "pg-things-members-head";
+      const h2 = document.createElement("h2");
+      h2.className = "pg-me-sec-title";
+      h2.textContent = "Members";
+      mh.append(h2);
+
+      const memErr = createActionError();
+      if (canChange) {
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "pg-btn-secondary";
+        addBtn.dataset.thingsAddMember = "";
+        addBtn.textContent = "Add member";
+        addBtn.onclick = () => {
+          const aWrap = document.createElement("div");
+          aWrap.className = "pg-things-fields";
+          aWrap.dataset.thingsAddMemberSheet = "";
+          const aErr = createActionError();
+          let aSheet: SheetFrameHandle | null = null;
+          const picker = createPartyPicker({
+            workspace: pickerAt,
+            purpose: "people",
+            parties: "persons",
+            label: "Search",
+            onPick: async (picked) => {
+              if (picked.party.kind !== "person" || !picked.party.person) return;
+              picker.setDisabled(true);
+              aErr.clear();
+              try {
+                await apiFetch("/api/things/groups/" + encodeURIComponent(group) + "/members", {
+                  method: "POST",
+                  body: JSON.stringify({ person: picked.party.person }),
+                });
+                aSheet?.close();
+                await load();
+              } catch (e: any) {
+                aErr.set(e?.message || "Could not add member.");
+                picker.setDisabled(false);
+              }
+            },
+          });
+          aWrap.append(picker.el, aErr.el);
+          aSheet = openSheetFrame({ title: "Add member", children: aWrap, triggerEl: addBtn, onClose: () => picker.dispose() });
+        };
+        mh.append(addBtn);
+      }
+      sec.append(mh, memErr.el);
+
+      const rawMembers: any[] = Array.isArray(groupInfo.members) ? groupInfo.members : [];
+      const joined = joinedById(rawMembers.map((m: any) => ({
+        id: String(m.person || ""),
+        name: String(m.name || m.person || ""),
+        source: m.source || { kind: "manual" },
+        removable: Boolean(m.removable),
+      })));
+
+      if (joined.length === 0) {
+        const emp = document.createElement("p");
+        emp.className = "pg-things-faded";
+        emp.textContent = "Nobody in this group yet.";
+        sec.append(emp);
+      } else {
+        const tbl = document.createElement("table");
+        tbl.className = "pg-me-table";
+        const tbody = document.createElement("tbody");
+        for (const j of joined) {
+          const pid = j.row.id;
+          const tr = document.createElement("tr");
+          tr.dataset.thingsMember = pid;
+          const td1 = document.createElement("td");
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = narrow ? "pg-things-link-btn pg-things-touch" : "pg-things-link-btn";
+          openBtn.dataset.thingsMemberOpen = pid;
+          openBtn.textContent = j.row.name;
+          openBtn.onclick = () => openPersonViewSheet(workspace, pid, openBtn);
+          const srcEl = document.createElement("div");
+          srcEl.className = "pg-me-hint";
+          srcEl.textContent = formatPeopleSources(j.sources);
+          td1.append(openBtn, srcEl);
+
+          const removable = canChange && rawMembers.some((m: any) => m.person === pid && m.removable);
+          let rmBtn: HTMLButtonElement | null = null;
+          if (removable) {
+            rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = narrow ? "pg-btn-secondary pg-things-touch" : "pg-btn-secondary";
+            rmBtn.dataset.thingsMemberRemove = pid;
+            rmBtn.textContent = "Remove";
+            rmBtn.onclick = async () => {
+              rmBtn!.disabled = true;
+              memErr.clear();
+              try {
+                await apiFetch("/api/things/groups/" + encodeURIComponent(group) + "/members?person=" + encodeURIComponent(pid), {
+                  method: "DELETE",
+                });
+                await load();
+              } catch (e: any) {
+                memErr.set(e?.message || "Could not remove member.");
+                rmBtn!.disabled = false;
+              }
+            };
+          }
+          if (narrow && rmBtn) {
+            td1.append(rmBtn);
+            tr.append(td1);
+          } else {
+            tr.append(td1);
+            if (rmBtn) {
+              const td2 = document.createElement("td");
+              td2.append(rmBtn);
+              tr.append(td2);
+            }
+          }
+          tbody.append(tr);
+        }
+        tbl.append(tbody);
+        sec.append(tbl);
+      }
+      wrap.append(sec);
+    } catch (e: any) {
+      if (!disposed) errHandle.set(e?.message || "Failed to load group.");
+    }
+  };
+
+  openSheetFrame({ title: "Group", children: wrap, triggerEl, onClose: () => { disposed = true; } });
+  void load();
+}
+
+// Upstream: apps/p4/plugins/things/add-thing.tsx:60-491 (AddThing).
+export function openAddThingSheet(opts: {
+  workspace?: string;
+  of?: string;
+  part?: "make" | "link";
+  triggerEl?: HTMLElement | null;
+  onAdded?: (id: string, what: "thing" | "workspace") => void;
+  onClose?: () => void;
+}): void {
+  const wrap = document.createElement("div");
+  wrap.className = "pg-things-fields";
+  wrap.dataset.thingsAddThing = opts.workspace || "";
+  const errHandle = createActionError();
+  const body = document.createElement("div");
+  body.className = "pg-things-fields";
+  wrap.append(errHandle.el, body);
+
+  let disposed = false;
+  let wsData: any = null;
+  let linkableRows: any[] | null = null;
+  let linkableErr = "";
+  let part: "make" | "link" = opts.part === "link" ? "link" : "make";
+  let query = "";
+  let step: { kind: "choose" } | { kind: "make"; offer: any } | { kind: "link"; row: any } = { kind: "choose" };
+  let sheet: SheetFrameHandle | null = null;
+  let madeResult: { id: string; what: "thing" | "workspace" } | null = null;
+
+  const kindTitle = (kind: string): string => {
+    if (kind === "p4.things.plain") return "Workspace";
+    if (kind === "p4.things.pi") return "Pi";
+    if (kind === "p4.coding.coding") return "Coding";
+    if (kind === "p4.coding.project") return "Project";
+    const dot = kind.lastIndexOf(".");
+    const raw = dot >= 0 ? kind.slice(dot + 1) : kind;
+    return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : kind;
+  };
+
+  const pluginTitle = (plugin: string): string => {
+    if (plugin === "p4.things") return "Workspaces";
+    if (plugin === "p4.coding") return "Coding";
+    return plugin;
+  };
+
+  const buildDefaultsUI = (kindName: string, title: string, unticked: Set<string>, onToggle: () => void): HTMLElement | null => {
+    const thingKind = wsData?.kinds?.[kindName];
+    const wsKind = wsData?.workspaceKinds?.[kindName];
+    const dt = thingKind?.defaultTicks || wsKind?.defaultTicks || {};
+    const entries: Array<{ party: "everyone" | "agents"; label: string; ticks: string[] }> = [];
+    if (Array.isArray(dt.everyone) && dt.everyone.length > 0) {
+      entries.push({ party: "everyone", label: "Everyone here", ticks: dt.everyone });
+    }
+    if (Array.isArray(dt.agents) && dt.agents.length > 0) {
+      entries.push({ party: "agents", label: "Agents", ticks: dt.agents });
+    }
+    if (entries.length === 0) return null;
+    const box = document.createElement("div");
+    box.className = "pg-things-fields";
+    box.dataset.thingsDefaults = kindName;
+    const lead = document.createElement("p");
+    lead.className = "pg-things-faded";
+    lead.textContent = title + " starts with:";
+    box.append(lead);
+    for (const e of entries) {
+      const lbl = document.createElement("label");
+      lbl.className = "pg-things-check-row";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !unticked.has(e.party);
+      cb.dataset.thingsDefault = e.party;
+      cb.onchange = () => {
+        if (cb.checked) unticked.delete(e.party);
+        else unticked.add(e.party);
+        onToggle();
+      };
+      const tickText = e.ticks.join(" and ");
+      lbl.append(cb, document.createTextNode(e.label + " may " + tickText));
+      box.append(lbl);
+    }
+    return box;
+  };
+
+  const withoutFrom = (unticked: Set<string>): Record<string, string> | undefined => {
+    if (unticked.size === 0) return undefined;
+    const out: Record<string, string> = {};
+    for (const p of unticked) out[p] = "all";
+    return out;
+  };
+
+  const render = () => {
+    if (disposed) return;
+    body.innerHTML = "";
+    if (!wsData) return;
+    const wsId = String(wsData.info?.workspace || opts.workspace || "");
+    const hasLink = Boolean(wsData.link);
+    const makes: string[] = Array.isArray(wsData.makes) ? wsData.makes : [];
+    const kindsMap = wsData.kinds || {};
+    const wsKindsMap = wsData.workspaceKinds || {};
+
+    if (step.kind === "choose") {
+      if (hasLink) {
+        const seg = document.createElement("div");
+        seg.className = "pg-things-seg";
+        for (const mode of ["make", "link"] as const) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "pg-things-seg-btn";
+          b.dataset.thingsAddPart = mode;
+          b.setAttribute("aria-pressed", part === mode ? "true" : "false");
+          b.textContent = mode === "make" ? "Make" : "Link";
+          b.onclick = () => {
+            part = mode;
+            if (mode === "link" && linkableRows === null) void loadLinkable(wsId);
+            render();
+          };
+          seg.append(b);
+        }
+        body.append(seg);
+      }
+
+      const searchLbl = document.createElement("label");
+      searchLbl.className = "pg-things-rename-label";
+      searchLbl.textContent = "Search";
+      const searchIn = document.createElement("input");
+      searchIn.type = "search";
+      searchIn.className = "pg-form-input";
+      searchIn.dataset.thingsAddQuery = "";
+      searchIn.maxLength = QUERY_MAX;
+      searchIn.value = query;
+      searchIn.placeholder = "Search...";
+      searchIn.oninput = () => {
+        query = searchIn.value;
+        renderChoices(choicesHost, wsId, makes, kindsMap, wsKindsMap, hasLink);
+      };
+      searchLbl.append(searchIn);
+      body.append(searchLbl);
+
+      const choicesHost = document.createElement("div");
+      choicesHost.className = "pg-things-fields";
+      body.append(choicesHost);
+      renderChoices(choicesHost, wsId, makes, kindsMap, wsKindsMap, hasLink);
+      return;
+    }
+
+    if (step.kind === "make") {
+      const offer = step.offer;
+      const sWrap = document.createElement("div");
+      sWrap.className = "pg-things-fields";
+      sWrap.dataset.thingsMakeStep = offer.kind;
+      const nameLbl = document.createElement("label");
+      nameLbl.className = "pg-things-rename-label";
+      nameLbl.textContent = "Name";
+      const nameIn = document.createElement("input");
+      nameIn.type = "text";
+      nameIn.className = "pg-form-input";
+      nameIn.dataset.thingsMakeName = "";
+      nameIn.value = offer.title;
+      nameLbl.append(nameIn);
+      sWrap.append(nameLbl);
+
+      const unticked = new Set<string>();
+      const defUI = buildDefaultsUI(offer.kind, offer.title, unticked, () => {});
+      if (defUI) sWrap.append(defUI);
+
+      const stepErr = createActionError();
+      sWrap.append(stepErr.el);
+
+      const btnRow = document.createElement("div");
+      btnRow.className = "pg-things-btn-row";
+      const goBtn = document.createElement("button");
+      goBtn.type = "button";
+      goBtn.className = "pg-btn-primary";
+      goBtn.dataset.thingsMakeGo = "";
+      goBtn.textContent = "Make";
+      const syncGo = () => { goBtn.disabled = nameIn.value.trim() === ""; };
+      nameIn.oninput = syncGo;
+      syncGo();
+      goBtn.onclick = async () => {
+        const trimmed = nameIn.value.trim();
+        if (!trimmed) return;
+        goBtn.disabled = true;
+        stepErr.clear();
+        try {
+          if (offer.of === "workspace") {
+            const res = await apiFetch<any>("/api/things/workspaces", {
+              method: "POST",
+              body: JSON.stringify({ parent: wsId, kind: offer.kind, name: trimmed, without: withoutFrom(unticked) }),
+            });
+            madeResult = { id: String(res?.workspace || ""), what: "workspace" };
+          } else {
+            const res = await apiFetch<any>("/api/things/workspaces/make-thing", {
+              method: "POST",
+              body: JSON.stringify({ workspace: wsId, kind: offer.kind, name: trimmed, without: withoutFrom(unticked) }),
+            });
+            madeResult = { id: String(res?.thing || ""), what: "thing" };
+          }
+          sheet?.close();
+        } catch (e: any) {
+          stepErr.set(e?.message || "Could not create.");
+          goBtn.disabled = false;
+        }
+      };
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "pg-btn-secondary";
+      backBtn.textContent = "Cancel";
+      backBtn.onclick = () => { step = { kind: "choose" }; render(); };
+      btnRow.append(goBtn, backBtn);
+      sWrap.append(btnRow);
+      body.append(sWrap);
+      return;
+    }
+
+    if (step.kind === "link") {
+      const row = step.row;
+      const sWrap = document.createElement("div");
+      sWrap.className = "pg-things-fields";
+      sWrap.dataset.thingsLinkStep = row.thing;
+      const h4 = document.createElement("h4");
+      h4.className = "pg-me-sec-title";
+      h4.textContent = row.name || kindTitle(row.kind);
+      sWrap.append(h4);
+
+      const unticked = new Set<string>();
+      const defUI = buildDefaultsUI(row.kind, row.name || kindTitle(row.kind), unticked, () => {});
+      if (defUI) sWrap.append(defUI);
+
+      const stepErr = createActionError();
+      sWrap.append(stepErr.el);
+
+      const btnRow = document.createElement("div");
+      btnRow.className = "pg-things-btn-row";
+      const goBtn = document.createElement("button");
+      goBtn.type = "button";
+      goBtn.className = "pg-btn-primary";
+      goBtn.dataset.thingsLinkGo = "";
+      goBtn.textContent = "Link";
+      goBtn.onclick = async () => {
+        goBtn.disabled = true;
+        stepErr.clear();
+        try {
+          await apiFetch("/api/things/workspaces/link-thing", {
+            method: "POST",
+            body: JSON.stringify({ workspace: wsId, thing: row.thing, without: withoutFrom(unticked) }),
+          });
+          madeResult = { id: String(row.thing), what: "thing" };
+          sheet?.close();
+        } catch (e: any) {
+          stepErr.set(e?.message || "Could not link.");
+          goBtn.disabled = false;
+        }
+      };
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "pg-btn-secondary";
+      backBtn.textContent = "Cancel";
+      backBtn.onclick = () => { step = { kind: "choose" }; render(); };
+      btnRow.append(goBtn, backBtn);
+      sWrap.append(btnRow);
+      body.append(sWrap);
+    }
+  };
+
+  const renderChoices = (
+    host: HTMLElement,
+    wsId: string,
+    makes: string[],
+    kindsMap: Record<string, any>,
+    wsKindsMap: Record<string, any>,
+    hasLink: boolean
+  ) => {
+    host.innerHTML = "";
+    if (part === "link" && hasLink) {
+      if (linkableErr) {
+        const e = createActionError(linkableErr);
+        host.append(e.el);
+        return;
+      }
+      if (linkableRows === null) return;
+      const shown = linkableRows
+        .filter((r) => matchesWords(r.name || "", query))
+        .sort((a, b) => compareNames({ name: a.name, id: a.thing }, { name: b.name, id: b.thing }));
+      if (shown.length === 0) {
+        const p = document.createElement("p");
+        p.className = "pg-things-faded";
+        p.textContent = "Nothing to add here.";
+        host.append(p);
+        return;
+      }
+      const box = document.createElement("div");
+      box.className = "pg-things-fields";
+      box.dataset.thingsLinkChoices = "";
+      const ul = document.createElement("ul");
+      ul.className = "pg-things-rows";
+      for (const r of shown) {
+        const li = document.createElement("li");
+        li.className = "pg-things-row";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pg-things-row-btn";
+        btn.dataset.thingsLink = r.thing;
+        btn.textContent = r.name || kindTitle(r.kind);
+        btn.onclick = () => { step = { kind: "link", row: r }; render(); };
+        li.append(btn);
+        ul.append(li);
+      }
+      box.append(ul);
+      host.append(box);
+      return;
+    }
+
+    // Make choices grouped by interface then plugin (upstream add-thing.tsx:166-258).
+    const offers: Array<{ kind: string; of: "thing" | "workspace"; plugin: string; iface: string; title: string }> = [];
+    for (const k of makes) {
+      if (opts.of && k !== opts.of && kindsMap[k]?.implements !== opts.of) continue;
+      if (wsKindsMap[k]) {
+        offers.push({ kind: k, of: "workspace", plugin: wsKindsMap[k].plugin || "", iface: "", title: kindTitle(k) });
+      } else if (kindsMap[k]) {
+        offers.push({ kind: k, of: "thing", plugin: kindsMap[k].plugin || "", iface: kindsMap[k].implements || "", title: kindTitle(k) });
+      }
+    }
+    const matched = offers.filter((o) => matchesWords(o.title, query) || matchesWords(o.kind, query));
+    if (matched.length === 0) {
+      const p = document.createElement("p");
+      p.className = "pg-things-faded";
+      p.textContent = "Nothing to add here.";
+      host.append(p);
+      return;
+    }
+    const box = document.createElement("div");
+    box.className = "pg-things-fields";
+    box.dataset.thingsMakeChoices = "";
+
+    const byIface = new Map<string, typeof matched>();
+    const plain: typeof matched = [];
+    for (const o of matched) {
+      if (o.iface) {
+        const arr = byIface.get(o.iface) || [];
+        arr.push(o);
+        byIface.set(o.iface, arr);
+      } else {
+        plain.push(o);
+      }
+    }
+
+    const renderPluginGroups = (container: HTMLElement, list: typeof matched) => {
+      const byPlugin = new Map<string, typeof matched>();
+      for (const o of list) {
+        const arr = byPlugin.get(o.plugin) || [];
+        arr.push(o);
+        byPlugin.set(o.plugin, arr);
+      }
+      for (const [pl, items] of byPlugin.entries()) {
+        const sec = document.createElement("div");
+        sec.className = "pg-things-fields";
+        sec.dataset.thingsPlugin = pl;
+        if (items.length > 1 && pl) {
+          const h5 = document.createElement("h5");
+          h5.className = "pg-things-plugin-head";
+          h5.textContent = pluginTitle(pl);
+          sec.append(h5);
+        }
+        const ul = document.createElement("ul");
+        ul.className = "pg-things-rows";
+        for (const o of items.sort((a, b) => compareNames({ name: a.title, id: a.kind }, { name: b.title, id: b.kind }))) {
+          const li = document.createElement("li");
+          li.className = "pg-things-row";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pg-things-row-btn";
+          btn.dataset.thingsMake = o.kind;
+          btn.textContent = o.title;
+          btn.onclick = () => { step = { kind: "make", offer: o }; render(); };
+          li.append(btn);
+          ul.append(li);
+        }
+        sec.append(ul);
+        container.append(sec);
+      }
+    };
+
+    for (const [iface, items] of byIface.entries()) {
+      const sec = document.createElement("div");
+      sec.className = "pg-things-fields";
+      sec.dataset.thingsInterface = iface;
+      const h4 = document.createElement("h4");
+      h4.className = "pg-things-group-head";
+      h4.textContent = kindTitle(iface);
+      sec.append(h4);
+      renderPluginGroups(sec, items);
+      box.append(sec);
+    }
+    if (plain.length > 0) renderPluginGroups(box, plain);
+    host.append(box);
+  };
+
+  const loadLinkable = async (wsId: string) => {
+    linkableErr = "";
+    try {
+      const qs = new URLSearchParams({ workspace: wsId });
+      if (opts.of) qs.set("of", opts.of);
+      const res = await apiFetch<any>("/api/things/workspaces/linkable?" + qs.toString());
+      if (disposed) return;
+      linkableRows = Array.isArray(res?.rows) ? res.rows : [];
+      render();
+    } catch (e: any) {
+      if (!disposed) {
+        linkableErr = e?.message || "Failed to load linkable things.";
+        render();
+      }
+    }
+  };
+
+  sheet = openSheetFrame({
+    title: "Add to Workspace",
+    children: wrap,
+    triggerEl: opts.triggerEl,
+    onClose: () => {
+      disposed = true;
+      if (madeResult) opts.onAdded?.(madeResult.id, madeResult.what);
+      else opts.onClose?.();
+    },
+  });
+
+  const loadWs = async () => {
+    errHandle.clear();
+    try {
+      const qs = opts.workspace ? "?workspace=" + encodeURIComponent(opts.workspace) : "";
+      const res = await apiFetch<any>("/api/things/workspaces" + qs);
+      if (disposed) return;
+      wsData = res;
+      wrap.dataset.thingsAddThing = String(res?.info?.workspace || "");
+      wrap.dataset.thingsHeld = "";
+      const titleEl = wrap.closest("[data-sheet-frame]")?.querySelector(".pg-sheet-title");
+      if (titleEl && res?.info?.name) titleEl.textContent = "Add to " + res.info.name;
+      if (part === "link" && res?.link) void loadLinkable(String(res?.info?.workspace || ""));
+      render();
+    } catch (e: any) {
+      if (!disposed) errHandle.set(e?.message || "Failed to load workspace.");
+    }
+  };
+  void loadWs();
+}
+
+// Upstream: apps/p4/plugins/things/settings-view.tsx:53-479 (Settings, WorkspaceSettings, ThingSettings,
+//           FixedLine, GeneralView, ArchiveButton, Unlink, Confirm).
+export type SettingsTarget =
+  | { readonly kind: "workspace"; readonly workspace: string }
+  | { readonly kind: "thing"; readonly workspace: string; readonly thing: string };
+
+export function openSettingsSheet(opts: {
+  target: SettingsTarget;
+  triggerEl?: HTMLElement | null;
+  onChanged?: () => void;
+}): void {
+  const narrow = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)").matches : window.innerWidth < 768;
+  const root = document.createElement("div");
+  root.className = "pg-things-part";
+  root.dataset.thingsSettings = opts.target.kind;
+  if (narrow) root.dataset.narrow = "";
+  const errHandle = createActionError();
+  root.append(errHandle.el);
+  let disposed = false;
+  let sheet: SheetFrameHandle | null = null;
+
+  const makeSection = (title: string, marker: string, first: boolean, mount: (body: HTMLElement) => void): HTMLElement => {
+    const det = document.createElement("details");
+    det.className = "pg-things-section";
+    det.dataset.thingsSection = marker;
+    det.open = !narrow || first;
+    const sum = document.createElement("summary");
+    sum.className = "pg-things-section-toggle";
+    sum.dataset.thingsSectionToggle = marker;
+    sum.textContent = title;
+    const fields = document.createElement("div");
+    fields.className = "pg-things-section-fields";
+    fields.dataset.thingsSectionFields = marker;
+    det.append(sum, fields);
+    const sync = () => {
+      if (det.open) {
+        if (fields.childElementCount === 0) mount(fields);
+      } else {
+        fields.innerHTML = "";
+      }
+    };
+    sync();
+    det.addEventListener("toggle", sync);
+    return det;
+  };
+
+  const openUnlinkConfirm = (
+    workspace: string,
+    thing: string,
+    name: string,
+    initialExpect: "remove" | "delete",
+    trigger: HTMLElement
+  ) => {
+    let expect: "remove" | "delete" = initialExpect;
+    const cWrap = document.createElement("div");
+    cWrap.className = "pg-things-fields";
+    let cSheet: SheetFrameHandle | null = null;
+    const renderConfirm = () => {
+      cWrap.innerHTML = "";
+      cWrap.dataset.thingsConfirm = expect;
+      const titleEl = cWrap.closest("[data-sheet-frame]")?.querySelector(".pg-sheet-title");
+      if (titleEl) titleEl.textContent = expect === "delete" ? "Delete" : "Remove from here";
+      const p = document.createElement("p");
+      p.className = "pg-things-faded";
+      p.textContent = expect === "delete"
+        ? ("Delete " + name + "? This was its last place: it goes for everyone.")
+        : ("Remove " + name + " from here? It stays where else it is linked.");
+      const cErr = createActionError();
+      const row = document.createElement("div");
+      row.className = "pg-things-btn-row";
+      const yesBtn = document.createElement("button");
+      yesBtn.type = "button";
+      yesBtn.className = "pg-things-btn-danger";
+      yesBtn.dataset.thingsConfirmYes = "";
+      yesBtn.textContent = expect === "delete" ? "Delete" : "Remove from here";
+      yesBtn.onclick = async () => {
+        yesBtn.disabled = true;
+        cErr.clear();
+        try {
+          await apiFetch("/api/things/workspaces/unlink-thing", {
+            method: "POST",
+            body: JSON.stringify({ workspace, thing, expect }),
+          });
+          cSheet?.close();
+          sheet?.close();
+          opts.onChanged?.();
+          openSettingsSheet({ target: { kind: "workspace", workspace }, onChanged: opts.onChanged });
+        } catch (e: any) {
+          if (expect === "remove" && e?.messageKey === "lastLink") {
+            expect = "delete";
+            renderConfirm();
+            return;
+          }
+          cErr.set(e?.message || "Could not update.");
+          yesBtn.disabled = false;
+        }
+      };
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "pg-btn-secondary";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.onclick = () => cSheet?.close();
+      row.append(yesBtn, cancelBtn);
+      cWrap.append(p, cErr.el, row);
+    };
+    cSheet = openSheetFrame({
+      title: expect === "delete" ? "Delete" : "Remove from here",
+      children: cWrap,
+      triggerEl: trigger,
+      onClose: () => {},
+    });
+    renderConfirm();
+  };
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      if (opts.target.kind === "workspace") {
+        const wsId = opts.target.workspace;
+        const qs = wsId ? "?workspace=" + encodeURIComponent(wsId) : "";
+        const res = await apiFetch<any>("/api/things/workspaces" + qs);
+        if (disposed) return;
+        root.innerHTML = "";
+        const info = res?.info;
+        if (!info || info.present !== true) {
+          root.append(createNotAvailable());
+          return;
+        }
+        const parent = info.parent ? String(info.parent) : "";
+        const canRename = Boolean(parent && res.parentRename);
+        const canArchive = Boolean(parent && res.parentLink);
+
+        root.append(
+          makeSection("General", "general", true, (body) => {
+            const gBox = document.createElement("div");
+            gBox.className = "pg-things-fields";
+            gBox.dataset.thingsGeneral = "held";
+            const gErr = createActionError();
+            if (canRename) {
+              const rf = createRenameField({
+                label: "Name",
+                value: info.name || "",
+                onRename: async (nextName: string) => {
+                  await apiFetch("/api/things/workspaces", {
+                    method: "PATCH",
+                    body: JSON.stringify({ parent, workspace: info.workspace, name: nextName }),
+                  });
+                  opts.onChanged?.();
+                  await load();
+                },
+              });
+              gBox.append(rf.el);
+
+              const owLbl = document.createElement("label");
+              owLbl.className = "pg-things-rename-label";
+              owLbl.textContent = "Opens with";
+              const sel = document.createElement("select");
+              sel.className = "pg-form-input";
+              sel.dataset.thingsOpensWith = "";
+              const viewOptions: Array<{ value: string; label: string }> = [
+                { value: "", label: "Its default view" },
+                { value: "coding", label: "Coding" },
+                { value: "admin", label: "Super Admin" },
+              ];
+              for (const vo of viewOptions) {
+                const opt = document.createElement("option");
+                opt.value = vo.value;
+                opt.textContent = vo.label;
+                opt.dataset.thingsView = vo.value;
+                if ((info.view || "") === vo.value) opt.selected = true;
+                sel.append(opt);
+              }
+              sel.onchange = async () => {
+                gErr.clear();
+                try {
+                  await apiFetch("/api/things/workspaces", {
+                    method: "PATCH",
+                    body: JSON.stringify({ parent, workspace: info.workspace, view: sel.value }),
+                  });
+                  opts.onChanged?.();
+                } catch (e: any) {
+                  gErr.set(e?.message || "Could not update default view.");
+                }
+              };
+              owLbl.append(sel);
+              gBox.append(owLbl);
+            } else {
+              const h4 = document.createElement("h4");
+              h4.className = "pg-me-sec-title";
+              h4.dataset.thingsName = "";
+              h4.textContent = info.name || info.workspace;
+              gBox.append(h4);
+            }
+            gBox.append(gErr.el);
+            body.append(gBox);
+
+            if (canArchive) {
+              const aErr = createActionError();
+              const aBtn = document.createElement("button");
+              aBtn.type = "button";
+              aBtn.className = "pg-btn-secondary";
+              aBtn.dataset.thingsArchive = "archive";
+              aBtn.textContent = "Archive";
+              aBtn.onclick = async () => {
+                aBtn.disabled = true;
+                aErr.clear();
+                try {
+                  await apiFetch("/api/things/workspaces/archive", {
+                    method: "POST",
+                    body: JSON.stringify({ parent, workspace: info.workspace, archived: true }),
+                  });
+                  opts.onChanged?.();
+                  sheet?.close();
+                } catch (e: any) {
+                  aErr.set(e?.message || "Could not archive workspace.");
+                  aBtn.disabled = false;
+                }
+              };
+              body.append(aBtn, aErr.el);
+            }
+          }),
+          makeSection("What is here", "what", false, (body) => {
+            const addBtn = document.createElement("button");
+            addBtn.type = "button";
+            addBtn.className = "pg-btn-secondary";
+            addBtn.dataset.thingsAdd = "";
+            addBtn.textContent = "Add";
+            addBtn.onclick = () => openAddThingSheet({
+              workspace: info.workspace,
+              triggerEl: addBtn,
+              onAdded: () => { opts.onChanged?.(); void load(); },
+            });
+            body.append(addBtn);
+          }),
+          makeSection("Who is here", "who", false, (body) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pg-btn-secondary";
+            btn.textContent = "Open Who is here";
+            btn.onclick = () => openWhoIsHereSheet(info.workspace, btn);
+            body.append(btn);
+          }),
+          makeSection("Who may", "who-may", false, (body) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pg-btn-secondary";
+            btn.textContent = "Open Who may";
+            btn.onclick = () => openWhoMaySheet(info.workspace, info.workspace, "Who may", btn);
+            body.append(btn);
+          })
+        );
+        return;
+      }
+
+      // ThingSettings (upstream apps/p4/plugins/things/settings-view.tsx:100-175).
+      const { workspace, thing } = opts.target;
+      const qs = new URLSearchParams({ thing });
+      if (workspace) qs.set("workspace", workspace);
+      const [loc, wsRes] = await Promise.all([
+        apiFetch<any>("/api/things/locate?" + qs.toString()),
+        apiFetch<any>("/api/things/workspaces" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : "")),
+      ]);
+      if (disposed) return;
+      root.innerHTML = "";
+      if (!loc || loc.kind !== "ready" || !loc.thingRow) {
+        root.append(createNotAvailable());
+        return;
+      }
+      const row = loc.thingRow;
+      const wsId = String(wsRes?.info?.workspace || workspace || "");
+      const whoMaySec = makeSection("Who may", "who-may", !row.letIn, (body) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pg-btn-secondary";
+        btn.textContent = "Open Who may";
+        btn.onclick = () => openWhoMaySheet(wsId, thing, "Who may", btn);
+        body.append(btn);
+      });
+      if (!row.letIn) {
+        root.append(whoMaySec);
+        return;
+      }
+
+      const generalSec = makeSection("General", "general", true, (body) => {
+        if (row.here) {
+          const gBox = document.createElement("div");
+          gBox.className = "pg-things-fields";
+          gBox.dataset.thingsGeneral = "held";
+          const gErr = createActionError();
+          if (wsRes?.rename) {
+            const rf = createRenameField({
+              label: "Name",
+              value: row.name || "",
+              onRename: async (nextName: string) => {
+                await apiFetch("/api/things/workspaces/thing", {
+                  method: "PATCH",
+                  body: JSON.stringify({ workspace: wsId, thing, name: nextName }),
+                });
+                opts.onChanged?.();
+                await load();
+              },
+            });
+            gBox.append(rf.el);
+
+            const owLbl = document.createElement("label");
+            owLbl.className = "pg-things-rename-label";
+            owLbl.textContent = "Opens with";
+            const sel = document.createElement("select");
+            sel.className = "pg-form-input";
+            sel.dataset.thingsOpensWith = "";
+            for (const vo of [{ value: "", label: "Its default view" }]) {
+              const opt = document.createElement("option");
+              opt.value = vo.value;
+              opt.textContent = vo.label;
+              opt.dataset.thingsView = vo.value;
+              sel.append(opt);
+            }
+            sel.onchange = async () => {
+              gErr.clear();
+              try {
+                await apiFetch("/api/things/workspaces/thing", {
+                  method: "PATCH",
+                  body: JSON.stringify({ workspace: wsId, thing, view: sel.value }),
+                });
+                opts.onChanged?.();
+              } catch (e: any) { gErr.set(e?.message || "Could not update default view."); }
+            };
+            owLbl.append(sel);
+            gBox.append(owLbl);
+          } else {
+            const h4 = document.createElement("h4");
+            h4.className = "pg-me-sec-title";
+            h4.dataset.thingsName = "";
+            h4.textContent = row.name || thing;
+            gBox.append(h4);
+          }
+          gBox.append(gErr.el);
+          body.append(gBox);
+
+          if (row.fixed) {
+            const fp = document.createElement("p");
+            fp.className = "pg-things-fixed";
+            fp.dataset.thingsFixedLine = String(wsRes?.info?.kind || "");
+            fp.textContent = "Part of this workspace: it can't be removed, moved or linked elsewhere.";
+            body.append(fp);
+          } else if (wsRes?.link) {
+            const expect: "remove" | "delete" = row.onlyHere ? "delete" : "remove";
+            const uBtn = document.createElement("button");
+            uBtn.type = "button";
+            uBtn.className = "pg-things-btn-danger";
+            uBtn.dataset.thingsUnlink = expect;
+            uBtn.textContent = expect === "delete" ? "Delete" : "Remove from here";
+            uBtn.onclick = () => openUnlinkConfirm(wsId, thing, row.name || thing, expect, uBtn);
+            body.append(uBtn);
+          }
+        } else {
+          const h4 = document.createElement("h4");
+          h4.className = "pg-me-sec-title";
+          h4.textContent = row.name || thing;
+          const fromEl = document.createElement("span");
+          fromEl.dataset.thingsFrom = "above";
+          fromEl.textContent = row.from ? ("from " + row.from) : "from above";
+          body.append(h4, fromEl);
+          if (wsRes?.hide) {
+            const hErr = createActionError();
+            const lbl = document.createElement("label");
+            lbl.className = "pg-things-check-row";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = !row.hidden;
+            cb.dataset.thingsHide = thing;
+            cb.onchange = async () => {
+              hErr.clear();
+              try {
+                await apiFetch("/api/things/workspaces/thing", {
+                  method: "PATCH",
+                  body: JSON.stringify({ workspace: wsId, thing, shown: cb.checked }),
+                });
+                opts.onChanged?.();
+              } catch (e: any) {
+                cb.checked = !cb.checked;
+                hErr.set(e?.message || "Could not update visibility.");
+              }
+            };
+            lbl.append(cb, document.createTextNode("Shown here"));
+            body.append(lbl, hErr.el);
+          }
+        }
+      });
+      root.append(generalSec, whoMaySec);
+    } catch (e: any) {
+      if (!disposed) errHandle.set(e?.message || "Failed to load settings.");
+    }
+  };
+
+  sheet = openSheetFrame({
+    title: "Settings",
+    children: root,
+    triggerEl: opts.triggerEl,
+    onClose: () => { disposed = true; },
+  });
+  void load();
+}
+
+// Upstream: apps/p4/plugins/things/settings-button.tsx:12-26 (SettingsButton).
+export function createSettingsButton(workspace: string, name?: string, onChanged?: () => void): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pg-things-gear-btn";
+  btn.dataset.thingsSettingsButton = workspace;
+  btn.setAttribute("aria-label", name ? ("Settings of " + name) : "Settings");
+  btn.title = name ? ("Settings of " + name) : "Settings";
+  btn.textContent = "⚙";
+  btn.onclick = (ev: MouseEvent) => {
+    ev.stopPropagation();
+    openSettingsSheet({ target: { kind: "workspace", workspace }, triggerEl: btn, onChanged });
+  };
+  return btn;
+}
+
+// Upstream: apps/p4/plugins/things/share-and-ticks.tsx:62-450 (ShareAndTicks / WhoMay + AddParty).
 export function openWhoMaySheet(workspace: string, thing: string, title: string, triggerEl?: HTMLElement | null): void {
   const wrap = document.createElement("div");
+  wrap.className = "pg-things-fields";
   wrap.dataset.thingsManage = "share";
   const errHandle = createActionError();
   const body = document.createElement("div");
+  body.className = "pg-things-fields";
   wrap.append(errHandle.el, body);
   let disposed = false;
+  const pendingRows: Array<{ party: any; partyKey: string; name: string }> = [];
 
   const load = async () => {
     errHandle.clear();
@@ -3237,6 +4941,49 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
       body.innerHTML = "";
       const cols: any[] = Array.isArray(snap?.columns) ? snap.columns : [];
       const lines: any[] = Array.isArray(snap?.lines) ? snap.lines : [];
+      const liveKeys = new Set(lines.map((l: any) => String(l.partyKey || "")));
+      for (let i = pendingRows.length - 1; i >= 0; i--) {
+        if (liveKeys.has(pendingRows[i].partyKey)) pendingRows.splice(i, 1);
+      }
+      const allLines = [
+        ...lines,
+        ...pendingRows.map((pr) => ({
+          party: pr.party,
+          partyKey: pr.partyKey,
+          name: pr.name,
+          cells: cols.map((c: any) => ({ tick: c.tick, local: "none", effective: false })),
+        })),
+      ];
+
+      if (snap.canManage) {
+        const addPartyBtn = document.createElement("button");
+        addPartyBtn.type = "button";
+        addPartyBtn.className = "pg-btn-secondary";
+        addPartyBtn.dataset.thingsAddParty = "";
+        addPartyBtn.textContent = "Add a person or group";
+        addPartyBtn.onclick = () => {
+          const pWrap = document.createElement("div");
+          pWrap.className = "pg-things-fields";
+          pWrap.dataset.thingsAddPartySheet = "";
+          let pSheet: SheetFrameHandle | null = null;
+          const picker = createPartyPicker({
+            workspace: snap.workspace || workspace,
+            purpose: "people",
+            label: "Search",
+            onPick: (picked) => {
+              if (!liveKeys.has(picked.partyKey) && !pendingRows.some((r) => r.partyKey === picked.partyKey)) {
+                pendingRows.push({ party: picked.party, partyKey: picked.partyKey, name: picked.name });
+              }
+              pSheet?.close();
+              void load();
+            },
+          });
+          pWrap.append(picker.el);
+          pSheet = openSheetFrame({ title: "Add a person or group", children: pWrap, triggerEl: addPartyBtn, onClose: () => picker.dispose() });
+        };
+        body.append(addPartyBtn);
+      }
+
       const tbl = document.createElement("table");
       tbl.className = "pg-me-table";
       const thead = document.createElement("thead");
@@ -3251,7 +4998,7 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
       }
       thead.append(hr);
       const tbody = document.createElement("tbody");
-      for (const line of lines) {
+      for (const line of allLines) {
         const tr = document.createElement("tr");
         const tdP = document.createElement("td");
         tdP.textContent = line.name || line.partyKey;
@@ -3294,9 +5041,10 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
   void load();
 }
 
-// Upstream: apps/p4/plugins/things/invite-dialog.tsx:28-150 (Invite dialog).
+// Upstream: apps/p4/plugins/things/invite-dialog.tsx:28-190 (Invite dialog + GroupField PartyPicker).
 export function openInviteSheet(workspace: string, workspaceName: string, triggerEl?: HTMLElement | null): void {
   const wrap = document.createElement("div");
+  wrap.className = "pg-things-fields";
   wrap.dataset.thingsInvite = workspace || "";
   const errHandle = createActionError();
   let role: "member" | "guest" = "member";
@@ -3304,6 +5052,7 @@ export function openInviteSheet(workspace: string, workspaceName: string, trigge
   let days = 7;
   let guestsOut = false;
   let pending = false;
+  let chosenGroup: { group: string; label: string } | null = null;
 
   const noteInput = document.createElement("input");
   noteInput.type = "text";
@@ -3325,6 +5074,38 @@ export function openInviteSheet(workspace: string, workspaceName: string, trigge
   daysSel.className = "pg-form-input";
   daysSel.innerHTML = '<option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option>';
   daysSel.onchange = () => { days = Number(daysSel.value) || 7; };
+
+  // Optional GroupField using PartyPicker(purpose="inviteGroup") (upstream invite-dialog.tsx:159-190).
+  const groupBox = document.createElement("div");
+  groupBox.className = "pg-things-fields";
+  groupBox.dataset.thingsInviteGroup = "";
+  const chosenRow = document.createElement("div");
+  chosenRow.className = "pg-things-btn-row";
+  const renderChosenGroup = () => {
+    chosenRow.innerHTML = "";
+    if (!chosenGroup) return;
+    const span = document.createElement("span");
+    span.dataset.thingsInviteGroupChosen = chosenGroup.group;
+    span.textContent = chosenGroup.label;
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "pg-btn-secondary";
+    clearBtn.textContent = "No group";
+    clearBtn.onclick = () => { chosenGroup = null; renderChosenGroup(); };
+    chosenRow.append(span, clearBtn);
+  };
+  const groupPicker = createPartyPicker({
+    workspace,
+    purpose: "inviteGroup",
+    label: "Also into a group",
+    onPick: (picked) => {
+      if (picked.party.kind === "group" && picked.party.group) {
+        chosenGroup = { group: picked.party.group, label: picked.name };
+        renderChosenGroup();
+      }
+    },
+  });
+  groupBox.append(groupPicker.el, chosenRow);
 
   const guestsNotice = document.createElement("div");
   guestsNotice.dataset.thingsInviteGuestsOut = "";
@@ -3362,6 +5143,7 @@ export function openInviteSheet(workspace: string, workspaceName: string, trigge
           uses,
           note: noteInput.value.trim(),
           expires: days * 24 * 60 * 60 * 1000,
+          group: chosenGroup ? chosenGroup.group : "",
         }),
       });
       const fullUrl = new URL(res.url, window.location.origin).href;
@@ -3395,16 +5177,18 @@ export function openInviteSheet(workspace: string, workspaceName: string, trigge
     }
   };
 
-  wrap.append(noteInput, roleSel, usesSel, daysSel, guestsNotice, errHandle.el, goBtn, outBox);
-  openSheetFrame({ title: "Invite to " + (workspaceName || "Pi"), children: wrap, triggerEl, onClose: () => {} });
+  wrap.append(noteInput, roleSel, usesSel, daysSel, groupBox, guestsNotice, errHandle.el, goBtn, outBox);
+  openSheetFrame({ title: "Invite to " + (workspaceName || "Pi"), children: wrap, triggerEl, onClose: () => groupPicker.dispose() });
 }
 
-// Upstream: apps/p4/plugins/things/who-is-here.tsx:57-330 (WhoIsHere).
+// Upstream: apps/p4/plugins/things/who-is-here.tsx:57-330 (WhoIsHere + AddPerson + PersonView/GroupView links).
 export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | null): void {
   const wrap = document.createElement("div");
+  wrap.className = "pg-things-fields";
   wrap.dataset.thingsWhoIsHere = workspace || "";
   const errHandle = createActionError();
   const body = document.createElement("div");
+  body.className = "pg-things-fields";
   wrap.append(errHandle.el, body);
   let disposed = false;
 
@@ -3434,6 +5218,41 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
       bar.append(showsLbl);
 
       if (snap.canManage) {
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "pg-btn-secondary";
+        addBtn.dataset.thingsAddPerson = "";
+        addBtn.textContent = "Add someone";
+        addBtn.onclick = () => {
+          const aWrap = document.createElement("div");
+          aWrap.className = "pg-things-fields";
+          aWrap.dataset.thingsAddPersonSheet = "";
+          const aErr = createActionError();
+          let aSheet: SheetFrameHandle | null = null;
+          const picker = createPartyPicker({
+            workspace: snap.workspace,
+            purpose: "people",
+            label: "Search",
+            onPick: async (picked) => {
+              picker.setDisabled(true);
+              aErr.clear();
+              try {
+                await apiFetch("/api/things/people", {
+                  method: "POST",
+                  body: JSON.stringify({ workspace: snap.workspace, action: "putIn", party: picked.party }),
+                });
+                aSheet?.close();
+                await load();
+              } catch (e: any) {
+                aErr.set(e?.message || "Could not add.");
+                picker.setDisabled(false);
+              }
+            },
+          });
+          aWrap.append(picker.el, aErr.el);
+          aSheet = openSheetFrame({ title: "Add someone", children: aWrap, triggerEl: addBtn, onClose: () => picker.dispose() });
+        };
+
         const invBtn = document.createElement("button");
         invBtn.type = "button";
         invBtn.className = "pg-btn-secondary";
@@ -3446,15 +5265,19 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
         grpBtn.textContent = "Make group";
         grpBtn.onclick = () => {
           const gWrap = document.createElement("div");
+          gWrap.className = "pg-things-fields";
           gWrap.dataset.thingsMakeGroupSheet = "";
           const gIn = document.createElement("input");
           gIn.type = "text";
           gIn.className = "pg-form-input";
+          gIn.dataset.thingsGroupName = "";
           gIn.placeholder = "Group name";
           const gGo = document.createElement("button");
           gGo.type = "button";
           gGo.className = "pg-btn-primary";
           gGo.textContent = "Make group";
+          gGo.disabled = true;
+          gIn.oninput = () => { gGo.disabled = gIn.value.trim() === ""; };
           const gErr = createActionError();
           gWrap.append(gIn, gGo, gErr.el);
           const gSheet = openSheetFrame({ title: "Make group", children: gWrap, triggerEl: grpBtn, onClose: () => {} });
@@ -3476,7 +5299,7 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
         wmBtn.textContent = "Who may";
         wmBtn.onclick = () => openWhoMaySheet(snap.workspace, snap.workspace, "Who may", wmBtn);
 
-        bar.append(invBtn, grpBtn, wmBtn);
+        bar.append(addBtn, invBtn, grpBtn, wmBtn);
       }
       body.append(bar);
 
@@ -3492,7 +5315,25 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
         for (const p of people) {
           const tr = document.createElement("tr");
           const td1 = document.createElement("td");
-          td1.textContent = p.name || p.partyKey;
+          if (p.party?.kind === "person" && p.party?.person) {
+            const pBtn = document.createElement("button");
+            pBtn.type = "button";
+            pBtn.className = "pg-things-link-btn";
+            pBtn.dataset.thingsOpenPerson = p.party.person;
+            pBtn.textContent = p.name || p.partyKey;
+            pBtn.onclick = () => openPersonViewSheet(snap.workspace, p.party.person, pBtn);
+            td1.append(pBtn);
+          } else if (p.party?.kind === "group" && p.party?.group) {
+            const gBtn = document.createElement("button");
+            gBtn.type = "button";
+            gBtn.className = "pg-things-link-btn";
+            gBtn.dataset.thingsOpenGroup = p.party.group;
+            gBtn.textContent = p.name || p.partyKey;
+            gBtn.onclick = () => openGroupViewSheet(snap.workspace, p.party.group, gBtn);
+            td1.append(gBtn);
+          } else {
+            td1.textContent = p.name || p.partyKey;
+          }
           if (p.owner) {
             const chip = document.createElement("span");
             chip.className = "pg-chip";
@@ -3531,7 +5372,6 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
   openSheetFrame({ title: "Who is here", children: wrap, triggerEl, onClose: () => { disposed = true; } });
   void load();
 }
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Workspace MoveReport, MoveDialog, MovedNotice, MoveOptions, Drag-and-Drop
 // Upstream: apps/p4/plugins/things/{move-read.ts,move-options.ts,move-dialog.tsx,
@@ -5440,6 +7280,8 @@ function createPiggyShell(): PiggyShell & {
     if (!res.ok) {
       const err: any = new Error((data && data.error) || ("HTTP " + res.status));
       err.status = res.status;
+      if (data && typeof data.messageKey === "string") err.messageKey = data.messageKey;
+      if (data && typeof data.messageNamespace === "string") err.messageNamespace = data.messageNamespace;
       throw err;
     }
     return data as T;
@@ -7614,7 +9456,10 @@ function createPiggyShell(): PiggyShell & {
             const row = document.createElement("div");
             row.className = "pg-admin-tree-row";
             row.dataset.adminWorkspace = node.workspace;
-            row.textContent = node.name || node.workspace;
+            const labelSpan = document.createElement("span");
+            labelSpan.textContent = node.name || node.workspace;
+            const gearBtn = piggyWebAPI.createSettingsButton(node.workspace, node.name || node.workspace, () => { void loadAdminTree(); });
+            row.append(labelSpan, gearBtn);
             treeNodeCleanups.push(
               drag.registerTarget(row, {
                 workspace: node.workspace,
@@ -7664,7 +9509,7 @@ function createPiggyShell(): PiggyShell & {
             ul.append(rootLi);
             treeListHost.append(ul);
           }
-        } catch (_) {}
+        } catch (err) { console.error("[piggy] loadAdminTree failed:", err); }
       };
 
       renderCleanups.set("adminPane::tree", () => {

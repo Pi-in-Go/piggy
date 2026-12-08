@@ -219,10 +219,15 @@ export function createTerminalDeckController(shell: PiggyShell, store: HermesSto
       mountEl.setAttribute("data-active", "true");
       hostEl.appendChild(mountEl);
 
-      const wsUrl = res.wsUrl.startsWith("ws")
-        ? res.wsUrl
-        : `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${res.wsUrl}`;
-      const ws = new WebSocket(wsUrl);
+      // The single-use ticket in wsUrl authenticates the upgrade (internal/server/terminal.go
+      // consumeTicket). The sign-in token is not offered as a subprotocol: the server selects
+      // none, and a browser fails a handshake whose offered subprotocols get no answer.
+      const parsed = new URL(res.wsUrl, window.location.href);
+      if (parsed.host !== window.location.host) {
+        throw new Error("Refusing cross-origin terminal WebSocket URL");
+      }
+      parsed.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(parsed.toString());
       ws.binaryType = "arraybuffer";
 
       const term: XtermInstance = new Terminal({

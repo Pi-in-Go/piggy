@@ -1368,6 +1368,16 @@ export const HERMES_SKIN_CSS = `
   background: var(--ui-sidebar-surface-background);
   overflow-y: auto;
 }
+[data-skin="hermes.desktop"] .hd-settings-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-text-tertiary);
+  flex-shrink: 0;
+}
+[data-skin="hermes.desktop"] .hd-nav-btn[data-active="true"] .hd-settings-nav-icon {
+  color: var(--dt-foreground);
+}
 [data-skin="hermes.desktop"] .hd-settings-mobile-bar {
   display: none;
   align-items: center;

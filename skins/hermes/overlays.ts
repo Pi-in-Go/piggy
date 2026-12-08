@@ -43,19 +43,19 @@ export const WEB_KEYBINDS: KeybindRow[] = [
   { group: "Composer", keys: "/", label: "Focus composer", action: "composer.focus" },
 ];
 
-const SETTINGS_NAV: Array<{ id: SettingsTab; label: string; group: string }> = [
-  { id: "model", label: "Model", group: "General" },
-  { id: "chat", label: "Chat", group: "General" },
-  { id: "appearance", label: "Appearance", group: "General" },
-  { id: "workspace", label: "Workspace", group: "General" },
-  { id: "providers", label: "Providers", group: "Connections" },
-  { id: "gateways", label: "Gateways", group: "Connections" },
-  { id: "keys", label: "Tools & Keys", group: "System" },
-  { id: "sessions", label: "Sessions", group: "System" },
-  { id: "backup", label: "Backup & Transfer", group: "System" },
-  { id: "keybinds", label: "Keybinds", group: "System" },
-  { id: "plugins", label: "Plugins", group: "System" },
-  { id: "about", label: "About", group: "System" },
+const SETTINGS_NAV: Array<{ id: SettingsTab; label: string; group: string; icon: () => string }> = [
+  { id: "model", label: "Model", group: "General", icon: () => ICONS.layers(14) },
+  { id: "chat", label: "Chat", group: "General", icon: () => ICONS.message(14) },
+  { id: "appearance", label: "Appearance", group: "General", icon: () => ICONS.sparkles(14) },
+  { id: "workspace", label: "Workspace", group: "General", icon: () => ICONS.folder(14) },
+  { id: "providers", label: "Providers", group: "Connections", icon: () => ICONS.activity(14) },
+  { id: "gateways", label: "Gateways", group: "Connections", icon: () => ICONS.globe(14) },
+  { id: "keys", label: "Tools & Keys", group: "System", icon: () => ICONS.shield(14) },
+  { id: "sessions", label: "Sessions", group: "System", icon: () => ICONS.clock(14) },
+  { id: "backup", label: "Backup & Transfer", group: "System", icon: () => ICONS.cloud(14) },
+  { id: "keybinds", label: "Keybinds", group: "System", icon: () => ICONS.command(14) },
+  { id: "plugins", label: "Plugins", group: "System", icon: () => ICONS.plug(14) },
+  { id: "about", label: "About", group: "System", icon: () => ICONS.compass(14) },
 ];
 export function renderOverlays(
   host: HTMLElement,
@@ -534,7 +534,7 @@ function renderSettingsOverlay(
     btn.className = "hd-nav-btn";
     btn.setAttribute("data-active", String(s.settingsTab === tab.id));
     btn.setAttribute("data-settings-tab", tab.id);
-    btn.textContent = tab.label;
+    btn.innerHTML = `<span class="hd-settings-nav-icon">${tab.icon()}</span><span>${escapeHtml(tab.label)}</span>`;
     btn.onclick = () => store.set({ settingsTab: tab.id });
     nav.appendChild(btn);
   }

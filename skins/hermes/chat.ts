@@ -1512,7 +1512,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       } else if (typeof shell.pluginAssetUrl === "function") {
         const dataUrl = shell.pluginAssetUrl("@piggy/skin-hermes", "emojibase/en/data.json");
         const codesUrl = shell.pluginAssetUrl("@piggy/skin-hermes", "emojibase/en/shortcodes/emojibase.json");
-        void loadEmojiIndex(dataUrl, codesUrl).then(() => store.set({})).catch(() => {});
+        void loadEmojiIndex(dataUrl, codesUrl, shell.apiFetch).then(() => store.set({})).catch(() => {});
       }
     }
   } else if (draftTail.startsWith("/") && draftTail.length >= 1) {

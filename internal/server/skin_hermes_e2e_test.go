@@ -1017,6 +1017,15 @@ func TestSkinHermesShellSection9AndRemotePeer(t *testing.T) {
 		t.Fatalf("unauthenticated remote GET /api/backup/export = %d, want 401", unauthRec.Code)
 	}
 
+	unauthConvRec := httptest.NewRecorder()
+	unauthConvReq := httptest.NewRequest(http.MethodGet, "/api/durable/conversations", nil)
+	unauthConvReq.Host = "hermes.remote.example:8799"
+	unauthConvReq.RemoteAddr = "203.0.113.25:54321"
+	srv.Handler().ServeHTTP(unauthConvRec, unauthConvReq)
+	if unauthConvRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated remote GET /api/durable/conversations = %d, want 401", unauthConvRec.Code)
+	}
+
 	// Sign in as remote owner via one-time owner link.
 	ol := rt.SignInOwnerLink()
 	if ol == nil {
@@ -1075,5 +1084,18 @@ func TestSkinHermesShellSection9AndRemotePeer(t *testing.T) {
 	srv.Handler().ServeHTTP(bakRec, bakReq)
 	if bakRec.Code != http.StatusOK {
 		t.Fatalf("authenticated remote GET /api/backup/export = %d body=%s", bakRec.Code, bakRec.Body.String())
+	}
+
+	// Remote terminal is refused (403) unless --allow-remote-terminal is set.
+	termRec := httptest.NewRecorder()
+	termReq := httptest.NewRequest(http.MethodPost, "/api/terminals", strings.NewReader(`{"cols":80,"rows":24}`))
+	termReq.Host = "hermes.remote.example:8799"
+	termReq.RemoteAddr = "203.0.113.25:54321"
+	termReq.Header.Set("Content-Type", "application/json")
+	termReq.Header.Set("Origin", "http://hermes.remote.example:8799")
+	termReq.Header.Set("Authorization", "Bearer "+redeemResp.Token)
+	srv.Handler().ServeHTTP(termRec, termReq)
+	if termRec.Code != http.StatusForbidden {
+		t.Fatalf("remote POST /api/terminals without --allow-remote-terminal = %d, want 403", termRec.Code)
 	}
 }

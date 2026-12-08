@@ -51,15 +51,18 @@ export function getCachedEmojiIndex(): EmojiEntry[] | null {
   return cachedIndex;
 }
 
-export async function loadEmojiIndex(dataUrl: string, codesUrl: string): Promise<EmojiEntry[]> {
+export async function loadEmojiIndex(
+  dataUrl: string,
+  codesUrl: string,
+  apiFetch: <T = any>(path: string, opts?: RequestInit) => Promise<T>
+): Promise<EmojiEntry[]> {
   if (cachedIndex) return cachedIndex;
   if (!indexPromise) {
-    indexPromise = Promise.all([fetch(dataUrl), fetch(codesUrl)])
-      .then(async ([dataRes, codesRes]) => {
-        if (!dataRes.ok || !codesRes.ok) {
-          throw new Error(`Failed to load emojibase assets (${dataRes.status}/${codesRes.status})`);
-        }
-        const [data, codes] = await Promise.all([dataRes.json(), codesRes.json()]);
+    indexPromise = Promise.all([
+      apiFetch<Array<{ emoji: string; hexcode: string; label: string; tags?: string[] }>>(dataUrl),
+      apiFetch<Record<string, string | string[]>>(codesUrl),
+    ])
+      .then(([data, codes]) => {
         cachedIndex = buildEmojiIndex(data, codes);
         return cachedIndex;
       })

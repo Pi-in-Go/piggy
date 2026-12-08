@@ -245,19 +245,15 @@ export function createTerminalController(): TerminalController {
       }
       lastCols = cols;
       lastRows = rows;
+      // The single-use ticket in wsUrl authenticates the upgrade (internal/server/terminal.go
+      // consumeTicket). The sign-in token is not offered as a subprotocol: the server selects
+      // none, and a browser fails a handshake whose offered subprotocols get no answer.
       const parsed = new URL(res.wsUrl, window.location.href);
-      if (parsed.origin !== window.location.origin) {
+      if (parsed.host !== window.location.host) {
         throw new Error("Refusing cross-origin terminal WebSocket URL");
       }
-      parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
-      let protocols: string[] | undefined;
-      try {
-        const tok = localStorage.getItem("p4.sign-in");
-        if (tok && tok.trim()) protocols = [`p4.token.${tok.trim()}`];
-      } catch {
-        // ignore storage errors
-      }
-      const sock = protocols ? new WebSocket(parsed.toString(), protocols) : new WebSocket(parsed.toString());
+      parsed.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const sock = new WebSocket(parsed.toString());
       sock.binaryType = "arraybuffer";
       ws = sock;
 

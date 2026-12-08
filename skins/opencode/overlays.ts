@@ -667,12 +667,40 @@ export function renderSettingsScreen(
   nav.className = "oc-settings-nav";
   nav.setAttribute("aria-label", "Settings navigation");
 
+  const navTop = document.createElement("div");
+  navTop.className = "oc-settings-nav-top";
+
   const back = document.createElement("button");
   back.type = "button";
   back.className = "oc-settings-back";
   back.innerHTML = `${iconSvg("arrow-left", 14)}<span>Back to app</span>`;
   back.onclick = () => store.set({ view: st.activeSessionId ? "session" : "home" });
-  nav.appendChild(back);
+  navTop.appendChild(back);
+
+  // Mobile section select matching upstream packages/app/src/settings/shell.tsx
+  const mobileSelect = document.createElement("select");
+  mobileSelect.className = "oc-select oc-settings-mobile-select";
+  mobileSelect.setAttribute("aria-label", "Settings section");
+  for (const group of SETTINGS_GROUPS) {
+    for (const item of group) {
+      const opt = document.createElement("option");
+      opt.value = item.id;
+      opt.textContent = item.label;
+      opt.selected = ui.settingsTab === item.id;
+      mobileSelect.appendChild(opt);
+    }
+  }
+  mobileSelect.onchange = () => {
+    const next = mobileSelect.value as SettingsTab;
+    store.set({ settingsTab: next });
+    if (next === "projects" && typeof shell.listProjects === "function") {
+      void shell.listProjects().then((projectsList) => store.set({ projectsList })).catch(() => {});
+    } else if (next === "workspaces" && typeof shell.listWorktrees === "function") {
+      void shell.listWorktrees(st.cwd || undefined).then((worktreesList) => store.set({ worktreesList })).catch(() => {});
+    }
+  };
+  navTop.appendChild(mobileSelect);
+  nav.appendChild(navTop);
 
   const search = document.createElement("div");
   search.className = "oc-settings-search";
@@ -685,7 +713,6 @@ export function renderSettingsScreen(
   sInput.oninput = () => store.set({ settingsSearch: sInput.value });
   search.appendChild(sInput);
   nav.appendChild(search);
-
   const tabsWrap = document.createElement("div");
   tabsWrap.className = "oc-settings-tabs-strip";
   tabsWrap.setAttribute("role", "tablist");

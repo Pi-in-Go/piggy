@@ -2005,6 +2005,18 @@ export const OPENCODE_SKIN_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+[data-skin="opencode.app"] .oc-mobile-view-nav {
+  display: none;
+}
+[data-skin="opencode.app"] .oc-settings-nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-skin="opencode.app"] .oc-settings-mobile-select {
+  display: none;
+}
 
 @media (max-width: 767px) {
   [data-skin="opencode.app"] .oc-overlay-scrim {
@@ -2029,9 +2041,38 @@ export const OPENCODE_SKIN_CSS = `
   [data-skin="opencode.app"] .oc-side-region {
     display: none;
   }
+  [data-skin="opencode.app"] .oc-mobile-view-nav {
+    display: flex;
+    align-items: stretch;
+    height: 36px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--v2-border-border-base);
+  }
+  [data-skin="opencode.app"] .oc-mobile-view-tab {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-bottom: 1.5px solid transparent;
+    background: transparent;
+    color: var(--v2-text-text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  [data-skin="opencode.app"] .oc-mobile-view-tab[data-active="true"] {
+    color: var(--v2-text-text-base);
+    border-bottom-color: var(--v2-text-text-base);
+  }
   [data-skin="opencode.app"] .oc-session-header {
     height: 36px;
     padding: 0 12px;
+  }
+  [data-skin="opencode.app"] .oc-session-header-right {
+    display: none;
   }
   [data-skin="opencode.app"] .oc-msg-user-bubble {
     background: var(--v2-background-bg-layer-02);
@@ -2064,6 +2105,15 @@ export const OPENCODE_SKIN_CSS = `
   [data-skin="opencode.app"] .oc-settings-nav {
     width: 100%;
     gap: 8px;
+  }
+  [data-skin="opencode.app"] .oc-settings-back {
+    margin-bottom: 0;
+  }
+  [data-skin="opencode.app"] .oc-settings-mobile-select {
+    display: inline-flex;
+  }
+  [data-skin="opencode.app"] .oc-settings-tabs-strip {
+    display: none;
   }
   [data-skin="opencode.app"] .oc-settings-row[data-stack-mobile="true"] {
     flex-direction: column;

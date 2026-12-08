@@ -668,12 +668,57 @@ func TestSkinOpencodeRemotePeerLoadsSkinAndPerformsAction(t *testing.T) {
 		t.Fatalf("remote GET export = %d body=%s", exportRec.Code, exportRec.Body.String())
 	}
 
-	// 5. Direct shell command from remote peer is refused (403) with a readable reason when AllowRemoteTerminal=false.
+	// 5. Direct shell command and PTY terminal from remote peer are refused (403) when AllowRemoteTerminal=false.
 	shellRec := doRemote(http.MethodPost, "/api/chat/shell", bytes.NewBufferString(`{"command":"echo hi"}`), bearer)
 	if shellRec.Code != http.StatusForbidden {
 		t.Fatalf("remote POST /api/chat/shell without AllowRemoteTerminal = %d, want 403 body=%s", shellRec.Code, shellRec.Body.String())
 	}
 	if !strings.Contains(strings.ToLower(shellRec.Body.String()), "remote") && !strings.Contains(strings.ToLower(shellRec.Body.String()), "allow-remote-terminal") {
 		t.Fatalf("expected readable reason on 403 /api/chat/shell, got: %s", shellRec.Body.String())
+	}
+
+	termRec := doRemote(http.MethodPost, "/api/terminals", bytes.NewBufferString(`{"cols":80,"rows":24}`), bearer)
+	if termRec.Code != http.StatusForbidden {
+		t.Fatalf("remote POST /api/terminals without AllowRemoteTerminal = %d, want 403 body=%s", termRec.Code, termRec.Body.String())
+	}
+
+	// 6. When AllowRemoteTerminal=true, a signed-in remote peer can open a terminal (on Unix).
+	if goruntime.GOOS != "windows" {
+		srvRemoteTerm, err := New(Config{
+			Runtime:             rt,
+			CWD:                 workDir,
+			IsolatedRoot:        isoRoot,
+			AllowRemote:         true,
+			AllowRemoteTerminal: true,
+		})
+		if err != nil {
+			t.Fatalf("server.New (AllowRemoteTerminal): %v", err)
+		}
+		allowRec := httptest.NewRecorder()
+		allowReq := httptest.NewRequest(http.MethodPost, "/api/terminals", bytes.NewBufferString(`{"cols":80,"rows":24}`))
+		allowReq.Host = remoteHost
+		allowReq.RemoteAddr = remotePeer
+		allowReq.Header.Set("Content-Type", "application/json")
+		allowReq.Header.Set("Origin", remoteOrigin)
+		allowReq.Header.Set("Authorization", "Bearer "+bearer)
+		srvRemoteTerm.Handler().ServeHTTP(allowRec, allowReq)
+		if allowRec.Code != http.StatusOK && allowRec.Code != http.StatusCreated {
+			t.Fatalf("remote POST /api/terminals with AllowRemoteTerminal=true = %d, want 200/201 body=%s", allowRec.Code, allowRec.Body.String())
+		}
+		var opened struct {
+			ID    string `json:"id"`
+			WSURL string `json:"wsUrl"`
+		}
+		if err := json.Unmarshal(allowRec.Body.Bytes(), &opened); err != nil || opened.ID == "" || !strings.Contains(opened.WSURL, "ticket=") {
+			t.Fatalf("remote open terminal unexpected response: %s", allowRec.Body.String())
+		}
+		// Clean up the opened terminal.
+		delRec := httptest.NewRecorder()
+		delReq := httptest.NewRequest(http.MethodDelete, "/api/terminals/"+opened.ID, nil)
+		delReq.Host = remoteHost
+		delReq.RemoteAddr = remotePeer
+		delReq.Header.Set("Origin", remoteOrigin)
+		delReq.Header.Set("Authorization", "Bearer "+bearer)
+		srvRemoteTerm.Handler().ServeHTTP(delRec, delReq)
 	}
 }

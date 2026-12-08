@@ -1106,8 +1106,41 @@ export function renderSessionScreen(
   }
 
   hdr.append(hdrLeft, hdrRight);
-  mainCol.appendChild(hdr);
 
+  // Mobile 3-tab view switcher (upstream packages/app/src/runtime/plugin/mobile.tsx:83-126)
+  const mobileNav = document.createElement("div");
+  mobileNav.className = "oc-mobile-view-nav";
+  mobileNav.setAttribute("role", "tablist");
+  mobileNav.setAttribute("aria-label", "Select session view");
+  mobileNav.setAttribute("data-slot", "session-mobile-view-navigation");
+  const mobileTabs: Array<{ id: "session" | "changes" | "more"; label: string }> = [
+    { id: "session", label: "Session" },
+    { id: "changes", label: "Changes" },
+    { id: "more", label: "More..." },
+  ];
+  for (const mt of mobileTabs) {
+    const tbtn = document.createElement("button");
+    tbtn.type = "button";
+    tbtn.className = "oc-mobile-view-tab";
+    tbtn.setAttribute("role", "tab");
+    const active = ui.mobileSessionTab === mt.id;
+    tbtn.setAttribute("aria-selected", String(active));
+    tbtn.dataset.active = String(active);
+    tbtn.textContent = mt.label;
+    tbtn.onclick = () => {
+      if (mt.id === "session") {
+        store.set({ mobileSessionTab: "session", sidePanelOpen: false });
+      } else if (mt.id === "changes") {
+        store.set({ mobileSessionTab: "changes", sidePanelOpen: true, sidePanelTab: "review" });
+      } else {
+        store.set({ mobileSessionTab: "more", sidePanelOpen: true, sidePanelTab: "files" });
+      }
+    };
+    mobileNav.appendChild(tbtn);
+  }
+
+  mainCol.appendChild(mobileNav);
+  mainCol.appendChild(hdr);
   // Optional in-session timeline search bar (⌘F)
   if (ui.timelineSearchOpen) {
     const sBar = document.createElement("div");
@@ -1546,13 +1579,23 @@ export function renderSessionScreen(
       content.innerHTML = `<div class="oc-muted-sm">${lines.join("<br/>")}</div>`;
     } else {
       const tok = st.sessionTokens;
+      const metaLines: string[] = [
+        `Session ID: ${escapeHtml(st.activeSessionId || "draft")}`,
+        `Working dir: ${escapeHtml(st.cwd)}`,
+      ];
+      if (st.sessionStartedAt) {
+        metaLines.push(`Started: ${escapeHtml(st.sessionStartedAt)}`);
+      }
+      if (st.parentSessionId) {
+        metaLines.push(`Forked from: ${escapeHtml(st.parentSessionId)}`);
+      }
       const tokLines: string[] = [];
       if (tok && (tok.input || tok.output || tok.cacheRead || tok.cacheWrite)) {
         tokLines.push(
           `<div class="oc-details-tokens" data-opencode-session-tokens="1">Session tokens: ${(tok.input || 0).toLocaleString()} in · ${(tok.output || 0).toLocaleString()} out${tok.cacheRead ? ` · ${tok.cacheRead.toLocaleString()} cache read` : ""}</div>`
         );
       }
-      content.innerHTML = `<div class="oc-muted-sm">Session ID: ${escapeHtml(st.activeSessionId || "draft")}<br/>Working dir: ${escapeHtml(st.cwd)}</div>${tokLines.join("")}`;
+      content.innerHTML = `<div class="oc-muted-sm">${metaLines.join("<br/>")}</div>${tokLines.join("")}`;
     }
     side.appendChild(content);
     split.appendChild(side);

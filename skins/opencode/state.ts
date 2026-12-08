@@ -100,6 +100,7 @@ export interface OpenCodeUIState {
   worktreesList: WorktreeEntry[];
   sidePanelOpen: boolean;
   sidePanelTab: "review" | "files" | "context" | "details";
+  mobileSessionTab: "session" | "changes" | "more";
   bottomPanelOpen: boolean;
   terminalSupported: boolean;
   timelineSearchOpen: boolean;
@@ -192,6 +193,7 @@ export function createOpenCodeStore(): OpenCodeStore {
     worktreesList: [],
     sidePanelOpen: false,
     sidePanelTab: "review",
+    mobileSessionTab: "session",
     bottomPanelOpen: false,
     terminalSupported: false,
     timelineSearchOpen: false,

@@ -4208,6 +4208,7 @@ export function createWorkspaceDrag(
       syncAttrs();
       if (!moving) return;
       window.addEventListener("click", swallowClick, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", swallowClick, true), 0);
       if (drop && at) onDrop(item, at);
     };
 
@@ -7666,7 +7667,7 @@ function createPiggyShell(): PiggyShell & {
         } catch (_) {}
       };
 
-      adminPaneCleanups.push(() => {
+      renderCleanups.set("adminPane::tree", () => {
         treeDisposed = true;
         clearTreeNodes();
       });

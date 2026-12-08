@@ -35,6 +35,37 @@ func (s *Server) handleThingsWorkspaces(w http.ResponseWriter, r *http.Request) 
 	sub := strings.TrimPrefix(r.URL.Path, "/api/things/workspaces")
 	switch sub {
 	case "", "/":
+		if r.Method == http.MethodPost {
+			var req struct {
+				Parent string `json:"parent"`
+				Kind   string `json:"kind"`
+				Name   string `json:"name"`
+			}
+			if status, msg := decodeLimitedJSON(r, maxPeopleBodyBytes, &req); status != 0 {
+				writeJSONError(w, status, msg)
+				return
+			}
+			req.Parent = strings.TrimSpace(req.Parent)
+			if req.Parent == "" {
+				req.Parent = world.Pi()
+			}
+			req.Kind = strings.TrimSpace(req.Kind)
+			if req.Kind == "" {
+				req.Kind = things.WorkspaceKindPlain
+			}
+			req.Name = strings.TrimSpace(req.Name)
+			if req.Name == "" {
+				writeJSONError(w, http.StatusBadRequest, "name is required")
+				return
+			}
+			wsID, err := world.MakeWorkspace(caller, req.Parent, req.Kind, req.Name, nil, things.Without{})
+			if err != nil {
+				writeThingsError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "workspace": wsID})
+			return
+		}
 		if r.Method != http.MethodGet {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return

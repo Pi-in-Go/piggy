@@ -259,6 +259,8 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/things/invites", AudienceSignedIn, s.guardMutation(s.handleThingsInvites))
 	s.registerRoute("/api/things/invites/", AudienceSignedIn, s.guardMutation(s.handleThingsInvites))
 	s.registerRoute("/api/things/picker", AudienceSignedIn, s.handleThingsPicker)
+	s.registerRoute("/api/things/workspaces", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
+	s.registerRoute("/api/things/workspaces/", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
 
 	// Owner-only routes (default audience).
 	s.registerRoute("/_chord/", AudienceOwner, s.handleChordProxy)

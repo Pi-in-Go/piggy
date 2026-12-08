@@ -117,18 +117,24 @@ try {
   if (!(await waitForHTTP(`${baseUrl}/api/health`, 25000))) {
     throw new Error("piggy server failed to start:\n" + serverLog);
   }
-  const projA = await fetch(`${baseUrl}/api/coding/projects`, {
+  // Create two plain workspaces under Pi (FolderA, FolderB) and a child workspace under FolderA (SubItem).
+  const wsA = await fetch(`${baseUrl}/api/things/workspaces`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "ProjA", folder: tmpDir }),
+    body: JSON.stringify({ name: "FolderA" }),
   }).then((r) => r.json());
-  const projB = await fetch(`${baseUrl}/api/coding/projects`, {
+  const wsB = await fetch(`${baseUrl}/api/things/workspaces`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "ProjB", folder: homeDir }),
+    body: JSON.stringify({ name: "FolderB" }),
   }).then((r) => r.json());
-  if (!projA?.project?.id || !projB?.project?.id) {
-    throw new Error("failed to create projects: " + JSON.stringify({ projA, projB }));
+  const wsChild = await fetch(`${baseUrl}/api/things/workspaces`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ parent: wsA.workspace, name: "SubItem" }),
+  }).then((r) => r.json());
+  if (!wsA?.workspace || !wsB?.workspace || !wsChild?.workspace) {
+    throw new Error("failed to create test workspaces: " + JSON.stringify({ wsA, wsB, wsChild }));
   }
 
   const conv = await fetch(`${baseUrl}/api/durable/conversations`, {
@@ -160,11 +166,11 @@ try {
   await cdp.send("Runtime.enable");
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
-  await cdp.send("Page.navigate", { url: baseUrl });
+  await cdp.send("Page.navigate", { url: `${baseUrl}/p4` });
   // Wait for shell boot.
   const booted = await cdp.eval(`(async () => {
     for (let i = 0; i < 80; i++) {
-      if (window.__piggyShell && document.querySelector('[data-route-nav], button')) return true;
+      if (window.__piggyShell && document.querySelector('[data-slot="main"]')) return true;
       await new Promise((r) => setTimeout(r, 150));
     }
     return false;
@@ -208,62 +214,67 @@ try {
     }
     const rows = Array.from(document.querySelectorAll('[data-admin-tree] [data-admin-workspace]'));
     const byText = (name) => rows.find((el) => (el.textContent || "").trim() === name);
-    const piEl = rows[0];
-    const projAEl = byText("ProjA");
-    const projBEl = byText("ProjB");
-    if (!piEl || !projAEl || !projBEl) {
-      const apiRes = await fetch("/api/things/workspaces").then((r) => r.json()).catch((e) => String(e));
-      return { ok: false, reason: "missing tree rows", texts: rows.map((r) => r.textContent), hasTree: Boolean(document.querySelector('[data-admin-tree]')), route: window.__piggyShell.getState().activeRoute, apiRes };
+    const folderAEl = byText("FolderA");
+    const folderBEl = byText("FolderB");
+    const subItemEl = byText("SubItem");
+    if (!folderAEl || !folderBEl || !subItemEl) {
+      return { ok: false, reason: "missing tree rows", texts: rows.map((r) => r.textContent) };
     }
-    const srcRect = projAEl.getBoundingClientRect();
-    const dstRect = piEl.getBoundingClientRect();
-    // Start pointer drag on ProjA (>5px movement).
-    projAEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: srcRect.left + 8, clientY: srcRect.top + 8 }));
+    const srcRect = subItemEl.getBoundingClientRect();
+    const dstRect = folderBEl.getBoundingClientRect();
+    // Start pointer drag on SubItem (>5px movement).
+    subItemEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: srcRect.left + 8, clientY: srcRect.top + 8 }));
     window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: srcRect.left + 20, clientY: srcRect.top + 20 }));
     await new Promise((r) => setTimeout(r, 50));
-    const selfDropState = projAEl.getAttribute("data-things-drop");
-    const piDropState = piEl.getAttribute("data-things-drop");
-    // Move over Pi (allowed target) and release.
+    const selfDropState = subItemEl.getAttribute("data-things-drop");
+    const parentDropState = folderAEl.getAttribute("data-things-drop");
+    const targetDropState = folderBEl.getAttribute("data-things-drop");
+    // Move over FolderB (allowed target) and release.
     window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: dstRect.left + 10, clientY: dstRect.top + 10 }));
-    const piOverAttr = piEl.hasAttribute("data-things-drop-over");
+    const targetOverAttr = folderBEl.hasAttribute("data-things-drop-over");
     window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, pointerType: "mouse", clientX: dstRect.left + 10, clientY: dstRect.top + 10 }));
 
-    // Wait for either MovedNotice or MoveDialog (depends on whether ProjA loses things from Coding).
+    // Wait for MovedNotice, verify move committed, then click Undo and verify move reverted.
     let noticeText = "";
-    let undoWorked = false;
-    let openedDialog = false;
+    let movedParentAfterDrop = "";
+    let movedParentAfterUndo = "";
     for (let i = 0; i < 40; i++) {
       const notice = document.querySelector('[data-things-moved]');
       if (notice) {
         noticeText = notice.textContent || "";
+        const afterDrop = await fetch("/api/things/workspaces?workspace=" + encodeURIComponent(${JSON.stringify(wsChild.workspace)})).then((r) => r.json());
+        movedParentAfterDrop = afterDrop?.info?.parent || "";
         const undoBtn = notice.querySelector('[data-things-moved-undo]');
         if (undoBtn) {
           undoBtn.click();
-          await new Promise((r) => setTimeout(r, 300));
-          undoWorked = !document.querySelector('[data-things-moved]');
+          await new Promise((r) => setTimeout(r, 400));
+          const afterUndo = await fetch("/api/things/workspaces?workspace=" + encodeURIComponent(${JSON.stringify(wsChild.workspace)})).then((r) => r.json());
+          movedParentAfterUndo = afterUndo?.info?.parent || "";
         }
-        break;
-      }
-      if (document.querySelector('[data-things-move]')) {
-        openedDialog = true;
         break;
       }
       await new Promise((r) => setTimeout(r, 150));
     }
-    return { ok: true, selfDropState, piDropState, piOverAttr, noticeText, undoWorked, openedDialog };
+    return { ok: true, selfDropState, parentDropState, targetDropState, targetOverAttr, noticeText, movedParentAfterDrop, movedParentAfterUndo };
   })()`);
 
   if (!dragCheck.ok) {
     throw new Error("AdminTree drag check failed: " + JSON.stringify(dragCheck));
   }
-  if (dragCheck.selfDropState !== "refused") {
-    throw new Error("Expected self target data-things-drop='refused', got: " + JSON.stringify(dragCheck));
+  if (dragCheck.selfDropState !== "refused" || dragCheck.parentDropState !== "refused") {
+    throw new Error("Expected self and current parent refused, got: " + JSON.stringify(dragCheck));
   }
-  if (dragCheck.piDropState !== "allowed" || !dragCheck.piOverAttr) {
-    throw new Error("Expected Pi target allowed+over, got: " + JSON.stringify(dragCheck));
+  if (dragCheck.targetDropState !== "allowed" || !dragCheck.targetOverAttr) {
+    throw new Error("Expected FolderB allowed+over, got: " + JSON.stringify(dragCheck));
   }
-  if (!dragCheck.noticeText && !dragCheck.openedDialog) {
-    throw new Error("Expected MovedNotice or MoveDialog after drop, got: " + JSON.stringify(dragCheck));
+  if (!dragCheck.noticeText.includes("SubItem moved to FolderB")) {
+    throw new Error("Expected MovedNotice text, got: " + JSON.stringify(dragCheck));
+  }
+  if (dragCheck.movedParentAfterDrop !== wsB.workspace) {
+    throw new Error("Expected SubItem parent=FolderB after drop, got: " + JSON.stringify(dragCheck));
+  }
+  if (dragCheck.movedParentAfterUndo !== wsA.workspace) {
+    throw new Error("Expected SubItem parent=FolderA after Undo, got: " + JSON.stringify(dragCheck));
   }
   console.log("E2E_OK", JSON.stringify({ transcriptCheck, dragCheck }));
 } finally {

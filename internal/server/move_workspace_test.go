@@ -13,6 +13,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
+	"github.com/Pi-in-Go/piggy/internal/signin"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
@@ -71,6 +72,8 @@ func TestWorkspaceMoveReportAndMoveRoutesAndAudience(t *testing.T) {
 		{http.MethodPatch, "/api/things/workspaces/thing", `{"workspace":"a","thing":"t","name":"n"}`},
 		{http.MethodPost, "/api/things/workspaces/move-report", `{"parent":"a","workspace":"b","to":"c"}`},
 		{http.MethodPost, "/api/things/workspaces/move", `{"parent":"a","workspace":"b","to":"c"}`},
+		{http.MethodGet, "/api/things/managed", ""},
+		{http.MethodPatch, "/api/things/managed", `{"workspace":"","showsThings":true}`},
 	} {
 		// Unauthenticated non-loopback peer -> 401.
 		rec := httptest.NewRecorder()
@@ -369,5 +372,255 @@ func TestWorkspaceSettingsAddThingAndUnlinkRoutes(t *testing.T) {
 	})
 	if code != http.StatusOK || archResp["ok"] != true {
 		t.Fatalf("POST /api/things/workspaces/archive = %d %v", code, archResp)
+	}
+
+	// 7. Verify GET /api/things/who-may exposes @make:* and kind make columns for MakeCell popover.
+	code, wmResp := doJSON(http.MethodGet, "/api/things/who-may?workspace="+piID+"&thing="+piID, nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/things/who-may = %d %v", code, wmResp)
+	}
+	cols, _ := wmResp["columns"].([]any)
+	foundMakeAny := false
+	for _, raw := range cols {
+		if m, ok := raw.(map[string]any); ok && m["kind"] == "make" && m["tick"] == "@make:*" {
+			foundMakeAny = true
+			break
+		}
+	}
+	if !foundMakeAny {
+		t.Fatalf("expected @make:* column in /api/things/who-may, got %v", cols)
+	}
+
+	// 8. Verify GET /api/things/managed returns canHide/canManage/canAdd flags.
+	code, mgResp := doJSON(http.MethodGet, "/api/things/managed?workspace="+piID, nil)
+	if code != http.StatusOK || mgResp["canHide"] != true || mgResp["canManage"] != true {
+		t.Fatalf("GET /api/things/managed = %d %v", code, mgResp)
+	}
+}
+
+// TestThingsManagedNonOwnerRemoteAuthorization verifies /api/things/managed for a signed-in
+// non-owner person from a non-loopback peer:
+//   - (a) with no tick on a workspace: GET matches non-existent workspace (non-oracle 404),
+//     both PATCH forms are refused and change nothing;
+//   - (b) with hide tick only: hiding an inherited thing succeeds and showsThings succeeds (both
+//     are gated on TickHide per workspace.ts:224), while non-hide caller is refused on both;
+//   - (c) canHide / canManage / canAdd match the caller's actual workspace ticks.
+func TestThingsManagedNonOwnerRemoteAuthorization(t *testing.T) {
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "e2e-managed-nonowner",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18831",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		_ = rt.Close(closeCtx)
+	}()
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		AllowRemote:  true,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+
+	world := rt.ThingsWorld()
+	ownerID := world.MachineOwner()
+	piID := world.Pi()
+	ownerCaller := things.PersonCaller(ownerID)
+
+	// Register a test thing kind and create an inherited thing on Pi + two child workspaces.
+	itemKind, err := things.DefineThing("test.managed.item", things.ThingDeclaration{
+		Version: 1,
+		Makers:  things.MakersAnyone,
+		Ticks: map[string]things.TickDeclaration{
+			"read": {Label: &contracts.MessageData{Namespace: "test", Key: "read", Params: []any{}}},
+		},
+		DefaultTicks: things.DefaultTicks{
+			Everyone: []string{"read"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("DefineThing: %v", err)
+	}
+	world.RegisterKind(itemKind)
+	inheritedThingID, err := world.MakeThing(ownerCaller, piID, "test.managed.item", "InheritedItem", nil, things.Without{}, false)
+	if err != nil {
+		t.Fatalf("MakeThing: %v", err)
+	}
+	wsPrivate, err := world.MakeWorkspace(ownerCaller, piID, things.WorkspaceKindPlain, "PrivateWS", nil, things.Without{})
+	if err != nil {
+		t.Fatalf("MakeWorkspace PrivateWS: %v", err)
+	}
+	// Disable inheriting people from Pi into wsPrivate so the non-owner has no presence or ticks there.
+	if err := world.SetShowsPeople(ownerCaller, wsPrivate, false); err != nil {
+		t.Fatalf("SetShowsPeople wsPrivate: %v", err)
+	}
+	wsHideOnly, err := world.MakeWorkspace(ownerCaller, piID, things.WorkspaceKindPlain, "HideOnlyWS", nil, things.Without{})
+	if err != nil {
+		t.Fatalf("MakeWorkspace HideOnlyWS: %v", err)
+	}
+	if err := world.SetShowsPeople(ownerCaller, wsHideOnly, false); err != nil {
+		t.Fatalf("SetShowsPeople wsHideOnly: %v", err)
+	}
+
+	// Create and redeem a member invite on Pi so we get a signed-in non-owner Bearer token.
+	doRemote := func(method, path, token string, body any) (int, map[string]any, string) {
+		t.Helper()
+		var r io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "http://10.0.0.5:8080"+path, r)
+		req.RemoteAddr = "10.0.0.99:54321"
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		srv.Handler().ServeHTTP(rec, req)
+		raw := rec.Body.String()
+		var out map[string]any
+		_ = json.Unmarshal([]byte(raw), &out)
+		return rec.Code, out, raw
+	}
+
+	// Issue invite on loopback as owner.
+	invRec := httptest.NewRecorder()
+	invReqBody, _ := json.Marshal(map[string]any{
+		"workspace": piID,
+		"role":      "member",
+		"uses":      "one",
+		"note":      "for Alice",
+		"expires":   24 * 60 * 60 * 1000,
+	})
+	invReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/things/invites", bytes.NewReader(invReqBody))
+	invReq.RemoteAddr = "127.0.0.1:54321"
+	invReq.Header.Set("Content-Type", "application/json")
+	srv.Handler().ServeHTTP(invRec, invReq)
+	if invRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/things/invites = %d %s", invRec.Code, invRec.Body.String())
+	}
+	var invResp map[string]any
+	_ = json.Unmarshal(invRec.Body.Bytes(), &invResp)
+	rawLink := strings.TrimPrefix(invResp["url"].(string), signin.InvitePath+"#")
+
+	// Redeem invite to obtain non-owner token + person ID.
+	redCode, redResp, redRaw := doRemote(http.MethodPost, signin.InvitePath, "", map[string]any{"token": rawLink, "name": "Alice"})
+	if redCode != http.StatusOK || redResp["token"] == nil {
+		t.Fatalf("redeem invite = %d %s", redCode, redRaw)
+	}
+	aliceToken := redResp["token"].(string)
+	// Locate Alice's person ID from Pi's people list.
+	people, err := world.PeopleList(ownerCaller, piID)
+	if err != nil {
+		t.Fatalf("PeopleList: %v", err)
+	}
+	aliceID := ""
+	for _, p := range people {
+		if p.Party.Kind == "person" && p.Name == "Alice" {
+			aliceID = p.Party.Person
+			break
+		}
+	}
+	if aliceID == "" {
+		t.Fatalf("Alice not found in PeopleList")
+	}
+
+	// (a) No tick / not present on wsPrivate: GET matches non-existent workspace (identical 404 + body),
+	// and both PATCH forms are refused and change nothing.
+	codeMissing, _, rawMissing := doRemote(http.MethodGet, "/api/things/managed?workspace=does-not-exist", aliceToken, nil)
+	codePriv, _, rawPriv := doRemote(http.MethodGet, "/api/things/managed?workspace="+wsPrivate, aliceToken, nil)
+	if codeMissing != http.StatusNotFound || codePriv != http.StatusNotFound || rawPriv != rawMissing {
+		t.Fatalf("non-oracle GET mismatch: missing=(%d %q) private=(%d %q)", codeMissing, rawMissing, codePriv, rawPriv)
+	}
+	codePatchShows, _, _ := doRemote(http.MethodPatch, "/api/things/managed", aliceToken, map[string]any{
+		"workspace":   wsPrivate,
+		"showsThings": false,
+	})
+	if codePatchShows != http.StatusForbidden {
+		t.Fatalf("PATCH showsThings without tick = %d, want 403", codePatchShows)
+	}
+	codePatchHide, _, _ := doRemote(http.MethodPatch, "/api/things/managed", aliceToken, map[string]any{
+		"workspace": wsPrivate,
+		"thingId":   inheritedThingID,
+		"shown":     false,
+	})
+	if codePatchHide != http.StatusForbidden {
+		t.Fatalf("PATCH hide without tick = %d, want 403", codePatchHide)
+	}
+	// Verify wsPrivate showsThings is still true.
+	if info, err := world.WorkspaceInfo(ownerCaller, wsPrivate); err != nil || !info.ShowsThings {
+		t.Fatalf("wsPrivate showsThings mutated on refused PATCH: info=%+v err=%v", info, err)
+	}
+
+	// (b) Put Alice into wsHideOnly with TickHide only (no link, no manageTicks, no make).
+	if err := world.PutIn(ownerCaller, wsHideOnly, things.PersonParty(aliceID), things.ManualSource()); err != nil {
+		t.Fatalf("PutIn Alice wsHideOnly: %v", err)
+	}
+	// Withhold default Everyone ticks that could grant link/make/manageTicks if any, and grant only TickHide to Alice.
+	givesTrue := true
+	if err := world.SetTick(ownerCaller, things.TickInput{
+		Workspace: wsHideOnly,
+		Thing:     wsHideOnly,
+		Party:     things.PersonParty(aliceID),
+		Tick:      things.TickHide,
+		Gives:     &givesTrue,
+	}); err != nil {
+		t.Fatalf("SetTick TickHide: %v", err)
+	}
+	// (c) Verify canHide=true, canManage=false, canAdd=false on wsHideOnly.
+	codeGetHide, hideSnap, hideRaw := doRemote(http.MethodGet, "/api/things/managed?workspace="+wsHideOnly, aliceToken, nil)
+	if codeGetHide != http.StatusOK {
+		t.Fatalf("GET /api/things/managed wsHideOnly = %d %s", codeGetHide, hideRaw)
+	}
+	if hideSnap["canHide"] != true || hideSnap["canManage"] != false || hideSnap["canAdd"] != false {
+		t.Fatalf("wsHideOnly flags = canHide:%v canManage:%v canAdd:%v, want true/false/false", hideSnap["canHide"], hideSnap["canManage"], hideSnap["canAdd"])
+	}
+	// Hiding inheritedThingID works with TickHide.
+	codeHideOk, _, hideOkRaw := doRemote(http.MethodPatch, "/api/things/managed", aliceToken, map[string]any{
+		"workspace": wsHideOnly,
+		"thingId":   inheritedThingID,
+		"shown":     false,
+	})
+	if codeHideOk != http.StatusOK {
+		t.Fatalf("PATCH hide with TickHide = %d %s", codeHideOk, hideOkRaw)
+	}
+	// SetShowsThings also requires TickHide (workspace.ts:224) and succeeds for TickHide holder.
+	codeShowsOk, showsResp, showsRaw := doRemote(http.MethodPatch, "/api/things/managed", aliceToken, map[string]any{
+		"workspace":   wsHideOnly,
+		"showsThings": false,
+	})
+	if codeShowsOk != http.StatusOK || showsResp["showsThings"] != false {
+		t.Fatalf("PATCH showsThings with TickHide = %d %s", codeShowsOk, showsRaw)
+	}
+
+	// Verify empty caller is refused directly on Runtime methods (no machine-owner fallback).
+	if _, err := rt.ListManagedThings(things.Caller{}, piID); err == nil {
+		t.Fatalf("ListManagedThings with empty caller succeeded, want error")
+	}
+	if err := rt.SetWorkspaceShowsThings(things.Caller{}, piID, false); err == nil {
+		t.Fatalf("SetWorkspaceShowsThings with empty caller succeeded, want error")
+	}
+	if err := rt.SetThingHidden(things.Caller{}, wsHideOnly, inheritedThingID, true); err == nil {
+		t.Fatalf("SetThingHidden with empty caller succeeded, want error")
 	}
 }

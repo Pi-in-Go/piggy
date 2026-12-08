@@ -288,6 +288,8 @@ func (w *World) PeopleList(caller Caller, workspace string) ([]PartyRow, error) 
 type WhoMayColumn struct {
 	Tick string  `json:"tick"`
 	For  TickFor `json:"for"`
+	Kind string  `json:"kind,omitempty"` // "make" for @make:* / @make:<name>, "" for regular ticks
+	Of   string  `json:"of,omitempty"`   // "" for @make:*, kind/interface name for @make:<name>
 }
 
 // WhoMayCell describes one cell in WhoMay.lines.
@@ -339,6 +341,40 @@ func (w *World) WhoMay(caller Caller, workspace, thingID string) ([]WhoMayColumn
 		aud, _ := w.lookup.TickFor(kind, t)
 		cols = append(cols, WhoMayColumn{Tick: t, For: aud})
 	}
+	if own {
+		// Include @make:* and per-interface / per-kind make columns (upstream apps/p4/plugins/things/who-may.ts, share-and-ticks.tsx:303-393).
+		cols = append(cols, WhoMayColumn{Tick: MakeAny, For: TickForAll, Kind: "make", Of: ""})
+		seenMake := map[string]bool{MakeAny: true}
+		var ifaceNames []string
+		for name := range w.interfaceOwner {
+			ifaceNames = append(ifaceNames, name)
+		}
+		slices.Sort(ifaceNames)
+		for _, name := range ifaceNames {
+			mt := MakeTick(name)
+			if !seenMake[mt] {
+				seenMake[mt] = true
+				cols = append(cols, WhoMayColumn{Tick: mt, For: TickForAll, Kind: "make", Of: name})
+			}
+		}
+		var kindNames []string
+		for name := range w.kinds {
+			kindNames = append(kindNames, name)
+		}
+		for name := range w.workspaceKinds {
+			if name != WorkspaceKindPi {
+				kindNames = append(kindNames, name)
+			}
+		}
+		slices.Sort(kindNames)
+		for _, name := range kindNames {
+			mt := MakeTick(name)
+			if !seenMake[mt] {
+				seenMake[mt] = true
+				cols = append(cols, WhoMayColumn{Tick: mt, For: TickForAll, Kind: "make", Of: name})
+			}
+		}
+	}
 
 	// Build lines for Everyone, Agents, and present parties.
 	parties := []Party{EveryoneParty(), AgentsParty()}
@@ -382,10 +418,20 @@ func (w *World) WhoMay(caller Caller, workspace, thingID string) ([]WhoMayColumn
 					break
 				}
 			}
+			effVal := eff[col.Tick]
+			if col.Kind == "make" {
+				if m := th.Ticks[pk]; m != nil {
+					if v, ok := m[col.Tick]; ok {
+						effVal = v
+					} else if col.Of != "" && m[MakeAny] {
+						effVal = true
+					}
+				}
+			}
 			cells[i] = WhoMayCell{
 				Tick:      col.Tick,
 				Local:     local,
-				Effective: eff[col.Tick],
+				Effective: effVal,
 			}
 		}
 		lines = append(lines, WhoMayLine{PartyKey: pk, Party: p, Name: name, Cells: cells})

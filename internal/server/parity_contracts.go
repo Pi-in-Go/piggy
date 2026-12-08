@@ -21,16 +21,21 @@ func (s *Server) handleThingsManaged(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
 		return
 	}
+	caller, _, ok := s.callerForRequest(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		wsID := strings.TrimSpace(r.URL.Query().Get("workspace"))
-		snap, err := s.cfg.Runtime.ListManagedThings(wsID)
+		snap, err := s.cfg.Runtime.ListManagedThings(caller, wsID)
 		if err != nil {
 			if errors.Is(err, runtime.ErrCodingProjectNotFound) {
 				writeJSONError(w, http.StatusNotFound, "Not available")
 				return
 			}
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			writeThingsError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
@@ -46,22 +51,22 @@ func (s *Server) handleThingsManaged(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.ShowsThings != nil {
-			if err := s.cfg.Runtime.SetWorkspaceShowsThings(req.Workspace, *req.ShowsThings); err != nil {
-				writeJSONError(w, http.StatusBadRequest, err.Error())
+			if err := s.cfg.Runtime.SetWorkspaceShowsThings(caller, req.Workspace, *req.ShowsThings); err != nil {
+				writeThingsError(w, err)
 				return
 			}
 		} else if req.ThingID != "" && req.Shown != nil {
-			if err := s.cfg.Runtime.SetThingHidden(req.Workspace, req.ThingID, *req.Shown); err != nil {
-				writeJSONError(w, http.StatusBadRequest, err.Error())
+			if err := s.cfg.Runtime.SetThingHidden(caller, req.Workspace, req.ThingID, *req.Shown); err != nil {
+				writeThingsError(w, err)
 				return
 			}
 		} else {
 			writeJSONError(w, http.StatusBadRequest, "showsThings or (thingId, shown) required")
 			return
 		}
-		snap, err := s.cfg.Runtime.ListManagedThings(req.Workspace)
+		snap, err := s.cfg.Runtime.ListManagedThings(caller, req.Workspace)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			writeThingsError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)

@@ -110,13 +110,16 @@ type ManagedThingsSnapshot struct {
 	Workspace   string            `json:"workspace"`
 	Name        string            `json:"name"`
 	ShowsThings bool              `json:"showsThings"`
+	CanHide     bool              `json:"canHide"`
+	CanManage   bool              `json:"canManage"`
+	CanAdd      bool              `json:"canAdd"`
 	Here        []ManagedThingRow `json:"here"`
 	Above       []ManagedThingRow `json:"above"`
 }
 
 // ListManagedThings returns the here/above split and hide state for workspace (defaulting to Pi).
 // Upstream: apps/p4/plugins/things/what-is-here.tsx:37-140.
-func (r *Runtime) ListManagedThings(workspaceID string) (ManagedThingsSnapshot, error) {
+func (r *Runtime) ListManagedThings(caller things.Caller, workspaceID string) (ManagedThingsSnapshot, error) {
 	if r == nil {
 		return ManagedThingsSnapshot{}, errors.New("runtime not initialized")
 	}
@@ -124,21 +127,42 @@ func (r *Runtime) ListManagedThings(workspaceID string) (ManagedThingsSnapshot, 
 	if w == nil {
 		return ManagedThingsSnapshot{}, errors.New("things world not initialized")
 	}
-	owner := things.PersonCaller(w.MachineOwner())
+	if caller.Kind == "" {
+		return ManagedThingsSnapshot{}, things.Denied("things: caller required", things.Message(things.MsgNotGiven))
+	}
 	wsID := strings.TrimSpace(workspaceID)
 	if wsID == "" {
 		wsID = w.Pi()
 	}
-	wsInfo, err := w.WorkspaceInfo(owner, wsID)
-	if err != nil || wsInfo == nil {
+	wsInfo, err := w.WorkspaceInfo(caller, wsID)
+	if err != nil || wsInfo == nil || !wsInfo.Present {
 		return ManagedThingsSnapshot{}, ErrCodingProjectNotFound
 	}
-	managed, err := w.ManagedThingsList(owner, wsID)
+	managed, err := w.ManagedThingsList(caller, wsID)
 	if err != nil {
-		return ManagedThingsSnapshot{}, err
+		return ManagedThingsSnapshot{}, ErrCodingProjectNotFound
+	}
+	canHide := false
+	canManage := false
+	canAdd := false
+	if ans := w.Answers(wsID, caller)[wsID]; ans != nil {
+		for _, t := range ans.Ticks {
+			if t == things.TickHide {
+				canHide = true
+			}
+			if t == things.TickManageTicks {
+				canManage = true
+			}
+			if t == things.TickLink {
+				canAdd = true
+			}
+		}
+		if len(ans.Makes) > 0 {
+			canAdd = true
+		}
 	}
 	// Enrich with ThingsList metadata (view, hidden, summary, pinned).
-	liveRows, _ := w.ThingsList(owner, wsID, things.NoKind, "")
+	liveRows, _ := w.ThingsList(caller, wsID, things.NoKind, "")
 	liveByID := make(map[string]things.ThingListRow, len(liveRows))
 	for _, lr := range liveRows {
 		liveByID[lr.Thing] = lr
@@ -149,7 +173,7 @@ func (r *Runtime) ListManagedThings(workspaceID string) (ManagedThingsSnapshot, 
 		lr, hasLive := liveByID[m.Thing]
 		wt := WorkspaceThing{ID: m.Thing, Name: m.Name, Kind: m.Kind, Route: "home"}
 		if hasLive {
-			wt = r.workspaceThingFromRow(w, owner, lr)
+			wt = r.workspaceThingFromRow(w, caller, lr)
 		}
 		row := ManagedThingRow{
 			ID:          m.Thing,
@@ -174,13 +198,16 @@ func (r *Runtime) ListManagedThings(workspaceID string) (ManagedThingsSnapshot, 
 		Workspace:   wsID,
 		Name:        wsInfo.Name,
 		ShowsThings: wsInfo.ShowsThings,
+		CanHide:     canHide,
+		CanManage:   canManage,
+		CanAdd:      canAdd,
 		Here:        here,
 		Above:       above,
 	}, nil
 }
 
 // SetWorkspaceShowsThings toggles Workspace.showsThings (upstream what-is-here.tsx:46-55).
-func (r *Runtime) SetWorkspaceShowsThings(workspaceID string, shows bool) error {
+func (r *Runtime) SetWorkspaceShowsThings(caller things.Caller, workspaceID string, shows bool) error {
 	if r == nil {
 		return errors.New("runtime not initialized")
 	}
@@ -188,16 +215,18 @@ func (r *Runtime) SetWorkspaceShowsThings(workspaceID string, shows bool) error 
 	if w == nil {
 		return errors.New("things world not initialized")
 	}
-	owner := things.PersonCaller(w.MachineOwner())
+	if caller.Kind == "" {
+		return things.Denied("things: caller required", things.Message(things.MsgNotGiven))
+	}
 	wsID := strings.TrimSpace(workspaceID)
 	if wsID == "" {
 		wsID = w.Pi()
 	}
-	return w.SetShowsThings(owner, wsID, shows)
+	return w.SetShowsThings(caller, wsID, shows)
 }
 
 // SetThingHidden toggles Workspace.hideThing for a thing in workspace (upstream what-is-here.tsx:160).
-func (r *Runtime) SetThingHidden(workspaceID, thingID string, shown bool) error {
+func (r *Runtime) SetThingHidden(caller things.Caller, workspaceID, thingID string, shown bool) error {
 	if r == nil {
 		return errors.New("runtime not initialized")
 	}
@@ -205,7 +234,9 @@ func (r *Runtime) SetThingHidden(workspaceID, thingID string, shown bool) error 
 	if w == nil {
 		return errors.New("things world not initialized")
 	}
-	owner := things.PersonCaller(w.MachineOwner())
+	if caller.Kind == "" {
+		return things.Denied("things: caller required", things.Message(things.MsgNotGiven))
+	}
 	wsID := strings.TrimSpace(workspaceID)
 	if wsID == "" {
 		wsID = w.Pi()
@@ -214,7 +245,7 @@ func (r *Runtime) SetThingHidden(workspaceID, thingID string, shown bool) error 
 	if thingID == "" {
 		return errors.New("thing id is required")
 	}
-	return w.HideThing(owner, wsID, thingID, shown)
+	return w.HideThing(caller, wsID, thingID, shown)
 }
 
 // ActiveSessionRow is one working/failed/unread session below Coding.

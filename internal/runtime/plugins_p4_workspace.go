@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { createActionError, defineFacet, getShell, openAddThingSheet, openInviteSheet, openMoveDialog, openSettingsSheet, openSheetFrame, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, createFoldedRows, defineFacet, getShell, nameOfThing, openAddThingSheet, openInviteSheet, openManageDialog, openMoveDialog, openSettingsSheet, openSheetFrame, openThingViaViewHost, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -778,6 +778,12 @@ export default defineFacet(() => {
 			addThingBtn.textContent = "Add";
 			addThingBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			addThingBtn.onclick = () => openAddThingSheet({ triggerEl: addThingBtn, onAdded: () => { void loadManaged(); void loadThings(); } });
+			const whatIsHereBtn = document.createElement("button");
+			whatIsHereBtn.type = "button";
+			whatIsHereBtn.dataset.thingsOpenWhat = "";
+			whatIsHereBtn.textContent = "What is here";
+			whatIsHereBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
+			whatIsHereBtn.onclick = () => openManageDialog({ workspace: "", part: "what", triggerEl: whatIsHereBtn, onChanged: () => { void loadManaged(); void loadThings(); } });
 			const settingsBtn = document.createElement("button");
 			settingsBtn.type = "button";
 			settingsBtn.dataset.thingsOpenSettings = "";
@@ -802,6 +808,7 @@ export default defineFacet(() => {
 			inviteBtn.textContent = "Invite";
 			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
+			const moveBtn = document.createElement("button");
 			moveBtn.type = "button";
 			moveBtn.dataset.thingsOpenMove = "";
 			moveBtn.textContent = "Move";
@@ -828,7 +835,7 @@ export default defineFacet(() => {
 					actionErr.set(err?.message ? String(err.message) : String(err));
 				}
 			};
-			peopleActions.append(addThingBtn, settingsBtn, whoIsHereBtn, whoMayBtn, inviteBtn, moveBtn);
+			peopleActions.append(addThingBtn, whatIsHereBtn, settingsBtn, whoIsHereBtn, whoMayBtn, inviteBtn, moveBtn);
 			const actionErr = createActionError();
 			wrap.append(summary, managedBar, peopleActions, actionErr.el, searchInput, kindBar, list);
 			el.append(wrap);
@@ -941,130 +948,112 @@ export default defineFacet(() => {
 				list.innerHTML = "";
 
 				const q = searchQuery.trim().toLowerCase();
-				const visible = things
-					.filter((item) => {
-						if (activeKind !== "all" && item.kind !== activeKind) return false;
-						if (!q) return true;
-						return (
-							item.name.toLowerCase().includes(q) ||
-							item.kind.toLowerCase().includes(q) ||
-							item.route.toLowerCase().includes(q) ||
-							item.description.toLowerCase().includes(q)
-						);
-					})
-					.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+				const filtered = things.filter((item) => {
+					if (activeKind !== "all" && item.kind !== activeKind) return false;
+					if (!q) return true;
+					return (
+						item.name.toLowerCase().includes(q) ||
+						item.kind.toLowerCase().includes(q) ||
+						item.route.toLowerCase().includes(q) ||
+						item.description.toLowerCase().includes(q)
+					);
+				});
 
-				if (visible.length === 0) {
-					const empty = document.createElement("div");
-					empty.textContent = "No workspace things match the current filter.";
-					empty.style.cssText =
-						"padding:10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);" +
-						"color:var(--text-muted);font-size:11.5px;";
-					list.append(empty);
-					return;
-				}
+				const rowsEl = createFoldedRows({
+					hold: { kind: "ready", rows: filtered },
+					order: (a, b) => {
+						const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+						return pinDiff !== 0 ? pinDiff : a.name.localeCompare(b.name);
+					},
+					hidden: (item) => Boolean(managedById.get(item.id)?.hidden),
+					empty: "No workspace things match the current filter.",
+					marker: "inspector",
+					render: (item) => {
+						const li = document.createElement("li");
+						const card = document.createElement("div");
+						card.style.cssText =
+							"display:flex;flex-direction:column;gap:4px;padding:8px 10px;" +
+							"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
 
-				const hiddenCards: HTMLElement[] = [];
-				for (const item of visible) {
-					const card = document.createElement("div");
-					card.style.cssText =
-						"display:flex;flex-direction:column;gap:4px;padding:8px 10px;" +
-						"background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;";
+						const top = document.createElement("div");
+						top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
 
-					const top = document.createElement("div");
-					top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+						const openBtn = document.createElement("button");
+						openBtn.type = "button";
+						openBtn.style.cssText =
+							"display:flex;align-items:center;gap:6px;flex:1;min-width:0;text-align:left;" +
+							"background:transparent;border:0;padding:0;cursor:pointer;color:var(--text);";
 
-					const openBtn = document.createElement("button");
-					openBtn.type = "button";
-					openBtn.style.cssText =
-						"display:flex;align-items:center;gap:6px;flex:1;min-width:0;text-align:left;" +
-						"background:transparent;border:0;padding:0;cursor:pointer;color:var(--text);";
+						const nameEl = document.createElement("span");
+						nameEl.textContent = nameOfThing(item.kind, item.name);
+						nameEl.style.cssText =
+							"font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+						const kindEl = document.createElement("span");
+						kindEl.textContent = item.kind;
+						kindEl.style.cssText =
+							"font-size:10.5px;font-family:monospace;color:var(--text-muted);flex-shrink:0;";
+						openBtn.append(nameEl, kindEl);
+						openBtn.onclick = () => openThing(item);
 
-					const nameEl = document.createElement("span");
-					nameEl.textContent = item.name;
-					nameEl.style.cssText =
-						"font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-					const kindEl = document.createElement("span");
-					kindEl.textContent = item.kind;
-					kindEl.style.cssText =
-						"font-size:10.5px;font-family:monospace;color:var(--text-muted);flex-shrink:0;";
-					openBtn.append(nameEl, kindEl);
-					openBtn.onclick = () => openThing(item);
+						const controls = document.createElement("div");
+						controls.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
 
-					const controls = document.createElement("div");
-					controls.style.cssText = "display:flex;align-items:center;gap:4px;flex-shrink:0;";
+						const pinBtn = document.createElement("button");
+						pinBtn.type = "button";
+						pinBtn.title = item.pinned ? "Unpin" : "Pin";
+						pinBtn.textContent = item.pinned ? "★" : "☆";
+						pinBtn.style.cssText =
+							"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+							"background:var(--bg);font-size:11.5px;color:" +
+							(item.pinned ? "var(--warn)" : "var(--text-muted)") + ";";
+						pinBtn.onclick = () => { void togglePin(item); };
 
-					const pinBtn = document.createElement("button");
-					pinBtn.type = "button";
-					pinBtn.title = item.pinned ? "Unpin" : "Pin";
-					pinBtn.textContent = item.pinned ? "★" : "☆";
-					pinBtn.style.cssText =
-						"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
-						"background:var(--bg);font-size:11.5px;color:" +
-						(item.pinned ? "var(--warn)" : "var(--text-muted)") + ";";
-					pinBtn.onclick = () => {
-						void togglePin(item);
-					};
+						const delBtn = document.createElement("button");
+						delBtn.type = "button";
+						delBtn.textContent = "Delete";
+						delBtn.style.cssText =
+							"padding:2px 7px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+							"background:var(--bg);font-size:10.5px;color:var(--err);";
+						delBtn.onclick = () => { void deleteThing(item); };
 
-					const delBtn = document.createElement("button");
-					delBtn.type = "button";
-					delBtn.textContent = "Delete";
-					delBtn.style.cssText =
-						"padding:2px 7px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
-						"background:var(--bg);font-size:10.5px;color:var(--err);";
-					delBtn.onclick = () => {
-						void deleteThing(item);
-					};
+						const meta = managedById.get(item.id);
+						const fromEl = document.createElement("span");
+						if (meta && !meta.here) {
+							fromEl.dataset.thingsFrom = "above";
+							fromEl.textContent = meta.from ? ("from " + meta.from) : "from above";
+						} else {
+							fromEl.dataset.thingsFrom = "here";
+							fromEl.textContent = "set here";
+						}
+						fromEl.style.cssText = "font-size:10px;color:var(--text-dim);flex-shrink:0;";
 
-					const meta = managedById.get(item.id);
-					const fromEl = document.createElement("span");
-					if (meta && !meta.here) {
-						fromEl.dataset.thingsFrom = "above";
-						fromEl.textContent = meta.from ? ("from " + meta.from) : "from above";
-					} else {
-						fromEl.dataset.thingsFrom = "here";
-						fromEl.textContent = "set here";
-					}
-					fromEl.style.cssText = "font-size:10px;color:var(--text-dim);flex-shrink:0;";
+						const itemSettingsBtn = document.createElement("button");
+						itemSettingsBtn.type = "button";
+						itemSettingsBtn.dataset.thingsItemSettings = item.id;
+						itemSettingsBtn.title = "Settings";
+						itemSettingsBtn.textContent = "⚙";
+						itemSettingsBtn.style.cssText =
+							"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
+							"background:var(--bg);font-size:11px;color:var(--text-muted);";
+						itemSettingsBtn.onclick = () => openSettingsSheet({
+							target: { kind: "thing", workspace: "", thing: item.id },
+							triggerEl: itemSettingsBtn,
+							onChanged: () => { void loadManaged(); void loadThings(); },
+						});
+						controls.append(fromEl, itemSettingsBtn, pinBtn, delBtn);
+						top.append(openBtn, controls);
 
-					const itemSettingsBtn = document.createElement("button");
-					itemSettingsBtn.type = "button";
-					itemSettingsBtn.dataset.thingsItemSettings = item.id;
-					itemSettingsBtn.title = "Settings";
-					itemSettingsBtn.textContent = "⚙";
-					itemSettingsBtn.style.cssText =
-						"padding:2px 6px;border-radius:6px;border:1px solid var(--border);cursor:pointer;" +
-						"background:var(--bg);font-size:11px;color:var(--text-muted);";
-					itemSettingsBtn.onclick = () => openSettingsSheet({
-						target: { kind: "thing", workspace: "", thing: item.id },
-						triggerEl: itemSettingsBtn,
-						onChanged: () => { void loadManaged(); void loadThings(); },
-					});
-					controls.append(fromEl, itemSettingsBtn, pinBtn, delBtn);
-					top.append(openBtn, controls);
+						const desc = document.createElement("div");
+						desc.textContent = item.description || ("Opens route: " + item.route);
+						desc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.35;cursor:pointer;";
+						desc.onclick = () => openThing(item);
 
-					const desc = document.createElement("div");
-					desc.textContent = item.description || ("Opens route: " + item.route);
-					desc.style.cssText = "font-size:11.5px;color:var(--text-muted);line-height:1.35;cursor:pointer;";
-					desc.onclick = () => openThing(item);
-
-					card.append(top, desc);
-					if (meta && meta.hidden) {
-						hiddenCards.push(card);
-					} else {
-						list.append(card);
-					}
-				}
-				if (hiddenCards.length > 0) {
-					const fold = document.createElement("details");
-					fold.dataset.thingsHiddenFold = "";
-					fold.style.cssText = "margin-top:6px;border-top:1px solid var(--border);padding-top:6px;";
-					const sum = document.createElement("summary");
-					sum.textContent = "Hidden (" + hiddenCards.length + ")";
-					sum.style.cssText = "cursor:pointer;font-size:11.5px;font-weight:600;color:var(--text-muted);margin-bottom:6px;";
-					fold.append(sum, ...hiddenCards);
-					list.append(fold);
-				}
+						card.append(top, desc);
+						li.append(card);
+						return li;
+					},
+				});
+				if (rowsEl) list.append(rowsEl);
 			};
 
 			const loadThings = async () => {

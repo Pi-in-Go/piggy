@@ -1857,6 +1857,62 @@ html, body {
   background: var(--bg-hover);
   color: var(--text);
 }
+.pg-things-cell[data-look="inherited"] {
+  color: var(--text-muted);
+}
+.pg-things-cell[data-look="withheld"] {
+  color: var(--err);
+}
+.pg-things-cell[data-look="locked"] {
+  color: var(--text-muted);
+}
+.pg-things-nested {
+  padding-inline-start: 16px;
+}
+.pg-things-make-popover {
+  position: fixed;
+  z-index: 950;
+  min-width: 240px;
+  max-width: min(360px, 92vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pg-things-make-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.pg-things-fold-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+}
+.pg-things-fold-chev {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+details[open] > .pg-things-fold-summary .pg-things-fold-chev {
+  transform: rotate(90deg);
+}
+.pg-things-row[data-narrow] {
+  flex-wrap: wrap;
+  min-height: 48px;
+}
 `
 
 const piggyWebAPITS = `// @piggy/app/v1/web — Browser Plugin API for Piggy Chord AppWeb.
@@ -3186,6 +3242,857 @@ export function targetPathOf(pathIds: readonly string[], target: LocateTarget, f
     else if (face.kind === "view") qs = "?view=" + encodeURIComponent(face.view);
   }
   return base + suffix + tail + qs;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Things View Registries, HostedView, PageView, ViewHostProvider, useViewOrder,
+// useOpenThing, names/partyLabel, FoldedRows, ManageDialog(part="what")
+// Upstream: apps/p4/plugins/things/{views.ts,hosted-view-scope.ts,hosted-view.tsx,
+//   use-view-order.ts,view-host.ts,page-view.tsx,names.ts,party-label.ts,
+//   folded-rows.tsx,manage-dialog.tsx}
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ViewRoute<R = unknown> {
+  readonly value: R;
+  readonly inner: readonly string[];
+  readonly go: (next: R, inner?: readonly string[]) => void;
+  readonly replace: (next: R, inner?: readonly string[]) => void;
+}
+export type OnPiece = (piece: readonly string[], how: "push" | "replace") => void;
+
+export function createHostedRoute<R>(
+  shape: RouteShape<R> | undefined,
+  piece: readonly string[],
+  onPiece: OnPiece
+): ViewRoute<R> {
+  const parsed = parsePiece(shape, piece);
+  if (parsed.malformed !== undefined) {
+    onPiece(parsed.malformed, "replace");
+  }
+  const format = (next: R, inner: readonly string[] = []): readonly string[] =>
+    shape ? [...shape.format(next), ...inner] : [];
+  return {
+    value: parsed.value,
+    inner: parsed.inner,
+    go: (next, inner) => onPiece(format(next, inner), "push"),
+    replace: (next, inner) => onPiece(format(next, inner), "replace"),
+  };
+}
+
+export interface HostedViewRenderProps {
+  readonly workspace: string;
+  readonly thing?: string;
+  readonly person?: string;
+  readonly group?: string;
+  readonly route: ViewRoute<unknown>;
+}
+export interface HostedEntry {
+  readonly id: string;
+  readonly view: string;
+  readonly title: string;
+  readonly area: "main" | "page";
+  readonly nests: boolean;
+  readonly plugin: string;
+  readonly route?: RouteShape<unknown>;
+  readonly render: (container: HTMLElement, props: HostedViewRenderProps) => void | (() => void);
+}
+export interface WorkspaceViewEntry extends HostedEntry {
+  readonly kinds?: readonly string[];
+}
+
+export function hostedEntry(spec: {
+  view: string;
+  title: string;
+  area?: "main" | "page";
+  nests?: boolean;
+  plugin?: string;
+  route?: RouteShape<unknown>;
+  render: (container: HTMLElement, props: HostedViewRenderProps) => void | (() => void);
+}): HostedEntry {
+  return {
+    id: spec.view,
+    view: spec.view,
+    title: spec.title,
+    area: spec.area ?? "main",
+    nests: spec.nests ?? true,
+    plugin: spec.plugin ?? "p4.things",
+    route: spec.route,
+    render: spec.render,
+  };
+}
+
+const _workspaceViewList: WorkspaceViewEntry[] = [];
+const _thingViewMap = new Map<string, HostedEntry[]>();
+const _ifaceViewMap = new Map<string, HostedEntry[]>();
+const _personViewMap = new Map<string, HostedEntry>();
+const _groupViewMap = new Map<string, HostedEntry>();
+const _kindTitleMap = new Map<string, string>();
+
+export function registerWorkspaceView(spec: {
+  view: string;
+  title: string;
+  area?: "main" | "page";
+  nests?: boolean;
+  plugin?: string;
+  kinds?: readonly string[];
+  route?: RouteShape<unknown>;
+  render: (container: HTMLElement, props: HostedViewRenderProps) => void | (() => void);
+}): void {
+  if (_workspaceViewList.some((e) => e.view === spec.view)) return;
+  _workspaceViewList.push({ ...hostedEntry(spec), kinds: spec.kinds });
+}
+export function registerThingKindView(kind: string, spec: Parameters<typeof hostedEntry>[0], title?: string): void {
+  if (title) _kindTitleMap.set(kind, title);
+  const list = _thingViewMap.get(kind) ?? [];
+  if (!list.some((e) => e.view === spec.view)) list.push(hostedEntry(spec));
+  _thingViewMap.set(kind, list);
+}
+export function registerInterfaceView(iface: string, spec: Parameters<typeof hostedEntry>[0]): void {
+  const list = _ifaceViewMap.get(iface) ?? [];
+  if (!list.some((e) => e.view === spec.view)) list.push(hostedEntry(spec));
+  _ifaceViewMap.set(iface, list);
+}
+export function registerPersonView(spec: Parameters<typeof hostedEntry>[0]): void {
+  if (!_personViewMap.has(spec.view)) _personViewMap.set(spec.view, hostedEntry(spec));
+}
+export function registerGroupView(spec: Parameters<typeof hostedEntry>[0]): void {
+  if (!_groupViewMap.has(spec.view)) _groupViewMap.set(spec.view, hostedEntry(spec));
+}
+export function getRegisteredWorkspaceViews(): {
+  byId: Map<string, WorkspaceViewEntry>;
+  byKind: Map<string, WorkspaceViewEntry[]>;
+  every: WorkspaceViewEntry[];
+} {
+  const byId = new Map<string, WorkspaceViewEntry>();
+  const byKind = new Map<string, WorkspaceViewEntry[]>();
+  const every: WorkspaceViewEntry[] = [];
+  for (const e of _workspaceViewList) {
+    if (!byId.has(e.view)) byId.set(e.view, e);
+    if (!e.kinds) {
+      every.push(e);
+    } else {
+      for (const k of e.kinds) {
+        const arr = byKind.get(k) ?? [];
+        arr.push(e);
+        byKind.set(k, arr);
+      }
+    }
+  }
+  return { byId, byKind, every };
+}
+
+// Upstream: apps/p4/plugins/things/names.ts:22-41 & party-label.ts:11-25.
+export function nameOfKind(kind: string): string {
+  return _kindTitleMap.get(kind) || (kind ? kind : "A thing");
+}
+export function nameOfThing(kind: string, name: string | undefined | null): string {
+  const clean = (name || "").trim();
+  return clean || nameOfKind(kind);
+}
+export function partyLabelOf(party: { kind?: string } | undefined | null, label: string | undefined | null): string {
+  const clean = (label || "").trim();
+  if (clean) return clean;
+  if (party?.kind === "everyone") return "Everyone here";
+  if (party?.kind === "agents") return "Agents";
+  return "an agent";
+}
+
+// Upstream: apps/p4/plugins/things/hosted-view-scope.ts:12-19.
+let _inHostedViewDepth = 0;
+export function isInHostedView(): boolean {
+  return _inHostedViewDepth > 0;
+}
+export function runInHostedView<T>(fn: () => T): T {
+  _inHostedViewDepth++;
+  try {
+    return fn();
+  } finally {
+    _inHostedViewDepth--;
+  }
+}
+
+// Upstream: apps/p4/plugins/things/use-view-order.ts:74-240 (resolveViewOrder, resolveViewChoices, openThingFromRow).
+export type ResolvedViewPick =
+  | { readonly kind: "denied" }
+  | { readonly kind: "settings" }
+  | { readonly kind: "none" }
+  | { readonly kind: "view"; readonly of: LocateTarget["kind"]; readonly entry: HostedEntry };
+
+export type ViewChoiceItem =
+  | { readonly kind: "view"; readonly view: string; readonly title: string }
+  | { readonly kind: "settings" };
+
+export async function resolveViewOrder(
+  target: LocateTarget,
+  options: { readonly where: ViewWhere; readonly asked?: string }
+): Promise<ResolvedViewPick> {
+  const wsReg = getRegisteredWorkspaceViews();
+  if (target.kind === "workspace") {
+    try {
+      const snap = await apiFetch<any>("/api/things/workspaces?workspace=" + encodeURIComponent(target.workspace || ""));
+      const info = snap?.info;
+      if (!info || info.present === false) return { kind: "denied" };
+      const kindOwn: WorkspaceViewEntry[] = [];
+      const forKind = wsReg.byKind.get(info.kind || "") ?? [];
+      const ordered = orderWorkspace(
+        {
+          asked: options.asked,
+          opensWith: info.view || undefined,
+          kindOwn,
+          forKind,
+          forEvery: wsReg.every,
+        },
+        options.where
+      );
+      if (ordered.kind === "view") return { kind: "view", of: "workspace", entry: ordered.entry as HostedEntry };
+      return { kind: "settings" };
+    } catch {
+      return { kind: "denied" };
+    }
+  }
+  const loc = await locateTarget(target);
+  if (loc.kind !== "ready") return { kind: "denied" };
+  if (target.kind === "thing") {
+    const row: any = loc.row;
+    if (!row) return { kind: "denied" };
+    if (row.letIn === false) {
+      try {
+        const wm = await apiFetch<any>("/api/things/who-may?workspace=" + encodeURIComponent(target.workspace) + "&thing=" + encodeURIComponent(target.thing));
+        return wm?.canManage ? { kind: "settings" } : { kind: "denied" };
+      } catch {
+        return { kind: "denied" };
+      }
+    }
+    const kindOwn = _thingViewMap.get(row.kind || "") ?? [];
+    const ifaceOwn = row.implements ? (_ifaceViewMap.get(row.implements) ?? []) : [];
+    const ordered = orderThing({ asked: options.asked, opensWith: row.view || undefined, kindOwn, ifaceOwn });
+    if (ordered.kind === "view") return { kind: "view", of: "thing", entry: ordered.entry as HostedEntry };
+    return { kind: "settings" };
+  }
+  if (target.kind === "person") {
+    const ordered = orderParty({ asked: options.asked, views: Array.from(_personViewMap.values()) });
+    return ordered.kind === "view" ? { kind: "view", of: "person", entry: ordered.entry } : { kind: "none" };
+  }
+  const ordered = orderParty({ asked: options.asked, views: Array.from(_groupViewMap.values()) });
+  return ordered.kind === "view" ? { kind: "view", of: "group", entry: ordered.entry } : { kind: "none" };
+}
+
+export async function resolveViewChoices(target: LocateTarget, where: ViewWhere): Promise<readonly ViewChoiceItem[] | undefined> {
+  const wsReg = getRegisteredWorkspaceViews();
+  if (target.kind === "workspace") {
+    try {
+      const snap = await apiFetch<any>("/api/things/workspaces?workspace=" + encodeURIComponent(target.workspace || ""));
+      const info = snap?.info;
+      if (!info || info.present === false) return undefined;
+      const choices = workspaceChoices({ kindOwn: [], forKind: wsReg.byKind.get(info.kind || "") ?? [], forEvery: wsReg.every }, where);
+      return [...choices.map((e) => ({ kind: "view" as const, view: e.id, title: e.title })), { kind: "settings" as const }];
+    } catch {
+      return undefined;
+    }
+  }
+  const loc = await locateTarget(target);
+  if (loc.kind !== "ready") return undefined;
+  if (target.kind === "thing") {
+    const row: any = loc.row;
+    if (!row) return undefined;
+    if (row.letIn === false) {
+      try {
+        const wm = await apiFetch<any>("/api/things/who-may?workspace=" + encodeURIComponent(target.workspace) + "&thing=" + encodeURIComponent(target.thing));
+        return wm?.canManage ? [{ kind: "settings" as const }] : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    const choices = thingChoices({
+      kindOwn: _thingViewMap.get(row.kind || "") ?? [],
+      ifaceOwn: row.implements ? (_ifaceViewMap.get(row.implements) ?? []) : [],
+    });
+    return [...choices.map((e) => ({ kind: "view" as const, view: e.id, title: e.title })), { kind: "settings" as const }];
+  }
+  if (target.kind === "person") {
+    return Array.from(_personViewMap.values()).map((e) => ({ kind: "view" as const, view: e.view, title: e.title }));
+  }
+  return Array.from(_groupViewMap.values()).map((e) => ({ kind: "view" as const, view: e.view, title: e.title }));
+}
+
+// Upstream: apps/p4/plugins/things/hosted-view.tsx:19-71 (HostedViewPart, HostedShown, Picked).
+export function mountHostedView(
+  container: HTMLElement,
+  props: {
+    readonly target: LocateTarget;
+    readonly view: string;
+    readonly piece: readonly string[];
+    readonly onPiece: OnPiece;
+  }
+): () => void {
+  let disposed = false;
+  let innerCleanup: (() => void) | undefined;
+  container.innerHTML = "";
+  container.dataset.thingsHostedView = props.view;
+  void (async () => {
+    const pick = await resolveViewOrder(props.target, { where: "tab", asked: props.view });
+    if (disposed) return;
+    container.innerHTML = "";
+    if (pick.kind === "view" && pick.entry.view === props.view) {
+      const route = createHostedRoute(pick.entry.route, props.piece, props.onPiece);
+      const renderProps: HostedViewRenderProps = {
+        workspace: props.target.workspace,
+        thing: props.target.kind === "thing" ? props.target.thing : undefined,
+        person: props.target.kind === "person" ? props.target.person : undefined,
+        group: props.target.kind === "group" ? props.target.group : undefined,
+        route,
+      };
+      runInHostedView(() => {
+        const c = pick.entry.render(container, renderProps);
+        if (typeof c === "function") innerCleanup = c;
+      });
+    } else if (pick.kind === "none") {
+      container.append(createNoView());
+    } else {
+      container.append(createNotAvailable());
+    }
+  })();
+  return () => {
+    disposed = true;
+    try { innerCleanup?.(); } catch {}
+  };
+}
+
+// Upstream: apps/p4/plugins/things/view-host.ts:45-240 (ViewHostProvider, PageHost, openTarget, openWorkspace, cancel, refuse).
+export interface ViewHost {
+  openTarget(target: LocateTarget, face?: RouteFace): void;
+}
+const _viewHostStack: ViewHost[] = [];
+
+export class PageViewHost implements ViewHost {
+  private _shownPath: readonly LocatePathRow[] = [];
+  private _shownApp: RegisteredAppView | undefined;
+  private _screen = "";
+  private _pending: AbortController | null = null;
+  private _refusedScreen: string | undefined;
+  private _listeners = new Set<() => void>();
+  private _navigate: (url: string) => void;
+
+  constructor(navigateFn?: (url: string) => void) {
+    this._navigate = navigateFn ?? ((url: string) => {
+      try { window.history.pushState({}, "", url); } catch {}
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  }
+
+  bindShown(path: readonly LocatePathRow[], app: RegisteredAppView | undefined, screen: string): void {
+    if (screen !== this._screen) this._cancel();
+    this._shownPath = path;
+    this._shownApp = app;
+    this._screen = screen;
+    if (this._refusedScreen !== undefined && this._refusedScreen !== screen) {
+      this._setRefused(undefined);
+    }
+  }
+
+  isRefused(): boolean {
+    return this._refusedScreen !== undefined && this._refusedScreen === this._screen;
+  }
+
+  subscribe(fn: () => void): () => void {
+    this._listeners.add(fn);
+    return () => { this._listeners.delete(fn); };
+  }
+
+  openTarget = (target: LocateTarget, face?: RouteFace): void => {
+    this._open(target, { kind: "face", face: face ?? { kind: "none" } });
+  };
+
+  openWorkspace = (workspace: string): void => {
+    this._open({ kind: "workspace", workspace }, { kind: "leave" });
+  };
+
+  private _open(target: LocateTarget, opening: { kind: "face"; face: RouteFace } | { kind: "leave" }): void {
+    this._cancel();
+    const at = this._shownPath.findIndex((r) => r.id === target.workspace);
+    if (at !== -1) {
+      const sub = this._shownPath.slice(0, at + 1);
+      this._navigate(targetPathOf(sub.map((r) => r.id), target, this._faceOf(target, sub, opening)));
+      return;
+    }
+    const stop = new AbortController();
+    this._pending = stop;
+    const screenAtStart = this._screen;
+    const onPop = () => { if (this._pending === stop) this._cancel(); };
+    window.addEventListener("popstate", onPop, { once: true, signal: stop.signal });
+    void locateTarget(target).then((loc) => {
+      if (stop.signal.aborted) return;
+      this._pending = null;
+      stop.abort();
+      if (loc.kind !== "ready" || !loc.path || loc.path.length === 0) {
+        this._setRefused(screenAtStart);
+      } else {
+        this._navigate(targetPathOf(loc.path.map((r) => r.id), target, this._faceOf(target, loc.path, opening)));
+      }
+    }).catch(() => {
+      if (stop.signal.aborted) return;
+      this._pending = null;
+      stop.abort();
+    });
+  }
+
+  private _faceOf(target: LocateTarget, path: readonly LocatePathRow[], opening: { kind: "face"; face: RouteFace } | { kind: "leave" }): RouteFace {
+    if (opening.kind === "leave") return { kind: "none" };
+    const f = opening.face;
+    if (f.kind === "settings") {
+      return target.kind === "workspace" || target.kind === "thing" ? { kind: "settings" } : { kind: "none" };
+    }
+    if (f.kind === "app") return f;
+    return this._shownApp && keepsApp(this._shownApp, path) ? { kind: "app", app: this._shownApp.id } : f;
+  }
+
+  private _setRefused(screen: string | undefined): void {
+    this._refusedScreen = screen;
+    for (const fn of this._listeners) fn();
+  }
+
+  private _cancel(): void {
+    this._pending?.abort();
+    this._pending = null;
+  }
+}
+
+export const pageViewHost = new PageViewHost();
+export function getViewHost(): ViewHost {
+  return _viewHostStack.length > 0 ? _viewHostStack[_viewHostStack.length - 1]! : pageViewHost;
+}
+export function withViewHost<T>(host: ViewHost, fn: () => T): T {
+  _viewHostStack.push(host);
+  try {
+    return fn();
+  } finally {
+    _viewHostStack.pop();
+  }
+}
+
+// Upstream: apps/p4/plugins/things/use-view-order.ts:226-239 (useOpenThing).
+export function openThingViaViewHost(
+  workspace: string,
+  thing: string,
+  row: { readonly kind: string; readonly implements?: string; readonly view?: string | null }
+): void {
+  const kindOwn = _thingViewMap.get(row.kind || "") ?? [];
+  const ifaceOwn = row.implements ? (_ifaceViewMap.get(row.implements) ?? []) : [];
+  const ordered = orderThing({ opensWith: row.view || undefined, kindOwn, ifaceOwn });
+  getViewHost().openTarget(
+    { kind: "thing", workspace, thing },
+    ordered.kind === "view" ? { kind: "view", view: ordered.entry.id } : { kind: "settings" }
+  );
+}
+
+// Upstream: apps/p4/plugins/things/page-view.tsx:32-139 (PageViewPart with app keep-alive & denied-in-app retention).
+export interface PageViewAppState {
+  readonly kind: "app";
+  readonly app: RegisteredAppView;
+  readonly target?: LocateTarget;
+  readonly path: readonly LocatePathRow[];
+  readonly piece: readonly string[];
+  readonly render: (container: HTMLElement, route: ViewRoute<unknown>) => void | (() => void);
+}
+export type PageViewState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "denied"; readonly refused?: boolean; readonly routeTarget?: LocateTarget; readonly routePath?: readonly string[]; readonly routeApp?: string; readonly routePiece?: readonly string[] }
+  | { readonly kind: "me" | "unknown" | "nothing" }
+  | PageViewAppState
+  | { readonly kind: "target"; readonly target: LocateTarget; readonly path: readonly LocatePathRow[]; readonly face: RouteFace; readonly pick: ResolvedViewPick; readonly piece: readonly string[] };
+
+export class PageViewController {
+  private _kept: PageViewAppState | undefined;
+  private _keptKey = "";
+  private _cleanup: (() => void) | undefined;
+  private _apps: RegisteredAppsTable = composeApps([]);
+  private _container: HTMLElement;
+  private _onStep: (url: string, how: "push" | "replace") => void;
+
+  constructor(container: HTMLElement, onStep?: (url: string, how: "push" | "replace") => void) {
+    this._container = container;
+    this._onStep = onStep ?? ((url, how) => {
+      try {
+        if (how === "push") window.history.pushState({}, "", url);
+        else window.history.replaceState({}, "", url);
+      } catch {}
+      if (how === "push") window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  }
+
+  setApps(apps: RegisteredAppsTable): void {
+    this._apps = apps;
+  }
+
+  render(page: PageViewState): void {
+    const sameTarget = (a?: LocateTarget, b?: LocateTarget): boolean => {
+      if (!a || !b || a.kind !== b.kind || a.workspace !== b.workspace) return false;
+      if (a.kind === "thing" && b.kind === "thing") return a.thing === b.thing;
+      if (a.kind === "person" && b.kind === "person") return a.person === b.person;
+      if (a.kind === "group" && b.kind === "group") return a.group === b.group;
+      return true;
+    };
+    const inApp =
+      page.kind === "denied" &&
+      !page.refused &&
+      this._kept !== undefined &&
+      page.routeApp === this._kept.app.id &&
+      sameTarget(this._kept.target, page.routeTarget) &&
+      sameSegments(this._kept.path.map((r) => r.id), page.routePath ?? []) &&
+      sameSegments(this._kept.piece, page.routePiece ?? []);
+
+    if (page.kind === "app") this._kept = page;
+    else if (page.kind !== "loading" && !inApp) this._kept = undefined;
+
+    const still = this._kept !== undefined && this._apps.byId.get(this._kept.app.id) === this._kept.app;
+
+    if (page.kind === "loading") {
+      if (still && this._kept) {
+        this._mountApp(this._kept);
+      } else {
+        this._clear();
+      }
+      return;
+    }
+    if (page.kind === "me" || page.kind === "unknown" || page.kind === "nothing") {
+      this._clear();
+      return;
+    }
+    if (page.kind === "denied") {
+      if (inApp && still && this._kept) {
+        this._mountApp(this._kept);
+      } else {
+        this._clear();
+        this._container.append(createNotAvailable());
+      }
+      return;
+    }
+    if (page.kind === "app") {
+      this._mountApp(page);
+      return;
+    }
+    // target
+    this._clear();
+    if (page.pick.kind === "view") {
+      const ids = page.path.map((r) => r.id);
+      const viewId = page.face.kind === "view" ? page.face.view : page.pick.entry.view;
+      const route = createHostedRoute(page.pick.entry.route, page.piece, (nextPiece, how) => {
+        this._onStep(targetPathOf(ids, page.target, { kind: "view", view: viewId }, nextPiece), how);
+      });
+      const c = page.pick.entry.render(this._container, {
+        workspace: page.target.workspace,
+        thing: page.target.kind === "thing" ? page.target.thing : undefined,
+        person: page.target.kind === "person" ? page.target.person : undefined,
+        group: page.target.kind === "group" ? page.target.group : undefined,
+        route,
+      });
+      if (typeof c === "function") this._cleanup = c;
+    } else if (page.pick.kind === "settings" && (page.target.kind === "workspace" || page.target.kind === "thing")) {
+      openSettingsSheet({ target: page.target });
+    } else if (page.pick.kind === "none") {
+      this._container.append(createNoView());
+    } else {
+      this._container.append(createNotAvailable());
+    }
+  }
+
+  dispose(): void {
+    this._clear();
+    this._kept = undefined;
+  }
+
+  private _mountApp(appPage: PageViewAppState): void {
+    const key = appPage.app.id + "::" + appPage.path.map((r) => r.id).join("/") + "::" + appPage.piece.join("/");
+    if (this._keptKey === key && this._container.childElementCount > 0) return;
+    this._clear();
+    this._keptKey = key;
+    const ids = appPage.path.map((r) => r.id);
+    const route = createHostedRoute(undefined, appPage.piece, (nextPiece, how) => {
+      const url = appPage.target
+        ? targetPathOf(ids, appPage.target, { kind: "app", app: appPage.app.id }, nextPiece)
+        : "/?app=" + encodeURIComponent(appPage.app.id);
+      this._onStep(url, how);
+    });
+    const c = appPage.render(this._container, route);
+    if (typeof c === "function") this._cleanup = c;
+  }
+
+  private _clear(): void {
+    this._keptKey = "";
+    try { this._cleanup?.(); } catch {}
+    this._cleanup = undefined;
+    this._container.innerHTML = "";
+  }
+}
+
+// Upstream: apps/p4/plugins/things/folded-rows.tsx:20-76 (FoldedRows with comparator sort, Hidden fold, More button, loading/failed/empty states).
+export type FoldedRowsHold<R> =
+  | { readonly kind: "loading" }
+  | { readonly kind: "denied" }
+  | { readonly kind: "failed"; readonly error: string }
+  | { readonly kind: "ready"; readonly rows: readonly R[] };
+
+export function createFoldedRows<R>(opts: {
+  readonly hold: FoldedRowsHold<R>;
+  readonly order?: (a: R, b: R) => number;
+  readonly hidden: (row: R) => boolean;
+  readonly render: (row: R) => HTMLElement;
+  readonly empty?: string;
+  readonly marker: string;
+  readonly more?: { readonly moreAfter: boolean; more: () => Promise<void> };
+}): HTMLElement | null {
+  if (opts.hold.kind === "failed") {
+    const err = createActionError();
+    err.set(opts.hold.error || "Something went wrong.");
+    return err.el;
+  }
+  if (opts.hold.kind !== "ready") return null;
+  const sorted = opts.order ? [...opts.hold.rows].sort(opts.order) : [...opts.hold.rows];
+  if (sorted.length === 0) {
+    if (!opts.empty) return null;
+    const p = document.createElement("p");
+    p.className = "pg-things-faded";
+    p.textContent = opts.empty;
+    return p;
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "pg-things-fields";
+  wrap.dataset.thingsRows = opts.marker;
+
+  const shownUl = document.createElement("ul");
+  shownUl.className = "pg-things-rows";
+  const folded: R[] = [];
+  for (const row of sorted) {
+    if (opts.hidden(row)) folded.push(row);
+    else shownUl.append(opts.render(row));
+  }
+  wrap.append(shownUl);
+
+  if (folded.length > 0) {
+    const det = document.createElement("details");
+    det.dataset.thingsHiddenFold = opts.marker;
+    const sum = document.createElement("summary");
+    sum.className = "pg-things-fold-summary";
+    const chev = document.createElement("span");
+    chev.className = "pg-things-fold-chev";
+    chev.textContent = "▸";
+    sum.append(chev, "Hidden");
+    const hidUl = document.createElement("ul");
+    hidUl.className = "pg-things-rows";
+    for (const row of folded) hidUl.append(opts.render(row));
+    det.append(sum, hidUl);
+    wrap.append(det);
+  }
+
+  const moreErr = createActionError();
+  if (opts.more?.moreAfter) {
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "pg-btn-secondary";
+    moreBtn.dataset.thingsMore = opts.marker;
+    moreBtn.textContent = "More";
+    moreBtn.onclick = async () => {
+      moreBtn.disabled = true;
+      moreErr.clear();
+      try {
+        await opts.more!.more();
+      } catch (e: any) {
+        moreErr.set(e?.message || "Could not load more.");
+        moreBtn.disabled = false;
+      }
+    };
+    wrap.append(moreBtn);
+  }
+  wrap.append(moreErr.el);
+  return wrap;
+}
+
+// Upstream: apps/p4/plugins/things/manage-dialog.tsx:11-31 (ManageDialog part="what" & part="share").
+export function openManageDialog(opts: {
+  readonly workspace: string;
+  readonly part: "what" | "share";
+  readonly thing?: string;
+  readonly triggerEl?: HTMLElement | null;
+  readonly onChanged?: () => void;
+}): void {
+  if (opts.part === "share") {
+    openWhoMaySheet(opts.workspace, opts.thing || opts.workspace, "Who may", opts.triggerEl);
+    return;
+  }
+  const narrow = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)").matches : window.innerWidth < 768;
+  const wrap = document.createElement("div");
+  wrap.className = "pg-things-part";
+  wrap.dataset.thingsManage = "what";
+  const body = document.createElement("div");
+  body.className = "pg-things-fields";
+  const errHandle = createActionError();
+  wrap.append(errHandle.el, body);
+  let disposed = false;
+
+  const load = async () => {
+    errHandle.clear();
+    try {
+      const qs = opts.workspace ? "?workspace=" + encodeURIComponent(opts.workspace) : "";
+      const snap = await apiFetch<any>("/api/things/managed" + qs);
+      if (disposed) return;
+      body.innerHTML = "";
+      const head = document.createElement("div");
+      head.className = "pg-things-btn-row";
+      if (snap.canHide) {
+        const lbl = document.createElement("label");
+        lbl.className = "pg-things-check-row";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.dataset.thingsShowsThings = "";
+        cb.checked = Boolean(snap.showsThings);
+        cb.onchange = async () => {
+          cb.disabled = true;
+          errHandle.clear();
+          try {
+            await apiFetch("/api/things/managed", {
+              method: "PATCH",
+              body: JSON.stringify({ workspace: snap.workspace, showsThings: cb.checked }),
+            });
+            opts.onChanged?.();
+            await load();
+          } catch (e: any) {
+            cb.checked = !cb.checked;
+            errHandle.set(e?.message || "Failed to update.");
+            cb.disabled = false;
+          }
+        };
+        lbl.append(cb, "Show things from above");
+        head.append(lbl);
+      }
+      if (snap.canAdd) {
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "pg-btn-secondary";
+        addBtn.dataset.thingsAdd = "";
+        addBtn.textContent = "Add";
+        addBtn.onclick = () => openAddThingSheet({
+          workspace: snap.workspace,
+          workspaceName: snap.name,
+          triggerEl: addBtn,
+          onAdded: () => { opts.onChanged?.(); void load(); },
+        });
+        head.append(addBtn);
+      }
+      body.append(head);
+
+      const renderThingRow = (row: any): HTMLElement => {
+        const li = document.createElement("li");
+        li.className = "pg-things-row";
+        if (narrow) li.dataset.narrow = "";
+        li.dataset.thingsRow = row.id;
+        if (row.letIn === false) li.dataset.thingsBare = "";
+        if (row.hidden) li.dataset.thingsHidden = "";
+
+        const label = nameOfThing(row.kind, row.name);
+        const canOpen = row.letIn !== false;
+        const canShare = row.letIn === false && snap.canManage;
+        if (canOpen || canShare) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pg-things-link-btn";
+          btn.dataset.thingsOpen = row.id;
+          btn.textContent = label;
+          btn.onclick = () => {
+            if (canShare) {
+              openManageDialog({ workspace: snap.workspace, part: "share", thing: row.id, triggerEl: btn });
+            } else {
+              openThingViaViewHost(snap.workspace, row.id, { kind: row.kind, view: row.view });
+            }
+          };
+          li.append(btn);
+        } else {
+          const span = document.createElement("span");
+          span.className = "pg-things-faded";
+          span.textContent = label;
+          li.append(span);
+        }
+        if (row.fixed) {
+          const lock = document.createElement("span");
+          lock.dataset.thingsFixed = row.id;
+          lock.setAttribute("aria-label", "Fixed");
+          lock.textContent = "🔒";
+          li.append(lock);
+        }
+        if (row.letIn === false) {
+          const tag = document.createElement("span");
+          tag.className = "pg-things-faded";
+          tag.textContent = "Not let in";
+          li.append(tag);
+        }
+        if (row.from) {
+          const from = document.createElement("span");
+          from.className = "pg-things-faded";
+          from.dataset.thingsFrom = "above";
+          from.textContent = "from " + row.from;
+          li.append(from);
+        }
+        if (!row.here && snap.canHide) {
+          const hideCb = document.createElement("input");
+          hideCb.type = "checkbox";
+          hideCb.dataset.thingsHide = row.id;
+          hideCb.setAttribute("aria-label", "Shown here");
+          hideCb.checked = !row.hidden;
+          hideCb.onchange = async () => {
+            hideCb.disabled = true;
+            try {
+              await apiFetch("/api/things/managed", {
+                method: "PATCH",
+                body: JSON.stringify({ workspace: snap.workspace, thingId: row.id, shown: hideCb.checked }),
+              });
+              opts.onChanged?.();
+              await load();
+            } catch (e: any) {
+              hideCb.checked = !hideCb.checked;
+              errHandle.set(e?.message || "Failed to update.");
+              hideCb.disabled = false;
+            }
+          };
+          li.append(hideCb);
+        }
+        return li;
+      };
+
+      const hereRows = createFoldedRows({
+        hold: { kind: "ready", rows: Array.isArray(snap.here) ? snap.here : [] },
+        order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
+        hidden: (r: any) => Boolean(r.hidden),
+        render: renderThingRow,
+        empty: "Nothing here yet.",
+        marker: "here",
+      });
+      if (hereRows) body.append(hereRows);
+
+      const aboveRows = createFoldedRows({
+        hold: { kind: "ready", rows: Array.isArray(snap.above) ? snap.above : [] },
+        order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
+        hidden: (r: any) => Boolean(r.hidden),
+        render: renderThingRow,
+        marker: "above",
+      });
+      if (aboveRows) body.append(aboveRows);
+    } catch (e: any) {
+      if (disposed) return;
+      body.innerHTML = "";
+      if (e?.status === 403 || e?.status === 404) {
+        body.append(createNotAvailable());
+      } else {
+        const failed = createFoldedRows({
+          hold: { kind: "failed", error: e?.message || "Failed to load things." },
+          hidden: () => false,
+          render: () => document.createElement("li"),
+          marker: "here",
+        });
+        if (failed) body.append(failed);
+      }
+    }
+  };
+  openSheetFrame({ title: "What is here", children: wrap, triggerEl: opts.triggerEl, onClose: () => { disposed = true; } });
+  void load();
 }
 
 // Upstream: apps/p4/plugins/things/who-may.ts:95-98 (toggled).
@@ -4662,14 +5569,28 @@ export function openSettingsSheet(opts: {
                 { value: "coding", label: "Coding" },
                 { value: "admin", label: "Super Admin" },
               ];
-              for (const vo of viewOptions) {
-                const opt = document.createElement("option");
-                opt.value = vo.value;
-                opt.textContent = vo.label;
-                opt.dataset.thingsView = vo.value;
-                if ((info.view || "") === vo.value) opt.selected = true;
-                sel.append(opt);
-              }
+              const populateOptions = (extra: Array<{ value: string; label: string }>) => {
+                sel.innerHTML = "";
+                const seen = new Set<string>();
+                for (const vo of [...viewOptions, ...extra]) {
+                  if (seen.has(vo.value)) continue;
+                  seen.add(vo.value);
+                  const opt = document.createElement("option");
+                  opt.value = vo.value;
+                  opt.textContent = vo.label;
+                  opt.dataset.thingsView = vo.value;
+                  if ((info.view || "") === vo.value) opt.selected = true;
+                  sel.append(opt);
+                }
+              };
+              populateOptions([]);
+              void resolveViewChoices({ kind: "workspace", workspace: info.workspace }, "page").then((choices) => {
+                if (disposed || !choices) return;
+                const extra = choices
+                  .filter((c): c is { readonly kind: "view"; readonly view: string; readonly title: string } => c.kind === "view")
+                  .map((c) => ({ value: c.view, label: c.title }));
+                populateOptions(extra);
+              });
               sel.onchange = async () => {
                 gErr.clear();
                 try {
@@ -4984,6 +5905,80 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
         body.append(addPartyBtn);
       }
 
+      const narrow = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.99rem)").matches : window.innerWidth < 768;
+      const regularCols = cols.filter((c: any) => c.kind !== "make");
+      const makeCols = cols.filter((c: any) => c.kind === "make");
+      let activePopover: HTMLElement | null = null;
+      const closePopover = () => {
+        if (activePopover) {
+          activePopover.remove();
+          activePopover = null;
+        }
+      };
+
+      const makeCellBtn = (line: any, cell: any, label: string): HTMLButtonElement => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pg-btn-secondary pg-things-cell";
+        btn.setAttribute("aria-label", label);
+        btn.dataset.look = cell.local === "withheld" ? "withheld" : cell.local === "given" ? "given" : (cell.effective ? "inherited" : "empty");
+        btn.textContent = cell.local === "withheld" ? "✕" : (cell.effective ? "✓" : "·");
+        btn.disabled = !snap.canManage;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          errHandle.clear();
+          const nextVal = cell.local === "none" ? "given" : (cell.local === "given" ? "withheld" : "none");
+          try {
+            await apiFetch("/api/things/who-may", {
+              method: "PUT",
+              body: JSON.stringify({ workspace: snap.workspace, thing: snap.thing, party: line.party, tick: cell.tick, value: nextVal }),
+            });
+            closePopover();
+            await load();
+          } catch (e: any) {
+            errHandle.set(e?.message || "Could not update permission.");
+            btn.disabled = false;
+          }
+        };
+        return btn;
+      };
+
+      const buildMakeGrants = (line: any): HTMLElement => {
+        const grants = document.createElement("div");
+        grants.className = "pg-things-fields";
+        const cellByTick = new Map<string, any>();
+        for (const c of (line.cells || [])) cellByTick.set(c.tick, c);
+        const interfaces: Record<string, any> = snap.interfaces || {};
+        const kinds: Record<string, any> = snap.kinds || {};
+        const titleOf = (of: string) => of === "" ? "Anything" : nameOfKind(of);
+        const faces = makeCols.filter((c: any) => c.of && interfaces[c.of] !== undefined);
+        const under = (face: string) => makeCols.filter((c: any) => c.of && kinds[c.of]?.implements === face);
+        const placed = new Set<string>();
+        for (const f of faces) {
+          placed.add(f.tick);
+          for (const u of under(f.of)) placed.add(u.tick);
+        }
+        const rest = makeCols.filter((c: any) => c.of !== "" && !placed.has(c.tick));
+        const addGrantRow = (col: any, nested: boolean) => {
+          const row = document.createElement("div");
+          row.className = "pg-things-row";
+          row.dataset.thingsMakeGrant = col.tick;
+          const lbl = document.createElement("span");
+          lbl.className = nested ? "pg-things-nested" : "";
+          lbl.textContent = titleOf(col.of || "");
+          const cell = cellByTick.get(col.tick) || { tick: col.tick, local: "none", effective: false };
+          row.append(lbl, makeCellBtn(line, cell, titleOf(col.of || "")));
+          grants.append(row);
+        };
+        for (const col of makeCols.filter((c: any) => !c.of)) addGrantRow(col, false);
+        for (const f of faces) {
+          addGrantRow(f, false);
+          for (const u of under(f.of)) addGrantRow(u, true);
+        }
+        for (const col of rest) addGrantRow(col, false);
+        return grants;
+      };
+
       const tbl = document.createElement("table");
       tbl.className = "pg-me-table";
       const thead = document.createElement("thead");
@@ -4991,53 +5986,96 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
       const h0 = document.createElement("th");
       h0.textContent = "Party";
       hr.append(h0);
-      for (const c of cols) {
+      for (const c of regularCols) {
         const th = document.createElement("th");
         th.textContent = c.tick;
         hr.append(th);
+      }
+      if (makeCols.length > 0) {
+        const thM = document.createElement("th");
+        thM.textContent = "Make";
+        hr.append(thM);
       }
       thead.append(hr);
       const tbody = document.createElement("tbody");
       for (const line of allLines) {
         const tr = document.createElement("tr");
         const tdP = document.createElement("td");
-        tdP.textContent = line.name || line.partyKey;
+        const partyLabel = partyLabelOf(line.party, line.name || "");
+        tdP.textContent = partyLabel;
         tr.append(tdP);
-        for (const cell of (line.cells || [])) {
+        const cellByTick = new Map<string, any>();
+        for (const c of (line.cells || [])) cellByTick.set(c.tick, c);
+        for (const col of regularCols) {
           const td = document.createElement("td");
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "pg-btn-secondary";
-          btn.dataset.look = cell.local === "withheld" ? "withheld" : cell.local === "given" ? "given" : (cell.effective ? "inherited" : "empty");
-          btn.textContent = cell.local === "withheld" ? "✕" : (cell.effective ? "✓" : "·");
-          btn.disabled = !snap.canManage;
-          btn.onclick = async () => {
-            btn.disabled = true;
-            errHandle.clear();
-            const nextVal = cell.local === "none" ? "given" : (cell.local === "given" ? "withheld" : "none");
-            try {
-              await apiFetch("/api/things/who-may", {
-                method: "PUT",
-                body: JSON.stringify({ workspace: snap.workspace, thing: snap.thing, party: line.party, tick: cell.tick, value: nextVal }),
-              });
-              await load();
-            } catch (e: any) {
-              errHandle.set(e?.message || "Could not update permission.");
-              btn.disabled = false;
+          const cell = cellByTick.get(col.tick) || { tick: col.tick, local: "none", effective: false };
+          td.append(makeCellBtn(line, cell, col.tick));
+          tr.append(td);
+        }
+        if (makeCols.length > 0) {
+          const tdM = document.createElement("td");
+          const anyCol = makeCols.find((c: any) => !c.of);
+          const allOn = Boolean(anyCol && cellByTick.get(anyCol.tick)?.effective);
+          const someOn = makeCols.some((c: any) => Boolean(cellByTick.get(c.tick)?.effective));
+          const summary = allOn ? "All" : someOn ? "Some" : "None";
+          const mBtn = document.createElement("button");
+          mBtn.type = "button";
+          mBtn.className = "pg-btn-secondary";
+          mBtn.dataset.thingsMake = line.partyKey;
+          mBtn.textContent = summary + " ▸";
+          mBtn.onclick = () => {
+            closePopover();
+            const grantsEl = buildMakeGrants(line);
+            if (narrow) {
+              const sWrap = document.createElement("div");
+              sWrap.dataset.thingsMakeGrants = line.partyKey;
+              sWrap.append(grantsEl);
+              openSheetFrame({ title: "Make for " + partyLabel, children: sWrap, triggerEl: mBtn, onClose: () => {} });
+            } else {
+              const pop = document.createElement("div");
+              pop.className = "pg-things-make-popover";
+              pop.dataset.thingsMakeGrants = line.partyKey;
+              const pTitle = document.createElement("h4");
+              pTitle.className = "pg-things-make-title";
+              pTitle.textContent = "Make for " + partyLabel;
+              const closeBtn = document.createElement("button");
+              closeBtn.type = "button";
+              closeBtn.className = "pg-btn-secondary";
+              closeBtn.textContent = "Done";
+              closeBtn.onclick = closePopover;
+              pop.append(pTitle, grantsEl, closeBtn);
+              const rect = mBtn.getBoundingClientRect();
+              pop.style.left = Math.max(8, Math.min(window.innerWidth - 280, rect.left)) + "px";
+              pop.style.top = Math.max(8, Math.min(window.innerHeight - 260, rect.bottom + 4)) + "px";
+              document.body.append(pop);
+              activePopover = pop;
             }
           };
-          td.append(btn);
-          tr.append(td);
+          tdM.append(mBtn);
+          tr.append(tdM);
         }
         tbody.append(tr);
       }
       tbl.append(thead, tbody);
       body.append(tbl);
     } catch (e: any) {
-      errHandle.set(e?.message || "Failed to load permissions.");
+      if (e?.status === 403 || e?.status === 404) {
+        body.innerHTML = "";
+        body.append(createNotAvailable());
+      } else {
+        errHandle.set(e?.message || "Failed to load permissions.");
+      }
     }
   };
-  openSheetFrame({ title: title || "Who may", children: wrap, triggerEl, onClose: () => { disposed = true; } });
+  openSheetFrame({
+    title: title || "Who may",
+    children: wrap,
+    triggerEl,
+    onClose: () => {
+      disposed = true;
+      document.querySelectorAll(".pg-things-make-popover").forEach((el) => el.remove());
+    },
+  });
   void load();
 }
 
@@ -5351,11 +6389,70 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
             const rm = document.createElement("button");
             rm.type = "button";
             rm.className = "pg-btn-secondary";
+            rm.dataset.thingsTakeOut = p.partyKey;
             rm.textContent = "Take out";
+            const doTakeOut = async () => {
+              await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, action: "takeOut", party: p.party }) });
+              await load();
+            };
             rm.onclick = async () => {
+              if (p.guests && p.party?.kind === "group" && p.party?.group) {
+                // Upstream: apps/p4/plugins/things/who-is-here.tsx:309-342 (TakeOutGuests confirm SheetFrame).
+                const gWrap = document.createElement("div");
+                gWrap.className = "pg-things-fields";
+                gWrap.dataset.thingsTakeOutGuests = "";
+                const countP = document.createElement("p");
+                countP.className = "pg-things-faded";
+                const gErr = createActionError();
+                const row = document.createElement("div");
+                row.className = "pg-things-btn-row";
+                const goBtn = document.createElement("button");
+                goBtn.type = "button";
+                goBtn.className = "pg-things-btn-danger";
+                goBtn.dataset.thingsTakeOutGuestsGo = "";
+                goBtn.textContent = "Take out";
+                goBtn.disabled = true;
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "pg-btn-secondary";
+                cancelBtn.dataset.thingsTakeOutGuestsCancel = "";
+                cancelBtn.textContent = "Cancel";
+                row.append(goBtn, cancelBtn);
+                gWrap.append(countP, gErr.el, row);
+                let gSheet: SheetFrameHandle | null = null;
+                cancelBtn.onclick = () => gSheet?.close();
+                goBtn.onclick = async () => {
+                  goBtn.disabled = true;
+                  gErr.clear();
+                  try {
+                    await doTakeOut();
+                    gSheet?.close();
+                  } catch (e: any) {
+                    gErr.set(e?.message || "Could not remove Guests.");
+                    goBtn.disabled = false;
+                  }
+                };
+                gSheet = openSheetFrame({ title: "Take out Guests", children: gWrap, triggerEl: rm, onClose: () => {} });
+                try {
+                  const gInfo = await apiFetch<any>("/api/things/groups/" + encodeURIComponent(p.party.group));
+                  const members: any[] = Array.isArray(gInfo?.group?.members) ? gInfo.group.members : (Array.isArray(gInfo?.members) ? gInfo.members : []);
+                  const distinct = new Set(members.map((m: any) => String(m.person || m.id || ""))).size;
+                  countP.dataset.thingsTakeOutGuestsCount = String(distinct);
+                  countP.textContent = distinct === 1
+                    ? "1 guest is in this group. Taking out Guests removes their access here and guest links stop working."
+                    : (distinct + " guests are in this group. Taking out Guests removes their access here and guest links stop working.");
+                  goBtn.disabled = false;
+                } catch (e: any) {
+                  if (e?.status === 403 || e?.status === 404) {
+                    gErr.set("You can't see who is in this group.");
+                  } else {
+                    gErr.set(e?.message || "Could not load Guests.");
+                  }
+                }
+                return;
+              }
               try {
-                await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, action: "takeOut", party: p.party }) });
-                await load();
+                await doTakeOut();
               } catch (e: any) { errHandle.set(e?.message || "Could not remove."); }
             };
             td2.append(rm);
@@ -9142,13 +10239,28 @@ function createPiggyShell(): PiggyShell & {
       hostEl.dataset.paneId = node.id;
       body.appendChild(hostEl);
       try {
-        const cleanup = chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName });
+        const tabHost: piggyWebAPI.ViewHost = {
+          openTarget(target, face) {
+            if (face?.kind === "settings" && (target.kind === "workspace" || target.kind === "thing")) {
+              piggyWebAPI.openSettingsSheet({ target });
+            } else if (target.kind === "person") {
+              piggyWebAPI.openPersonViewSheet(target.workspace, target.person);
+            } else if (target.kind === "group") {
+              piggyWebAPI.openGroupViewSheet(target.workspace, target.group);
+            } else {
+              piggyWebAPI.pageViewHost.openTarget(target, face);
+            }
+          },
+        };
+        const cleanup = piggyWebAPI.runInHostedView(() =>
+          piggyWebAPI.withViewHost(tabHost, () =>
+            chosen.render(hostEl, { shell, state, slot: "inspector", pluginName: chosen.pluginName })
+          )
+        );
         if (typeof cleanup === "function") renderCleanups.set(cleanupKey, cleanup);
       } catch (err) {
         hostEl.textContent = "Plugin render error (" + chosen.id + "): " + String(err);
       }
-    } else {
-      body.appendChild(piggyWebAPI.createNoView());
     }
 
     leafEl.appendChild(body);
@@ -9438,11 +10550,15 @@ function createPiggyShell(): PiggyShell & {
       const loadAdminTree = async () => {
         try {
           const root = await piggyWebAPI.apiFetch("/api/things/workspaces");
-          if (treeDisposed || !root?.info?.workspace) return;
+          if (treeDisposed) return;
+          if (!root?.info?.workspace) {
+            treeListHost.innerHTML = "";
+            treeListHost.append(piggyWebAPI.createNotAvailable());
+            return;
+          }
           treeKinds = root.workspaceKinds || {};
           clearTreeNodes();
           treeListHost.innerHTML = "";
-
           const ul = document.createElement("ul");
           ul.className = "pg-admin-tree-list";
 
@@ -9509,7 +10625,14 @@ function createPiggyShell(): PiggyShell & {
             ul.append(rootLi);
             treeListHost.append(ul);
           }
-        } catch (err) { console.error("[piggy] loadAdminTree failed:", err); }
+        } catch (err: any) {
+          if (!treeDisposed && (err?.status === 403 || err?.status === 404)) {
+            treeListHost.innerHTML = "";
+            treeListHost.append(piggyWebAPI.createNotAvailable());
+          } else {
+            console.error("[piggy] loadAdminTree failed:", err);
+          }
+        }
       };
 
       renderCleanups.set("adminPane::tree", () => {
@@ -10063,7 +11186,61 @@ function createPiggyShell(): PiggyShell & {
 
 const shell = createPiggyShell();
 (globalThis as any).__piggyShell = shell;
+(globalThis as any).__piggyWebAPI = piggyWebAPI;
 
+// Register built-in Things views into the Things view registries (upstream apps/p4/plugins/things/views.ts, page-registries.ts).
+piggyWebAPI.registerWorkspaceView({
+  view: "things.what",
+  title: "What is here",
+  area: "main",
+  nests: true,
+  plugin: "p4.things",
+  render: (container, props) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pg-btn-secondary";
+    btn.dataset.thingsHostedWhat = props.workspace;
+    btn.textContent = "What is here";
+    btn.onclick = () => piggyWebAPI.openManageDialog({ workspace: props.workspace, part: "what", triggerEl: btn });
+    container.append(btn);
+  },
+});
+piggyWebAPI.registerPersonView({
+  view: "things.person",
+  title: "Person",
+  area: "main",
+  nests: true,
+  plugin: "p4.things",
+  render: (container, props) => {
+    const wrap = document.createElement("div");
+    wrap.dataset.thingsHostedPerson = props.person || "";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pg-btn-secondary";
+    btn.textContent = "Open person";
+    btn.onclick = () => { if (props.person) piggyWebAPI.openPersonViewSheet(props.workspace, props.person, btn); };
+    wrap.append(btn);
+    container.append(wrap);
+  },
+});
+piggyWebAPI.registerGroupView({
+  view: "things.group",
+  title: "Group",
+  area: "main",
+  nests: true,
+  plugin: "p4.things",
+  render: (container, props) => {
+    const wrap = document.createElement("div");
+    wrap.dataset.thingsHostedGroup = props.group || "";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pg-btn-secondary";
+    btn.textContent = "Open group";
+    btn.onclick = () => { if (props.group) piggyWebAPI.openGroupViewSheet(props.workspace, props.group, btn); };
+    wrap.append(btn);
+    container.append(wrap);
+  },
+});
 // Take over Chord's chordFacet registration hook; queued plugin facets are drained inside boot()
 // after remote authentication is verified so plugins do not fire unauthenticated /api/* calls
 // before redirecting to sign-in.

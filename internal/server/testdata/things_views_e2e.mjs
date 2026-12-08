@@ -236,6 +236,58 @@ try {
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-group="${groupId}"] [data-things-member-remove]'))`, "Added member row with Remove button");
   await cdp.eval(`document.querySelector('[data-things-group="${groupId}"] [data-things-member-remove]').click()`);
   await waitFor(cdp, `document.querySelector('[data-things-group="${groupId}"]')?.textContent?.includes('Nobody in this group yet.')`, "Member removed and empty state restored");
+  // Close GroupView sheet.
+  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+
+  // 6. Create and redeem a guest invite on Pi so the Guests group has 1 member, then test TakeOutGuests confirm sheet.
+  const invRes = await fetch(`${baseUrl}/api/things/invites`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspace: piId, role: "guest", uses: "one", note: "test guest", expires: 86400000 }),
+  });
+  if (!invRes.ok) throw new Error(`guest invite failed: ${invRes.status} ${await invRes.text()}`);
+  const invData = await invRes.json();
+  const inviteToken = new URL(invData.url, baseUrl).hash.replace(/^#/, "");
+  const redeemRes = await fetch(`${baseUrl}/_p4/sign-in/invite/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: inviteToken, name: "Guest One" }),
+  });
+  if (!redeemRes.ok) throw new Error(`guest redeem failed: ${redeemRes.status} ${await redeemRes.text()}`);
+  // Re-open Who is here so Guests row is loaded.
+  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-section="who"] button'))`, "Who is here button inside Pi Settings");
+  await cdp.eval(`document.querySelector('[data-things-section="who"] button').click()`);
+  const guestsPartyKey = await waitFor(cdp, `(() => {
+    const btn = Array.from(document.querySelectorAll('[data-things-who-is-here] tr')).find((tr) => tr.textContent?.includes('Everyone who joined by a guest link'))?.querySelector('[data-things-take-out]');
+    return btn ? btn.getAttribute('data-things-take-out') : null;
+  })()`, "Guests row Take out button");
+  await cdp.eval(`document.querySelector('[data-things-take-out="${guestsPartyKey}"]').click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-take-out-guests] [data-things-take-out-guests-count="1"]') && !document.querySelector('[data-things-take-out-guests-go]').disabled)`, "TakeOutGuests confirm sheet with 1 member enabled");
+  await cdp.eval(`document.querySelector('[data-things-take-out-guests-cancel]').click()`);
+  await cdp.eval(`Array.from(document.querySelectorAll('[data-things-who-is-here] button')).find((b) => b.textContent === 'Who may').click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-manage="share"] [data-things-make]'))`, "Who may MakeCell button");
+  await cdp.eval(`document.querySelector('[data-things-manage="share"] [data-things-make]').click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-make-grants] [data-things-make-grant="@make:*"]'))`, "MakeCell popover with @make:* grant");
+  // Close all open sheets.
+  await cdp.eval(`while (document.querySelector('[data-sheet-close]')) { const bs = document.querySelectorAll('[data-sheet-close]'); bs[bs.length - 1].click(); }`);
+
+  // 8. Test ManageDialog(part="what") and FoldedRows via Things inspector tab.
+  await cdp.eval(`(() => {
+    const chip = Array.from(document.querySelectorAll('div[draggable="true"] span')).find((el) => el.textContent?.trim() === 'Things');
+    if (chip) { chip.click(); return; }
+    const sel = document.querySelector('select[title="Add tab to pane"]');
+    if (sel) { sel.value = 'things'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  })()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-open-what]'))`, "Things inspector What is here button");
+  await cdp.eval(`document.querySelector('[data-things-open-what]').click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-manage="what"] [data-things-shows-things]'))`, "ManageDialog(part='what') sheet");
+  await cdp.eval(`document.querySelector('[data-sheet-close]').click()`);
+
+  // 9. Verify WorkspaceSettings Opens with dropdown populates registered views via resolveViewChoices.
+  await cdp.eval(`document.querySelector('[data-things-settings-button="${subId}"]').click()`);
+  await waitFor(cdp, `Boolean(document.querySelector('[data-things-opens-with] option[value="things.what"]'))`, "WorkspaceSettings Opens with includes things.what from resolveViewChoices");
+  await cdp.eval(`document.querySelector('[data-sheet-close]').click()`);
 
   // Collect console/network errors from CDP events.
   for (const ev of cdp.events) {

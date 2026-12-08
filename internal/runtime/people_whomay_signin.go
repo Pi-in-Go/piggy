@@ -128,12 +128,15 @@ func (r *Runtime) RevokeAllSignInsOf(ctx context.Context, personID string) error
 // WhoMaySnapshot is the REST projection of WhoMay
 // (upstream apps/p4/plugins/things/who-may.ts:107-117, who-may-page.ts:48).
 type WhoMaySnapshot struct {
-	Workspace string                `json:"workspace"`
-	Thing     string                `json:"thing"`
-	CanManage bool                  `json:"canManage"`
-	Columns   []things.WhoMayColumn `json:"columns"`
-	Lines     []things.WhoMayLine   `json:"lines"`
-	MoreAfter bool                  `json:"moreAfter"`
+	Workspace      string                               `json:"workspace"`
+	Thing          string                               `json:"thing"`
+	CanManage      bool                                 `json:"canManage"`
+	Columns        []things.WhoMayColumn                `json:"columns"`
+	Lines          []things.WhoMayLine                  `json:"lines"`
+	MoreAfter      bool                                 `json:"moreAfter"`
+	Kinds          map[string]things.KindView           `json:"kinds,omitempty"`
+	WorkspaceKinds map[string]things.WorkspaceKindView  `json:"workspaceKinds,omitempty"`
+	Interfaces     map[string]things.InterfaceOwnerView `json:"interfaces,omitempty"`
 }
 
 // GetWhoMay returns the WhoMay permission matrix for thingID in workspace
@@ -164,13 +167,17 @@ func (r *Runtime) GetWhoMay(caller things.Caller, workspace, thingID string, lim
 			}
 		}
 	}
+	kv := w.KindsView()
 	return WhoMaySnapshot{
-		Workspace: ws,
-		Thing:     th,
-		CanManage: canManage,
-		Columns:   cols,
-		Lines:     lines,
-		MoreAfter: moreAfter,
+		Workspace:      ws,
+		Thing:          th,
+		CanManage:      canManage,
+		Columns:        cols,
+		Lines:          lines,
+		MoreAfter:      moreAfter,
+		Kinds:          kv.Kinds,
+		WorkspaceKinds: kv.WorkspaceKinds,
+		Interfaces:     kv.Interfaces,
 	}, nil
 }
 

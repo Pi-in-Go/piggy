@@ -261,6 +261,7 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/things/picker", AudienceSignedIn, s.handleThingsPicker)
 	s.registerRoute("/api/things/workspaces", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
 	s.registerRoute("/api/things/workspaces/", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
+	s.registerRoute("/api/things/managed", AudienceSignedIn, s.guardMutation(s.handleThingsManaged))
 
 	// Owner-only routes (default audience).
 	s.registerRoute("/_chord/", AudienceOwner, s.handleChordProxy)
@@ -309,7 +310,6 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/things/", AudienceOwner, s.guardMutation(s.handleThings))
 	s.registerRoute("/api/coding/projects", AudienceOwner, s.guardMutation(s.handleCodingProjects))
 	s.registerRoute("/api/coding/projects/", AudienceOwner, s.guardMutation(s.handleCodingProjectItem))
-	s.registerRoute("/api/things/managed", AudienceOwner, s.guardMutation(s.handleThingsManaged))
 	s.registerRoute("/api/control/plugins", AudienceOwner, s.handleControlPlugins)
 	s.registerRoute("/api/coding/active-sessions", AudienceOwner, s.handleCodingActiveSessions)
 	s.registerRoute("/api/coding/read-at", AudienceOwner, s.guardMutation(s.handleCodingReadAt))

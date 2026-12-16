@@ -62,10 +62,40 @@ func LinkPage(path, nonce string) string {
 		"const done = (answer) => { if (answer?.token) localStorage.setItem("+string(storageJSON)+", answer.token);",
 		"  if (answer?.open) location.replace(answer.open);",
 		"  else status.textContent = "+string(linkUsedJSON)+"; };",
-		"if (!token) { status.textContent = 'Sign in with a one-time owner link from the server (run: piggy owner-link).'; }",
-		"else { post({ token }).then(done); }",
+		`const form = document.getElementById('owner');
+const input = document.getElementById('ownerLink');
+function offerLink() {
+  status.textContent = 'Verify this server before signing in: ' + location.origin;
+  form.hidden = false;
+}
+if (token) post({ token }).then(done);
+else if (window.top === window) offerLink();
+else status.textContent = 'Open Piggy directly to sign in.';
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  let link;
+  try { link = new URL(input.value.trim()); } catch {}
+  input.value = '';
+  if (!link || !['http:', 'https:'].includes(link.protocol) || link.pathname !== location.pathname ||
+      link.username || link.password || link.search || !/^#[A-Za-z0-9_-]{43}$/.test(link.hash)) {
+    status.textContent = 'Paste the complete owner link for ' + location.origin;
+    return;
+  }
+  // The CLI may print a loopback address. Never visit it or forward
+  // credentials to it; redeem at the origin the user already selected.
+  form.hidden = true;
+  const answer = await post({ token: link.hash.slice(1) });
+  done(answer);
+  if (!answer?.open) form.hidden = false;
+});`,
 	)
-	return renderLinkPage(nonce, "<p id=status>"+EnglishMessages[MsgSigningIn]+"</p>", script)
+	body := `<p id="status" role="status">` + EnglishMessages[MsgSigningIn] + `</p>
+<form id="owner" hidden autocomplete="off">
+  <label for="ownerLink">One-time owner link from <code>piggy owner-link</code></label>
+  <input id="ownerLink" type="password" required autocomplete="off" spellcheck="false" autocapitalize="none">
+  <button type="submit">Sign in</button>
+</form>`
+	return renderLinkPage(nonce, body, script)
 }
 
 // InviteLinkPage renders the invite link redemption HTML page with CSP nonce.
@@ -116,7 +146,7 @@ func preludeScript(path string) []string {
 		"const token = location.hash.slice(1); history.replaceState(null, '', location.pathname);",
 		"const status = document.getElementById('status');",
 		"const headers = { 'content-type': 'application/json' };",
-		"const post = (body) => fetch(" + string(pathJSON) + ", { method: 'POST', headers, body: JSON.stringify(body) })",
+		"const post = (body) => fetch(" + string(pathJSON) + ", { method: 'POST', headers, redirect: 'error', body: JSON.stringify(body) })",
 		"  .then((r) => r.ok || r.status === 403 ? r.json().catch(() => undefined) : undefined, () => undefined);",
 	}
 }

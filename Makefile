@@ -3,6 +3,9 @@ export GOWORK
 
 INSTALL_DIR ?= $(HOME)/.local/bin
 DIST_DIR ?= dist
+MOBILE_VERSION ?= 0.2.0
+MOBILE_BUILD ?= 1
+export DIST_DIR MOBILE_VERSION MOBILE_BUILD
 
 TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64
 
@@ -25,6 +28,16 @@ build-all:
 		CGO_ENABLED=0 GOOS="$$goos" GOARCH="$$goarch" go build -trimpath -o "$(DIST_DIR)/piggy-cli-$$goos-$$goarch$$ext" ./cmd/piggy; \
 		(cd cmd/piggy-desktop && CGO_ENABLED=0 GOOS="$$goos" GOARCH="$$goarch" go build -trimpath -o "../../$(DIST_DIR)/piggy-$$goos-$$goarch$$ext" .); \
 	done
+
+# Mobile only: MyGo links with Xcode or the Android NDK via cgo.
+.PHONY: ios-sim ios-ipa android-apk android-aab android-packages
+ios-sim ios-ipa:
+	python3 automation/mobile/build.py $@
+
+# MyGo assembles both artifacts in one Gradle invocation.
+android-apk android-aab: android-packages
+android-packages:
+	python3 automation/mobile/build.py android
 
 vet:
 	go vet ./...

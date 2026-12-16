@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/backup"
 	"github.com/Pi-in-Go/piggy/internal/harness/environments"
 	"github.com/Pi-in-Go/piggy/internal/harness/tools"

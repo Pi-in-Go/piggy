@@ -7,7 +7,12 @@ import path from "node:path";
 import net from "node:net";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
-const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chromeBin = process.env.CHROME_BIN || [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].find((p) => fs.existsSync(p)) || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 function pickLANAddress() {
   const ifaces = os.networkInterfaces();

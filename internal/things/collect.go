@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
 )
 
 // Setup-scoped registry collector and key/plugin composers.

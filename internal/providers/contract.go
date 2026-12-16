@@ -3,8 +3,8 @@ package providers
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
@@ -382,8 +382,6 @@ var ModelProviderModels = mustRemoteContract(PluginID("model-provider-models"), 
 })
 
 // SessionModels is the remote contract `p4.providers.session-models` v1.
-// `definition` and `list` are Grantable methods (PiG Chord maps upstream's `worker` tick
-// onto grantable members in v0.9.0).
 // Upstream: apps/p4/plugins/providers/contract.ts:192-209.
 var SessionModels = mustRemoteContract(PluginID("session-models"), contracts.RemoteDeclaration{
 	Version:     1,
@@ -395,19 +393,22 @@ var SessionModels = mustRemoteContract(PluginID("session-models"), contracts.Rem
 		contracts.StateEntry("providers", contracts.Arr(contracts.Str())),
 	},
 	Methods: []contracts.RemoteMethodEntry{
-		contracts.Meth("definition", contracts.NewGrantable(contracts.NewMethod(
+		contracts.Meth("definition", contracts.NewMethod(
 			contracts.Obj(
 				contracts.Prop("provider", contracts.Str()),
 				contracts.Prop("model", contracts.Str()),
 			),
 			contracts.Unknown(),
-		))),
-		contracts.Meth("list", contracts.NewGrantable(contracts.NewMethod(
+		)),
+		contracts.Meth("list", contracts.NewMethod(
 			contracts.Obj(
 				contracts.Prop("query", contracts.Opt(contracts.Str(contracts.Max(200)))),
 			),
 			contracts.Arr(ProviderRowsSchema),
-		))),
+		)),
+	},
+	Ticks: []contracts.TickEntry{
+		contracts.Tick("worker", contracts.TickDeclaration{Gives: []string{"definition", "list"}}),
 	},
 })
 

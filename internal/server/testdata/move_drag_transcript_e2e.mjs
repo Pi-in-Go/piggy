@@ -9,7 +9,12 @@ import path from "node:path";
 import net from "node:net";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
-const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chromeBin = process.env.CHROME_BIN || [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].find((p) => fs.existsSync(p)) || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 function getFreePort(host = "127.0.0.1") {
   return new Promise((resolve, reject) => {
@@ -63,7 +68,7 @@ class CDPClient {
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
-  async eval(expression) {
+  async evaluateInPage(expression) {
     const res = await this.send("Runtime.evaluate", {
       expression,
       awaitPromise: true,
@@ -168,7 +173,7 @@ try {
 
   await cdp.send("Page.navigate", { url: `${baseUrl}/p4` });
   // Wait for shell boot.
-  const booted = await cdp.eval(`(async () => {
+  const booted = await cdp.evaluateInPage(`(async () => {
     for (let i = 0; i < 80; i++) {
       if (window.__piggyShell && document.querySelector('[data-slot="main"]')) return true;
       await new Promise((r) => setTimeout(r, 150));
@@ -178,7 +183,7 @@ try {
   if (!booted) throw new Error("Piggy UI did not boot");
 
   // 1. Verify ConversationTranscriptModel renders turns via piggy:session-loaded.
-  const transcriptCheck = await cdp.eval(`(async () => {
+  const transcriptCheck = await cdp.evaluateInPage(`(async () => {
     window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
       detail: {
         conversationId: ${JSON.stringify(convId || "conv-1")},
@@ -200,7 +205,7 @@ try {
   // 2. Navigate to Admin route and verify AdminTree workspace drag-and-drop:
   //    - dragging a child workspace marks self/parent refused and valid target allowed
   //    - dropping on allowed target moves it and displays MovedNotice with working Undo
-  const dragCheck = await cdp.eval(`(async () => {
+  const dragCheck = await cdp.evaluateInPage(`(async () => {
     window.__piggyShell.setRoute("admin");
     for (let i = 0; i < 50; i++) {
       if (document.querySelector('[data-admin-tree] [data-admin-workspace]')) break;

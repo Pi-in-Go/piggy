@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 )
 
 // UrgentEntryTypes are the Durable commit entry kinds that trigger a 200ms urgent flush

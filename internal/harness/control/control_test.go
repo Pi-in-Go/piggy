@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
 	"github.com/Pi-in-Go/piggy/internal/base"
 )
 

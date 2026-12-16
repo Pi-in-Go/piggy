@@ -148,3 +148,23 @@ func TestExtractPigDeepLinks(t *testing.T) {
 		t.Fatalf("extractPigDeepLinks(%v) = %v, want %v", args, got, want)
 	}
 }
+
+func TestIsSafeExternalURL(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want bool
+	}{
+		{"https://github.com/Pi-in-Go/piggy", true},
+		{"http://example.com/docs", true},
+		{"mailto:support@example.com", true},
+		{"javascript:alert(1)", false},
+		{"file:///etc/passwd", false},
+		{"https://", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		if got := isSafeExternalURL(tc.raw); got != tc.want {
+			t.Errorf("isSafeExternalURL(%q) = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}

@@ -172,6 +172,45 @@ func (s *Server) isOwnerPrincipal(p *base.P4Principal) bool {
 	return w.IsOwner(string(p.Person))
 }
 
+func (s *Server) callerCanSend(r *http.Request) (canSend bool, person string, status int, errMsg string) {
+	if s.cfg.Runtime != nil {
+		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
+			if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {
+				if s.isOwnerPrincipal(principal) {
+					return true, string(principal.Person), 0, ""
+				}
+				return false, string(principal.Person), http.StatusForbidden, "read-only callers cannot send prompts"
+			}
+		}
+	}
+	if r.RemoteAddr == "" || isLoopbackRemoteAddr(r.RemoteAddr) {
+		return true, "", 0, ""
+	}
+	return false, "", http.StatusUnauthorized, "authentication required"
+}
+
+func (s *Server) handleSessionPermissions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	canSend, person, status, msg := s.callerCanSend(r)
+	if !canSend && status == http.StatusUnauthorized {
+		writeJSONError(w, status, msg)
+		return
+	}
+	resp := map[string]any{
+		"ok":       true,
+		"canSend":  canSend,
+		"readOnly": !canSend,
+		"isOwner":  canSend,
+	}
+	if person != "" {
+		resp["person"] = person
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 func (s *Server) guardMutation(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -360,6 +399,10 @@ func (s *Server) handleChatSteer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.requireMutationGuard(w, r) {
+		return
+	}
+	if canSend, _, status, msg := s.callerCanSend(r); !canSend {
+		writeJSONError(w, status, msg)
 		return
 	}
 	var req struct {

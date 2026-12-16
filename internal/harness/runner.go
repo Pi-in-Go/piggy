@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,10 +17,20 @@ import (
 
 // TokenUsage reports token counts on assistant turns when the harness stream provides them.
 type TokenUsage struct {
-	Input      int `json:"input,omitempty"`
-	Output     int `json:"output,omitempty"`
-	CacheRead  int `json:"cacheRead,omitempty"`
-	CacheWrite int `json:"cacheWrite,omitempty"`
+	Input             int  `json:"input,omitempty"`
+	Output            int  `json:"output,omitempty"`
+	CacheRead         int  `json:"cacheRead,omitempty"`
+	CacheWrite        int  `json:"cacheWrite,omitempty"`
+	UncachedInput     *int `json:"uncachedInput,omitempty"`
+	TotalPromptTokens *int `json:"totalPromptTokens,omitempty"`
+}
+
+// TodoItem represents one structured task/todo entry projected from a session stream or tool call.
+type TodoItem struct {
+	ID       string `json:"id,omitempty"`
+	Content  string `json:"content"`
+	Status   string `json:"status"` // pending, in_progress, completed, cancelled
+	Priority string `json:"priority,omitempty"`
 }
 
 // RetryInfo describes a retry/backoff event emitted by a harness.
@@ -86,33 +97,37 @@ type ContextUsage struct {
 
 // StreamEvent is a normalized event streamed from a pig-* harness turn over SSE.
 type StreamEvent struct {
-	Type           string          `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, context_usage, retry, compaction, notice, interactive_request, interactive_resolved, stderr, error, done
-	RunID          string          `json:"runId,omitempty"`
-	Harness        string          `json:"harness,omitempty"`
-	EntryKind      string          `json:"entryKind,omitempty"` // user, assistant, shell, notice, compaction, error, retry
-	Text           string          `json:"text,omitempty"`
-	ToolID         string          `json:"toolId,omitempty"`
-	ToolName       string          `json:"toolName,omitempty"`
-	Args           string          `json:"args,omitempty"`
-	InputParts     []any           `json:"inputParts,omitempty"`
-	Result         string          `json:"result,omitempty"`
-	OutputParts    []any           `json:"outputParts,omitempty"`
-	Metadata       map[string]any  `json:"metadata,omitempty"`
-	DiffStats      *DiffStats      `json:"diffStats,omitempty"`
-	Diagnostics    []Diagnostic    `json:"diagnostics,omitempty"`
-	ChildSessionID string          `json:"childSessionId,omitempty"`
-	Tokens         *TokenUsage     `json:"tokens,omitempty"`
-	Cost           *float64        `json:"cost,omitempty"`
-	ContextUsage   *ContextUsage   `json:"contextUsage,omitempty"`
-	DurationMs     *int64          `json:"durationMs,omitempty"`
-	TimestampMs    int64           `json:"timestampMs,omitempty"`
-	StartedAt      string          `json:"startedAt,omitempty"`
-	EndedAt        string          `json:"endedAt,omitempty"`
-	Retry          *RetryInfo      `json:"retry,omitempty"`
-	Request        *PendingRequest `json:"request,omitempty"`
-	RequestID      string          `json:"requestId,omitempty"`
-	IsError        bool            `json:"isError,omitempty"`
-	Error          string          `json:"error,omitempty"`
+	Type            string          `json:"type"` // start, text_delta, thinking_delta, tool_start, tool_end, message_end, context_usage, todos_update, retry, compaction_queued, compaction_start, compaction, notice, interactive_request, interactive_resolved, stderr, error, done
+	RunID           string          `json:"runId,omitempty"`
+	Harness         string          `json:"harness,omitempty"`
+	EntryKind       string          `json:"entryKind,omitempty"` // user, assistant, shell, notice, compaction, error, retry
+	CompactionState string          `json:"compactionState,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	ToolID          string          `json:"toolId,omitempty"`
+	ToolName        string          `json:"toolName,omitempty"`
+	Args            string          `json:"args,omitempty"`
+	InputParts      []any           `json:"inputParts,omitempty"`
+	Result          string          `json:"result,omitempty"`
+	OutputParts     []any           `json:"outputParts,omitempty"`
+	Metadata        map[string]any  `json:"metadata,omitempty"`
+	DiffStats       *DiffStats      `json:"diffStats,omitempty"`
+	Diagnostics     []Diagnostic    `json:"diagnostics,omitempty"`
+	Todos           []TodoItem      `json:"todos,omitempty"`
+	ChildSessionID  string          `json:"childSessionId,omitempty"`
+	Tokens          *TokenUsage     `json:"tokens,omitempty"`
+	Cost            *float64        `json:"cost,omitempty"`
+	ContextUsage    *ContextUsage   `json:"contextUsage,omitempty"`
+	DurationMs      *int64          `json:"durationMs,omitempty"`
+	DecodeMs        *int64          `json:"decodeMs,omitempty"`
+	TPS             *float64        `json:"tps,omitempty"`
+	TimestampMs     int64           `json:"timestampMs,omitempty"`
+	StartedAt       string          `json:"startedAt,omitempty"`
+	EndedAt         string          `json:"endedAt,omitempty"`
+	Retry           *RetryInfo      `json:"retry,omitempty"`
+	Request         *PendingRequest `json:"request,omitempty"`
+	RequestID       string          `json:"requestId,omitempty"`
+	IsError         bool            `json:"isError,omitempty"`
+	Error           string          `json:"error,omitempty"`
 }
 
 // RunRequest configures a single JSON-streaming turn against a pig* binary.
@@ -126,14 +141,31 @@ type RunRequest struct {
 	Model         string
 	ThinkingLevel string
 	ExtraArgs     []string
-	Interactive   bool // when true, keep stdin open for interactive_response and steer lines (omit --no-stdin)
+	FileArgs      []string // validated local paths passed as @<path> after "--" for PiG multimodal/file args
+	Interactive   bool     // when true, keep stdin open for interactive_response and steer lines (omit --no-stdin)
 }
+
+// RunInfo describes an active, backgrounded, or recently completed harness run.
+type RunInfo struct {
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	Kind         string `json:"kind"` // "agent"
+	Harness      string `json:"harness"`
+	CWD          string `json:"cwd,omitempty"`
+	Status       string `json:"status"` // "running", "done", "failed", "cancelled"
+	Backgrounded bool   `json:"backgrounded"`
+	StartedAt    string `json:"startedAt"`
+	EndedAt      string `json:"endedAt,omitempty"`
+}
+
 type activeRun struct {
-	cancel  context.CancelFunc
-	stdinMu sync.Mutex
-	stdin   io.WriteCloser
-	pending map[string]PendingRequest
-	emit    func(StreamEvent)
+	info         RunInfo
+	cancel       context.CancelFunc
+	stdinMu      sync.Mutex
+	stdin        io.WriteCloser
+	pending      map[string]PendingRequest
+	emit         func(StreamEvent)
+	backgrounded atomic.Bool
 }
 
 func (ar *activeRun) writeLine(v any) error {
@@ -154,12 +186,15 @@ func (ar *activeRun) writeLine(v any) error {
 	return err
 }
 
-// Runner manages active harness turns and supports cancellation, steering, and interactive replies by run ID.
+// Runner manages active harness turns and supports cancellation, steering, backgrounding, and interactive replies by run ID.
 type Runner struct {
 	mu      sync.Mutex
 	active  map[string]*activeRun
+	recent  []RunInfo
 	counter atomic.Uint64
 }
+
+const maxRecentRuns = 64
 
 // NewRunner creates a Runner for executing and cancelling harness turns.
 func NewRunner() *Runner {
@@ -201,6 +236,73 @@ func (r *Runner) ActiveCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.active)
+}
+
+// Background marks an active run as backgrounded so the caller may detach its foreground stream
+// without terminating the underlying harness process.
+func (r *Runner) Background(runID string) (RunInfo, error) {
+	runID = strings.TrimSpace(runID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var target *activeRun
+	if runID != "" {
+		target = r.active[runID]
+	} else {
+		for _, ar := range r.active {
+			target = ar
+			break
+		}
+	}
+	if target == nil {
+		return RunInfo{}, fmt.Errorf("active run %q not found", runID)
+	}
+	target.backgrounded.Store(true)
+	target.info.Backgrounded = true
+	return target.info, nil
+}
+
+// IsBackgrounded reports whether the given run has been moved to the background.
+func (r *Runner) IsBackgrounded(runID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ar, ok := r.active[strings.TrimSpace(runID)]; ok {
+		return ar.backgrounded.Load()
+	}
+	return false
+}
+
+// ListRuns returns active runs followed by recently finished runs (newest-first).
+func (r *Runner) ListRuns() []RunInfo {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]RunInfo, 0, len(r.active)+len(r.recent))
+	for _, ar := range r.active {
+		info := ar.info
+		info.Backgrounded = ar.backgrounded.Load()
+		out = append(out, info)
+	}
+	for i := len(r.recent) - 1; i >= 0; i-- {
+		out = append(out, r.recent[i])
+	}
+	return out
+}
+
+func (r *Runner) finishRun(runID, status string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ar, ok := r.active[runID]
+	if !ok {
+		return
+	}
+	delete(r.active, runID)
+	info := ar.info
+	info.Backgrounded = ar.backgrounded.Load()
+	info.Status = status
+	info.EndedAt = time.Now().UTC().Format(time.RFC3339)
+	r.recent = append(r.recent, info)
+	if len(r.recent) > maxRecentRuns {
+		r.recent = append([]RunInfo(nil), r.recent[len(r.recent)-maxRecentRuns:]...)
+	}
 }
 
 // PendingRequests returns all currently open interactive requests across active runs
@@ -301,6 +403,23 @@ func (r *Runner) Steer(runID, text, mode string) error {
 // SIGTERM before escalating to SIGKILL (lets PiG print/JSON mode run disposeRuntime()).
 const defaultStopGrace = 500 * time.Millisecond
 
+// SupportsFileArgs reports whether the harness CLI follows PiG's `@file` positional argument
+// convention after `--` (which loads images into multimodal vision blocks and files into prompt context).
+func SupportsFileArgs(harnessID, binaryPath string) bool {
+	check := func(s string) bool {
+		s = strings.ToLower(strings.TrimSpace(s))
+		return s == "pig" || strings.HasPrefix(s, "pig-") || strings.HasPrefix(s, "oh-my-") && strings.Contains(s, "pig")
+	}
+	if check(harnessID) {
+		return true
+	}
+	if binaryPath != "" {
+		base := strings.TrimSuffix(filepath.Base(binaryPath), ".exe")
+		return check(base)
+	}
+	return false
+}
+
 // Run executes the harness binary in `-p --mode json` mode and invokes emit for each normalized event.
 func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)) error {
 	if strings.TrimSpace(req.BinaryPath) == "" {
@@ -316,7 +435,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
-	args := make([]string, 0, len(req.ExtraArgs)+8)
+	args := make([]string, 0, len(req.ExtraArgs)+len(req.FileArgs)+10)
 	args = append(args, req.ExtraArgs...)
 	args = append(args, "-p", "--mode", "json")
 	if !req.Interactive {
@@ -331,7 +450,15 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	if lvl := strings.TrimSpace(req.ThinkingLevel); lvl != "" {
 		args = append(args, "--thinking", lvl)
 	}
-	args = append(args, "--", req.Prompt)
+	args = append(args, "--")
+	if len(req.FileArgs) > 0 && SupportsFileArgs(req.HarnessID, req.BinaryPath) {
+		for _, fp := range req.FileArgs {
+			if clean := strings.TrimSpace(fp); clean != "" {
+				args = append(args, "@"+clean)
+			}
+		}
+	}
+	args = append(args, req.Prompt)
 	cmd := exec.CommandContext(runCtx, req.BinaryPath, args...)
 	if req.CWD != "" {
 		cmd.Dir = req.CWD
@@ -364,7 +491,20 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 		emitMu.Unlock()
 	}
 
+	label := req.HarnessID
+	if label == "" {
+		label = filepath.Base(req.BinaryPath)
+	}
 	ar := &activeRun{
+		info: RunInfo{
+			ID:        runID,
+			Label:     label,
+			Kind:      "agent",
+			Harness:   req.HarnessID,
+			CWD:       req.CWD,
+			Status:    "running",
+			StartedAt: time.Now().UTC().Format(time.RFC3339),
+		},
 		cancel:  cancel,
 		stdin:   stdinPipe,
 		pending: make(map[string]PendingRequest),
@@ -374,10 +514,9 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	r.mu.Lock()
 	r.active[runID] = ar
 	r.mu.Unlock()
+	finalStatus := "done"
 	defer func() {
-		r.mu.Lock()
-		delete(r.active, runID)
-		r.mu.Unlock()
+		r.finishRun(runID, finalStatus)
 		ar.stdinMu.Lock()
 		if ar.stdin != nil {
 			_ = ar.stdin.Close()
@@ -404,6 +543,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	}
 
 	turnStart := time.Now()
+	var firstOutputAt time.Time
 	safeEmit(StreamEvent{Type: "start", TimestampMs: turnStart.UnixMilli()})
 
 	var wg sync.WaitGroup
@@ -422,6 +562,10 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 				ev.TimestampMs = now.UnixMilli()
 			}
 			switch ev.Type {
+			case "text_delta", "thinking_delta":
+				if ev.Text != "" && firstOutputAt.IsZero() {
+					firstOutputAt = now
+				}
 			case "tool_start":
 				if ev.StartedAt == "" {
 					ev.StartedAt = now.UTC().Format(time.RFC3339Nano)
@@ -436,7 +580,19 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 					dur = 0
 				}
 				ev.DurationMs = &dur
+				if ev.DecodeMs == nil && !firstOutputAt.IsZero() {
+					dm := now.Sub(firstOutputAt).Milliseconds()
+					if dm < 0 {
+						dm = 0
+					}
+					ev.DecodeMs = &dm
+				}
+				if ev.TPS == nil && ev.Tokens != nil && ev.Tokens.Output > 0 && ev.DecodeMs != nil && *ev.DecodeMs > 0 {
+					tps := float64(ev.Tokens.Output) / (float64(*ev.DecodeMs) / 1000.0)
+					ev.TPS = &tps
+				}
 				turnStart = now
+				firstOutputAt = time.Time{}
 			}
 			if ev.Type == "interactive_request" && ev.Request != nil {
 				ev.Request.RunID = runID
@@ -481,10 +637,12 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(StreamEvent)
 	// (covers both cancellation and a parent exiting while a background grandchild outlives it).
 	procGuard.forceKillTree()
 	if runCtx.Err() != nil {
+		finalStatus = "cancelled"
 		safeEmit(StreamEvent{Type: "done", Error: "cancelled"})
 		return runCtx.Err()
 	}
 	if waitErr != nil {
+		finalStatus = "failed"
 		safeEmit(StreamEvent{Type: "error", Error: waitErr.Error()})
 		safeEmit(StreamEvent{Type: "done", Error: waitErr.Error()})
 		return waitErr
@@ -585,6 +743,9 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 		if meta, ok := top["metadata"].(map[string]any); ok {
 			ev.Metadata = meta
 		}
+		if isTodoToolName(name) {
+			ev.Todos = parseTodos(top["args"])
+		}
 		return ev, true
 
 	case "tool_execution_end":
@@ -615,6 +776,11 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 				ev.ChildSessionID = stringField(rm, "childSessionId", "child_session_id", "sessionId")
 			}
 		}
+		if isTodoToolName(name) {
+			if todos := parseTodos(top["metadata"], top["result"], ev.Metadata); len(todos) > 0 {
+				ev.Todos = todos
+			}
+		}
 		return ev, true
 
 	case "message_end":
@@ -624,6 +790,13 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 			Tokens:       parseTokenUsage(top["usage"], top["tokens"], top["message"]),
 			Cost:         parseCost(top["cost"], top["usage"], top["message"]),
 			ContextUsage: parseContextUsage(top["contextUsage"]),
+		}
+		if dm, ok := intFieldPresent(top, "decodeMs", "decode_ms"); ok && dm >= 0 {
+			dm64 := int64(dm)
+			ev.DecodeMs = &dm64
+		}
+		if tps, ok := floatField(top, "tps", "tokensPerSecond"); ok && tps >= 0 {
+			ev.TPS = &tps
 		}
 		return ev, true
 
@@ -635,6 +808,16 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 		return StreamEvent{
 			Type:         "context_usage",
 			ContextUsage: cu,
+		}, true
+
+	case "todos_update", "todo_update", "todos":
+		todos := parseTodos(top["todos"], top["items"], top["plan"])
+		if todos == nil {
+			todos = []TodoItem{}
+		}
+		return StreamEvent{
+			Type:  "todos_update",
+			Todos: todos,
 		}, true
 	case "retry", "session_retry":
 		attempt := intField(top, "attempt", "count")
@@ -651,11 +834,34 @@ func ParseNDJSONLine(raw []byte) (StreamEvent, bool) {
 			},
 		}, true
 
-	case "compaction", "compaction_end", "compaction_start":
+	case "compaction_queued":
 		return StreamEvent{
-			Type:      "compaction",
-			EntryKind: "compaction",
-			Text:      stringField(top, "summary", "text", "message"),
+			Type:            "compaction_queued",
+			EntryKind:       "compaction",
+			CompactionState: "queued",
+			Text:            stringField(top, "summary", "text", "message", "reason"),
+		}, true
+
+	case "compaction_start":
+		return StreamEvent{
+			Type:            "compaction_start",
+			EntryKind:       "compaction",
+			CompactionState: "running",
+			Text:            stringField(top, "summary", "text", "message", "reason"),
+		}, true
+
+	case "compaction", "compaction_end":
+		summary := stringField(top, "summary", "text", "message")
+		if summary == "" {
+			if res, ok := top["result"].(map[string]any); ok {
+				summary = stringField(res, "summary", "text", "message")
+			}
+		}
+		return StreamEvent{
+			Type:            "compaction",
+			EntryKind:       "compaction",
+			CompactionState: "idle",
+			Text:            summary,
 		}, true
 
 	case "notice", "system_notice":
@@ -809,16 +1015,30 @@ func parseTokenUsage(candidates ...any) *TokenUsage {
 		cw := intField(m, "cacheWrite", "cache_write", "cacheCreationInputTokens", "cache_creation_input_tokens")
 
 		var in int
+		var hasIn bool
+		var totalPrompt *int
 		if v, has := intFieldPresent(m, "input", "inputTokens", "input_tokens"); has {
 			in = v
-		} else if totalPrompt, has := intFieldPresent(m, "prompt_tokens"); has {
-			in = totalPrompt - cr
+			hasIn = true
+			tot := in + cr + cw
+			totalPrompt = &tot
+		} else if tp, has := intFieldPresent(m, "prompt_tokens"); has {
+			in = tp - cr
 			if in < 0 {
 				in = 0
 			}
+			hasIn = true
+			tpCopy := tp
+			totalPrompt = &tpCopy
 		}
 		if in > 0 || out > 0 || cr > 0 || cw > 0 {
-			return &TokenUsage{Input: in, Output: out, CacheRead: cr, CacheWrite: cw}
+			u := &TokenUsage{Input: in, Output: out, CacheRead: cr, CacheWrite: cw}
+			if hasIn {
+				inCopy := in
+				u.UncachedInput = &inCopy
+			}
+			u.TotalPromptTokens = totalPrompt
+			return u
 		}
 	}
 	return nil
@@ -999,6 +1219,75 @@ func truncateResult(s string) string {
 		return s[:4096] + "\n... (truncated)"
 	}
 	return s
+}
+
+func isTodoToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "todowrite", "todo_write", "todos_write", "write_todos", "update_plan":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseTodos(candidates ...any) []TodoItem {
+	for _, c := range candidates {
+		var list []any
+		switch v := c.(type) {
+		case []any:
+			list = v
+		case map[string]any:
+			for _, k := range []string{"todos", "items", "plan", "steps"} {
+				if arr, ok := v[k].([]any); ok {
+					list = arr
+					break
+				}
+			}
+			if list == nil {
+				if details, ok := v["details"].(map[string]any); ok {
+					for _, k := range []string{"todos", "items", "plan", "steps"} {
+						if arr, ok := details[k].([]any); ok {
+							list = arr
+							break
+						}
+					}
+				}
+			}
+		}
+		if list == nil {
+			continue
+		}
+		out := make([]TodoItem, 0, len(list))
+		for _, raw := range list {
+			m, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			content := stringField(m, "content", "step", "title", "text", "label")
+			if content == "" {
+				continue
+			}
+			status := strings.ToLower(stringField(m, "status", "state"))
+			switch status {
+			case "in_progress", "in-progress", "active", "running":
+				status = "in_progress"
+			case "completed", "done", "finished":
+				status = "completed"
+			case "cancelled", "canceled":
+				status = "cancelled"
+			default:
+				status = "pending"
+			}
+			out = append(out, TodoItem{
+				ID:       stringField(m, "id"),
+				Content:  content,
+				Status:   status,
+				Priority: stringField(m, "priority"),
+			})
+		}
+		return out
+	}
+	return nil
 }
 
 // parseContextUsage accepts strictly the documented shape: an object with numeric

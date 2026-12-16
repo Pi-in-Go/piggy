@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
 	"github.com/google/uuid"
 )
 

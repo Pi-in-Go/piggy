@@ -2,8 +2,8 @@ package signin
 
 import (
 	"encoding/json"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	chordhttp "github.com/Pi-in-Go/PiG/chord/nextnode/http"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"strings"
 )
@@ -122,6 +122,35 @@ func preludeScript(path string) []string {
 }
 
 func renderLinkPage(nonce, body string, script []string) string {
+	// ERNDL-1474 signed-out page host-bridge handshake: speaks hello/signedOut/ready/bye
+	// when hosted in an app channel or cross-origin parent advertising signIn capability.
+	signedOutBridge := []string{
+		"(() => {",
+		"  const ch = window.webkit?.messageHandlers?.piHost ?? window.chrome?.webview;",
+		"  let par = null;",
+		"  if (!ch && window.parent !== window) { try { void window.parent.location.href; } catch { par = window.parent; } }",
+		"  if (!ch && !par) return;",
+		"  let origin, port, hidden = false, seq = 0, rendered = false, settled = false, owed = false;",
+		"  const send = (m) => { if (ch) ch.postMessage(m); else if (par && (origin || m.kind === 'hello')) par.postMessage({ channel: 'pi-host', message: m }, origin || '*'); };",
+		"  const maybeReady = () => { if (!owed || !settled || !rendered) return; owed = false; send({ kind: 'ready', version: 1, sequence: seq }); };",
+		"  const after2 = (fn) => requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => setTimeout(fn, 0)), 0));",
+		"  const onMsg = (v, org, ports) => {",
+		"    if (hidden || !v || typeof v !== 'object' || v.version !== 1) return;",
+		"    if (v.kind === 'hello' && Number.isSafeInteger(v.sequence) && v.sequence >= 0 && Array.isArray(v.capabilities) && v.capabilities.length <= 16) {",
+		"      if (org) origin = org;",
+		"      if (ports && ports.length === 1) { port?.close?.(); port = ports[0]; }",
+		"      if (v.sequence > seq) seq = v.sequence;",
+		"      if (v.capabilities.includes('signIn')) send({ kind: 'signedOut', version: 1, sequence: v.sequence });",
+		"      owed = true; settled = false; after2(() => { settled = true; maybeReady(); });",
+		"    } else if (v.kind === 'values' && Number.isSafeInteger(v.sequence) && v.sequence > seq) { seq = v.sequence; }",
+		"  };",
+		"  if (ch) window.addEventListener('pi-host', (e) => onMsg(e.detail));",
+		"  else window.addEventListener('message', (e) => { if (e.source === par && (!origin || e.origin === origin) && e.data?.channel === 'pi-host') onMsg(e.data.message, e.origin, e.ports); });",
+		"  window.addEventListener('pagehide', () => { hidden = true; owed = false; const bye = { kind: 'bye', version: 1 }; if (ch) ch.postMessage(bye); else port?.postMessage({ channel: 'pi-host', message: bye }); });",
+		"  send({ kind: 'hello', version: 1, appearance: 'system' });",
+		"  after2(() => { rendered = true; maybeReady(); });",
+		"})();",
+	}
 	lines := []string{
 		"<!doctype html>",
 		`<html lang="en">`,
@@ -134,6 +163,7 @@ func renderLinkPage(nonce, body string, script []string) string {
 		"<main>" + body + "</main>",
 		`<script nonce="` + nonce + `">`,
 	}
+	lines = append(lines, signedOutBridge...)
 	lines = append(lines, script...)
 	lines = append(lines, "</script>")
 	return strings.Join(lines, "\n")

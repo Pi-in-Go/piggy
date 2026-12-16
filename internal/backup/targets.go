@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 )
 
 // OpenTarget is an opened backup target: Chord's SessionSyncStore remote,

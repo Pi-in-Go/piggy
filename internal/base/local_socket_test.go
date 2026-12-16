@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/workers"
 )
 
 func shortTempDir(t *testing.T, prefix string) string {

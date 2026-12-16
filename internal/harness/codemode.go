@@ -4,9 +4,9 @@ import (
 	"context"
 	"sync"
 
-	cm "github.com/MichaelKinsy/PiG/codemode"
-	"github.com/MichaelKinsy/PiG/durable"
-	durablecodemode "github.com/MichaelKinsy/PiG/durable/codemode"
+	cm "github.com/Pi-in-Go/PiG/codemode"
+	"github.com/Pi-in-Go/PiG/durable"
+	durablecodemode "github.com/Pi-in-Go/PiG/durable/codemode"
 )
 
 // CODEMODE_HEAP_BYTES is the QuickJS VM heap cap per script: 64 MiB (apps/p4/plugins/harness/codemode.ts:20).

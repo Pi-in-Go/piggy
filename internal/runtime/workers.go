@@ -3,19 +3,22 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	chordhost "github.com/MichaelKinsy/PiG/chord/next/host"
-	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	chordhost "github.com/Pi-in-Go/PiG/chord/next/host"
+	chordapp "github.com/Pi-in-Go/PiG/chord/nextnode/app"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/model"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/workers"
 	"github.com/Pi-in-Go/piggy/internal/base"
+	"github.com/Pi-in-Go/piggy/internal/files"
 	"github.com/Pi-in-Go/piggy/internal/harness"
 	"github.com/Pi-in-Go/piggy/internal/harness/environments"
 	"github.com/Pi-in-Go/piggy/internal/harness/tools"
+	"github.com/Pi-in-Go/piggy/internal/mentions"
 	"github.com/Pi-in-Go/piggy/internal/providers"
+	"github.com/Pi-in-Go/piggy/internal/terminals"
 	"os"
 	"sort"
 	"strings"
@@ -103,8 +106,8 @@ func buildWorkerKinds(apiModulePath, webAPIModulePath string, checkAccess Sessio
 
 // BuildWorkerFacets returns the Go Chord worker host facets for a session worker:
 // harness registries, Things harness-parts registries, environments worker facet,
-// and the CodingTools harness part contribution.
-func BuildWorkerFacets(envsGetter func() map[base.KindName]environments.MachineEnvironment) []chordhost.HostFacet {
+// terminal tools, and the CodingTools harness part contribution.
+func BuildWorkerFacets(rt *base.WorkerRuntime, bindings mentions.WorkerBindings, envsGetter func() map[base.KindName]environments.MachineEnvironment) []chordhost.HostFacet {
 	if envsGetter == nil {
 		envsGetter = func() map[base.KindName]environments.MachineEnvironment {
 			return map[base.KindName]environments.MachineEnvironment{
@@ -113,9 +116,13 @@ func BuildWorkerFacets(envsGetter func() map[base.KindName]environments.MachineE
 		}
 	}
 	return []chordhost.HostFacet{
+		{Name: "p4.worker", Facet: base.WorkerCoreFacet(rt)},
 		{Name: "p4.harness", Facet: harness.HarnessWorkerFacet()},
 		{Name: "p4.things.harness", Facet: harness.ThingsHarnessRegistriesFacet()},
 		{Name: "p4.environments.worker", Facet: environments.WorkerFacet(envsGetter)},
+		{Name: mentions.PluginName, Facet: mentions.WorkerFacet(bindings)},
+		{Name: files.PluginName, Facet: files.WorkerFacet()},
+		{Name: terminals.PluginName, Facet: terminals.WorkerFacet()},
 		{
 			Name: "p4.tools.worker",
 			Facet: chordhost.DefineFacet(func(_ chordhost.FacetHost, self chordhost.FacetSelf) error {

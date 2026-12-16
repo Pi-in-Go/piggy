@@ -1546,7 +1546,7 @@ export const HERMES_SKIN_CSS = `
   height: 24px;
   padding: 2px 8px;
 }
-/* Utility classes replacing inline style= attributes (CSP style-src 'self' safe) */
+/* Utility classes for the strict stylesheet policy. */
 [data-skin="hermes.desktop"] .hd-trunc {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1887,5 +1887,46 @@ export const HERMES_SKIN_CSS = `
   [data-skin="hermes.desktop"] .hd-overlay-backdrop {
     padding: calc(var(--titlebar-height, 34px) + 10px);
   }
+}
+[data-skin="hermes.desktop"] .hd-shell-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: var(--dt-card);
+  font-family: var(--dt-font-mono);
+  font-size: 0.75rem;
+}
+[data-skin="hermes.desktop"] .hd-shell-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-skin="hermes.desktop"] .hd-shell-card-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-skin="hermes.desktop"] .hd-shell-card-out {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--dt-background);
+  border: 1px solid var(--ui-stroke-quaternary);
+  font-family: var(--dt-font-mono);
+  font-size: 0.7rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+[data-skin="hermes.desktop"] .hd-composer-surface[data-shell-mode="true"] {
+  border-color: var(--dt-primary);
 }
 `;

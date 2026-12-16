@@ -3,8 +3,8 @@ package providers
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/surfaces"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/surfaces"
 )
 
 // Messages holds the providers plugin's 45 English message strings.

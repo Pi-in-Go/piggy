@@ -140,6 +140,47 @@ func TestFilesPrivacyAndConfig(t *testing.T) {
 		home = realHome
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("PIGGY_HOME", "")
+
+	t.Run("PisRoot defaults to ~/.piggy and honors PIGGY_HOME without touching ~/.pi/p4", func(t *testing.T) {
+		got, err := PisRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(home, ".piggy")
+		if got != want {
+			t.Fatalf("PisRoot() = %q, want %q", got, want)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".pi", "p4")); !os.IsNotExist(err) {
+			t.Fatalf("expected ~/.pi/p4 to stay absent, stat err = %v", err)
+		}
+
+		custom := filepath.Join(home, "custom-piggy-home")
+		t.Setenv("PIGGY_HOME", custom)
+		gotCustom, err := PisRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotCustom != custom {
+			t.Fatalf("PisRoot() with PIGGY_HOME = %q, want %q", gotCustom, custom)
+		}
+		for _, reserved := range []string{"prompts", "skills", "uploads", "imports"} {
+			if err := os.MkdirAll(filepath.Join(custom, reserved), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := OpenDataDir(filepath.Join(custom, "default")); err != nil {
+			t.Fatal(err)
+		}
+		gotPis, err := Pis()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(gotPis) != 1 || gotPis[0].Name != "default" {
+			t.Fatalf("Pis() included reserved dir or missed default: %+v", gotPis)
+		}
+		t.Setenv("PIGGY_HOME", "")
+	})
 
 	t.Run("isPiName validates kebab/snake lowercase <=32 chars", func(t *testing.T) {
 		for _, good := range []string{"a", "work", "pi-2", "my_pi", "0", strings.Repeat("a", 32)} {

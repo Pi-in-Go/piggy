@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/app"
-	"github.com/MichaelKinsy/PiG/chord/sqlite/node"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/app"
+	"github.com/Pi-in-Go/PiG/chord/sqlite/node"
 
 	"github.com/Pi-in-Go/piggy/internal/secrets"
+	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
 func TestSecretsVaultRoundTripAndPermissions(t *testing.T) {
@@ -330,4 +331,48 @@ func TestExportImportBackupWithRealChordRuntime(t *testing.T) {
 	if restored.DefaultModel != "claude-sonnet-4-5" || restored.DefaultHarness != "pi" || restored.DefaultThinking != "high" {
 		t.Fatalf("expected providers config restored from backup, got %+v", restored)
 	}
+}
+
+func TestStartAndCloseOnLockedOSThread(t *testing.T) {
+	// Reproduce cmd/piggy-desktop where mygo locks goroutine 1 to an OS thread before
+	// cli.Run -> runtime.Start -> startChord -> BindWorldHooks/OneSeeding runs.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		homeDir := t.TempDir()
+		workDir := t.TempDir()
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+
+		rt, err := Start(ctx, Options{
+			Name:    "locked-thread",
+			HomeDir: homeDir,
+			CWD:     workDir,
+		})
+		if err != nil {
+			t.Errorf("runtime.Start on locked OS thread: %v", err)
+			return
+		}
+		st := rt.Status()
+		if !st.ChordActive {
+			t.Errorf("expected ChordActive=true on locked OS thread, err=%q", st.ChordError)
+		}
+		if rt.thingsWorld != nil {
+			wsID, werr := rt.thingsWorld.MakeWorkspace(things.ServerCaller(), rt.thingsWorld.Pi(), things.WorkspaceKindPlain, "LockedWS", nil, things.Without{})
+			if werr != nil {
+				t.Errorf("MakeWorkspace on locked OS thread: %v", werr)
+			} else if _, err := rt.thingsWorld.MakeThing(things.ServerCaller(), wsID, "p4.sessions.defaults", "Locked Defaults", nil, things.Without{}, false); err != nil {
+				t.Errorf("MakeThing SessionDefaultsKind on locked OS thread: %v", err)
+			}
+		}
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		if err := rt.Close(closeCtx); err != nil {
+			t.Errorf("runtime.Close on locked OS thread: %v", err)
+		}
+	}()
+	<-done
 }

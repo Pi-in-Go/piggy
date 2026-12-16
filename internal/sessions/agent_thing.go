@@ -4,12 +4,12 @@ import (
 	"context"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/state"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/state"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
@@ -184,28 +184,28 @@ func ServeSessionDefaultsThing(h host.FacetHost, world *things.World) error {
 }
 
 // admitThingByWorld builds a Chord Admit handler for a ThingKind backed by *things.World.
-// It maps the caller's granted ticks on (workspace, thing) to the contract's grantable members
-// and flags (expanding tick.Gives transitively).
+// It maps the caller's granted ticks on (workspace, thing) to the contract's declared ticks
+// (Chord expands each tick's Gives closure automatically).
 func admitThingByWorld(world *things.World, kind *things.ThingKind) host.Admit {
 	return func(params *delta.JsonObject, principal data.Principal, _ host.AdmitSelf) (chord.Watchable[delta.JsonValue], error) {
 		caller, err := CallerFromPrincipal(principal)
 		if err != nil {
 			return host.Expose(state.NewConstant(host.Deny("invalid principal"))), nil
 		}
+		v, _ := contracts.CurrentVersion(kind.Contract)
 		if world == nil {
-			// Without a World (e.g. isolated unit tests), grant all declared contract grants to server.
+			// Without a World (e.g. isolated unit tests), grant all declared contract ticks to server.
 			if caller.Kind == "server" {
-				v, _ := contracts.CurrentVersion(kind.Contract)
-				grants := make([]any, 0)
+				ticks := make([]any, 0)
 				if v != nil {
-					for _, g := range v.Grants {
-						grants = append(grants, g)
+					for _, t := range v.TickNames {
+						ticks = append(ticks, t)
 					}
 				}
 				return host.Expose(state.NewConstant(host.Allow(delta.JsonObjectOf(
 					"caller", callerToJSON(caller),
 					"name", "",
-					"granted", grants,
+					"granted", ticks,
 				)))), nil
 			}
 			return host.Expose(state.NewConstant(host.Deny("sessions: no access"))), nil
@@ -217,36 +217,18 @@ func admitThingByWorld(world *things.World, kind *things.ThingKind) host.Admit {
 		if ans == nil || ans.Kind != kind.Name {
 			return host.Expose(state.NewConstant(host.Deny("things: not given"))), nil
 		}
-		// Expand ticks to contract grants (flags + grantable members).
-		v, _ := contracts.CurrentVersion(kind.Contract)
-		validGrants := map[string]bool{}
+		validTicks := map[string]bool{}
 		if v != nil {
-			for _, g := range v.Grants {
-				validGrants[g] = true
+			for _, t := range v.TickNames {
+				validTicks[t] = true
 			}
 		}
-		tickGives := map[string][]string{}
-		for _, t := range kind.Info.Ticks {
-			tickGives[t.Name] = t.Gives
-		}
-		grantedSet := map[string]bool{}
-		var expand func(name string)
-		expand = func(name string) {
-			if grantedSet[name] {
-				return
-			}
-			grantedSet[name] = true
-			for _, target := range tickGives[name] {
-				expand(target)
-			}
-		}
+		seen := map[string]bool{}
+		matched := make([]any, 0, len(ans.Ticks))
 		for _, t := range ans.Ticks {
-			expand(t)
-		}
-		matched := make([]any, 0, len(grantedSet))
-		for g := range grantedSet {
-			if validGrants[g] {
-				matched = append(matched, g)
+			if validTicks[t] && !seen[t] {
+				seen[t] = true
+				matched = append(matched, t)
 			}
 		}
 		slices.SortFunc(matched, func(a, b any) int {

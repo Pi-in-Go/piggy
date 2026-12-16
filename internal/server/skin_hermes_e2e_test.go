@@ -241,6 +241,13 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 		"data-hermes-toolsets-section",
 		"data-hermes-backup-section",
 		"data-hermes-backup-file",
+		"data-hermes-shell-card",
+		"data-hermes-shell-toggle",
+		"data-hermes-connect-provider",
+		"data-hermes-reload-server",
+		"runShellCommand",
+		"connectProvider",
+		"reloadServer",
 		"Ask anything",
 	}
 	for _, want := range requiredTokensAndContracts {
@@ -248,8 +255,10 @@ func TestSkinHermesEndToEnd(t *testing.T) {
 			t.Fatalf("expected %q in served @piggy/skin-hermes bundle %s", want, skinScriptURL)
 		}
 	}
-	if strings.Contains(skinJS, `style="`) {
-		t.Fatalf("served @piggy/skin-hermes bundle must not contain inline style= attributes (blocked by CSP style-src 'self')")
+	for _, forbidden := range []string{inlineStyle, wasmEval, functionConstructor} {
+		if strings.Contains(skinJS, forbidden) {
+			t.Fatalf("served @piggy/skin-hermes bundle must not contain CSP-violating %q", forbidden)
+		}
 	}
 
 	// 4b. Verify bundled JetBrains Mono font asset and its licence text are served via /plugins/<name>/assets/*.

@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // PluginName is the secrets plugin's name prefix (`p4.secrets`), matching

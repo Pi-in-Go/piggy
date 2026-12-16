@@ -5,9 +5,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
 )
 
 func msgPtr(k MessageKey) *contracts.MessageData {
@@ -574,4 +574,114 @@ func TestAdmitThingOneSeedingAndJobRunner(t *testing.T) {
 
 	// 5. Verify ServerFacet compiles and constructs cleanly.
 	var _ host.Facet = ServerFacet(w, runner)
+}
+
+func TestGroupHomeLocateAndManagerWriteGuard(t *testing.T) {
+	w, err := OpenWorld(":memory:", StoreConfig{Now: func() int64 { return 1_000_000 }})
+	if err != nil {
+		t.Fatalf("OpenWorld: %v", err)
+	}
+	defer w.Close()
+	owner := PersonCaller(w.MachineOwner())
+	pi := w.Pi()
+
+	wsA, err := w.MakeWorkspace(owner, pi, WorkspaceKindPlain, "TeamA", nil, Without{})
+	if err != nil {
+		t.Fatalf("MakeWorkspace TeamA: %v", err)
+	}
+	wsB, err := w.MakeWorkspace(owner, pi, WorkspaceKindPlain, "TeamB", nil, Without{})
+	if err != nil {
+		t.Fatalf("MakeWorkspace TeamB: %v", err)
+	}
+	annaID, err := w.CreatePerson("Anna", ManualSource(), false)
+	if err != nil {
+		t.Fatalf("CreatePerson Anna: %v", err)
+	}
+	kimID, err := w.CreatePerson("Kim", ManualSource(), false)
+	if err != nil {
+		t.Fatalf("CreatePerson Kim: %v", err)
+	}
+	leoID, err := w.CreatePerson("Leo", ManualSource(), false)
+	if err != nil {
+		t.Fatalf("CreatePerson Leo: %v", err)
+	}
+	anna := PersonCaller(annaID)
+	kim := PersonCaller(kimID)
+	leo := PersonCaller(leoID)
+
+	// Put Anna in TeamA and give her ManagePeople.
+	if err := w.PutIn(owner, wsA, PersonParty(annaID), ManualSource()); err != nil {
+		t.Fatalf("PutIn Anna TeamA: %v", err)
+	}
+	gives := true
+	if err := w.SetTick(owner, TickInput{Workspace: wsA, Thing: wsA, Party: PersonParty(annaID), Tick: TickManagePeople, Gives: &gives}); err != nil {
+		t.Fatalf("Anna TickManagePeople: %v", err)
+	}
+
+	// Create a roleless workspace-managed group Kids at TeamA and add Kim.
+	kidsID, err := w.MakeGroupDirect("Kids", ManagedByWorkspace(wsA), false)
+	if err != nil {
+		t.Fatalf("MakeGroupDirect Kids: %v", err)
+	}
+	if err := w.AddGroupMember(anna, kidsID, kimID, ManualSource()); err != nil {
+		t.Fatalf("AddGroupMember Kim: %v", err)
+	}
+
+	// ERNDL-1723: Kids has NO role anywhere. Locate at its home (TeamA) returns placement="group" for manager (Anna), member present nowhere (Kim), and owner.
+	for _, tc := range []struct {
+		name        string
+		caller      Caller
+		wantPresent bool
+	}{
+		{name: "manager", caller: anna, wantPresent: true},
+		{name: "member-not-present", caller: kim, wantPresent: false},
+		{name: "owner", caller: owner, wantPresent: true},
+	} {
+		loc := w.Locate(tc.caller, wsA, "", "", kidsID, "")
+		if loc.Kind != "ready" || loc.Placement != "group" || loc.GroupRow == nil || loc.GroupRow.Group != kidsID || loc.GroupRow.Name != "Kids" {
+			t.Fatalf("%s Locate at home = %+v, want ready/group Kids", tc.name, loc)
+		}
+		if len(loc.Path) == 0 || loc.Path[len(loc.Path)-1].Present != tc.wantPresent {
+			t.Fatalf("%s Locate path last Present = %v, want %v (path=%+v)", tc.name, loc.Path[len(loc.Path)-1].Present, tc.wantPresent, loc.Path)
+		}
+	}
+
+	// Non-member, non-manager, non-owner (Leo) is denied at TeamA.
+	if locLeo := w.Locate(leo, wsA, "", "", kidsID, ""); locLeo.Kind != "denied" {
+		t.Fatalf("expected denied for outsider Leo, got %+v", locLeo)
+	}
+	// Away from home (TeamB) is denied for manager/member when Kids has no role at TeamB.
+	if locAway := w.Locate(anna, wsB, "", "", kidsID, ""); locAway.Kind != "denied" {
+		t.Fatalf("expected denied away from home, got %+v", locAway)
+	}
+	// People-managed roleless group has its home at Pi.
+	clubID, err := w.MakeGroupDirect("Club", ManagedByPeople(), false)
+	if err != nil {
+		t.Fatalf("MakeGroupDirect Club: %v", err)
+	}
+	if err := w.AddGroupMember(owner, clubID, kimID, ManualSource()); err != nil {
+		t.Fatalf("AddGroupMember Club Kim: %v", err)
+	}
+	if locClub := w.Locate(kim, pi, "", "", clubID, ""); locClub.Kind != "ready" || locClub.Placement != "group" || locClub.GroupRow == nil || locClub.GroupRow.Group != clubID {
+		t.Fatalf("expected people-managed group at Pi home, got %+v", locClub)
+	}
+
+	// ERNDL-1724: Manager authorization enforced at write time in AddGroupMember / RemoveGroupMember.
+	if err := w.AddGroupMember(kim, kidsID, leoID, ManualSource()); err == nil {
+		t.Fatalf("expected non-manager Kim AddGroupMember to be refused")
+	}
+	if err := w.RemoveGroupMember(kim, kidsID, kimID); err == nil {
+		t.Fatalf("expected non-manager Kim RemoveGroupMember to be refused")
+	}
+	// Revoke Anna's ManagePeople at TeamA; write-time guard must immediately refuse Add/RemoveMember.
+	withhold := false
+	if err := w.SetTick(owner, TickInput{Workspace: wsA, Thing: wsA, Party: PersonParty(annaID), Tick: TickManagePeople, Gives: &withhold}); err != nil {
+		t.Fatalf("revoke Anna TickManagePeople: %v", err)
+	}
+	if err := w.AddGroupMember(anna, kidsID, leoID, ManualSource()); err == nil {
+		t.Fatalf("expected demoted Anna AddGroupMember to be refused at write time")
+	}
+	if err := w.RemoveGroupMember(anna, kidsID, kimID); err == nil {
+		t.Fatalf("expected demoted Anna RemoveGroupMember to be refused at write time")
+	}
 }

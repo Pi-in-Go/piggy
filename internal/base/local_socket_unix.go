@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/workers"
 )
 
 // TakeSocket atomically acquires the UNIX socket at path (apps/p4/src/local-socket.ts:89):

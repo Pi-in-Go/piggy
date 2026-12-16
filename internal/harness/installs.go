@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // OwnExtensions are the harness's own extensions: Before (codemode, senders) and After (fit-images, kept last)

@@ -9,7 +9,7 @@ import (
 	"io"
 	"regexp"
 
-	"github.com/MichaelKinsy/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
 )
 
 // MaxSecretValueBytes is the largest plaintext secret value accepted by the

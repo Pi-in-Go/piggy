@@ -8,7 +8,7 @@ package notes
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // errSuperseded aborts a Follow commit when settings or models changed mid-reconcile

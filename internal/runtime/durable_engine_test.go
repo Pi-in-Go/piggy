@@ -3,9 +3,9 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
-	dh "github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
+	dh "github.com/Pi-in-Go/PiG/durable/harness"
 	"os"
 	"path/filepath"
 	goruntime "runtime"

@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
 )
 
 // Remaining read lists, reports, and catalog views ported from upstream:
@@ -69,15 +69,23 @@ type PathRow struct {
 	Present   bool   `json:"present"`
 }
 
+// LocateGroupInfo is the group metadata returned by Locate when placement == "group" (ERNDL-1723).
+type LocateGroupInfo struct {
+	Group     string    `json:"group"`
+	Name      string    `json:"name"`
+	ManagedBy ManagedBy `json:"managedBy"`
+}
+
 // LocateAnswer is the state returned by Locate.located (apps/p4/plugins/things/locate.ts:49).
 type LocateAnswer struct {
-	Kind      string      `json:"kind"` // "denied" | "ready"
-	Placement string      `json:"placement,omitempty"`
-	Path      []PathRow   `json:"path,omitempty"`
-	ThingRow  *ManagedRow `json:"thingRow,omitempty"`
-	PartyRow  *PartyRow   `json:"partyRow,omitempty"`
-	PathRow   *PathRow    `json:"pathRow,omitempty"`
-	Through   *string     `json:"through,omitempty"`
+	Kind      string           `json:"kind"` // "denied" | "ready"
+	Placement string           `json:"placement,omitempty"`
+	Path      []PathRow        `json:"path,omitempty"`
+	ThingRow  *ManagedRow      `json:"thingRow,omitempty"`
+	PartyRow  *PartyRow        `json:"partyRow,omitempty"`
+	GroupRow  *LocateGroupInfo `json:"groupRow,omitempty"`
+	PathRow   *PathRow         `json:"pathRow,omitempty"`
+	Through   *string          `json:"through,omitempty"`
 }
 
 // PersonGroup is one row of Person.groups (apps/p4/plugins/things/person.ts:36).
@@ -898,17 +906,76 @@ func (w *World) ArchivedList(caller Caller, workspace string, limit int) ([]Arch
 	return visible, hasMore, nil
 }
 
+// groupAccessNoMeetingLocked checks if caller sees group at its home without meeting
+// in another workspace: manager, member, or owner (ERNDL-1723, list-rows.ts:591-604).
+func (w *World) groupAccessNoMeetingLocked(g *GroupRow, caller Caller) bool {
+	if g == nil {
+		return false
+	}
+	if caller.Kind == "server" {
+		return true
+	}
+	if w.managesGroupLocked(g, caller) {
+		return true
+	}
+	if caller.Kind == "person" {
+		if p := w.persons[caller.Person]; p != nil && p.Owner {
+			return true
+		}
+		if len(w.groupMembers[g.Group][caller.Person]) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// groupAtHomeLocked returns g's info when workspace is its home (managing workspace, or Pi for
+// people/provider/plugin-managed groups) and caller is its manager, a member, or an owner.
+func (w *World) groupAtHomeLocked(workspace, groupID string, caller Caller) (*LocateGroupInfo, bool) {
+	g := w.groups[groupID]
+	ws := w.workspaces[workspace]
+	if g == nil || ws == nil {
+		return nil, false
+	}
+	var home bool
+	if g.ManagedBy.Kind == "workspace" {
+		home = g.ManagedBy.Workspace == workspace
+	} else {
+		home = ws.Parent == NoParent
+	}
+	if !home || !w.groupAccessNoMeetingLocked(g, caller) {
+		return nil, false
+	}
+	return &LocateGroupInfo{
+		Group:     g.Group,
+		Name:      g.Name,
+		ManagedBy: g.ManagedBy,
+	}, true
+}
+
 // Locate implements Locate.located (apps/p4/plugins/things/locate.ts, located.ts:42-83).
 // Non-oracle: returns {Kind: "denied"} for every case no list would show.
 func (w *World) Locate(caller Caller, workspace, thingID, personID, groupID, under string) LocateAnswer {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	denied := LocateAnswer{Kind: "denied"}
-	if !w.isPresentLocked(workspace, caller) {
-		return denied
-	}
 	path := w.pathRowsLocked(caller, workspace, under)
 	if path == nil {
+		return denied
+	}
+	if !w.isPresentLocked(workspace, caller) {
+		// ERNDL-1723: a roleless group at its home opens as itself for its manager, members, or owners
+		// even when the caller is not present at that workspace.
+		if groupID != "" && thingID == "" && personID == "" {
+			if gi, ok := w.groupAtHomeLocked(workspace, groupID, caller); ok {
+				return LocateAnswer{
+					Kind:      "ready",
+					Placement: "group",
+					Path:      path,
+					GroupRow:  gi,
+				}
+			}
+		}
 		return denied
 	}
 	if thingID != "" {
@@ -930,20 +997,33 @@ func (w *World) Locate(caller Caller, workspace, thingID, personID, groupID, und
 		}
 		pk := PartyKey(party)
 		people, err := w.peopleListLocked(caller, workspace)
-		if err != nil {
-			return denied
-		}
-		for i := range people {
-			if people[i].PartyKey == pk {
-				row := people[i]
-				return LocateAnswer{
-					Kind:      "ready",
-					Placement: "people",
-					Path:      path,
-					PartyRow:  &row,
-					Through:   nil,
+		if err == nil {
+			for i := range people {
+				if people[i].PartyKey == pk {
+					row := people[i]
+					return LocateAnswer{
+						Kind:      "ready",
+						Placement: "people",
+						Path:      path,
+						PartyRow:  &row,
+						Through:   nil,
+					}
 				}
 			}
+		}
+		if groupID != "" && personID == "" {
+			if gi, ok := w.groupAtHomeLocked(workspace, groupID, caller); ok {
+				return LocateAnswer{
+					Kind:      "ready",
+					Placement: "group",
+					Path:      path,
+					GroupRow:  gi,
+				}
+			}
+			return denied
+		}
+		if err != nil {
+			return denied
 		}
 		if personID != "" {
 			if pr := w.persons[personID]; pr != nil && w.callerSeesPeopleLocked(workspace, caller) {
@@ -1001,7 +1081,7 @@ func (w *World) pathRowsLocked(caller Caller, workspace, under string) []PathRow
 			Workspace: at,
 			Kind:      ws.Kind,
 			Name:      ws.Name,
-			Present:   at == workspace || w.isPresentLocked(at, caller),
+			Present:   w.isPresentLocked(at, caller),
 		})
 		at = ws.Parent
 	}

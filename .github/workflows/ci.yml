@@ -33,6 +33,9 @@ jobs:
       - name: Vet root module
         run: go vet ./...
 
+      - name: Check portmap and CSP inline-style hygiene
+        run: python3 scripts/check-portmap.py --verify-only
+
       - name: Test root module (Unix)
         if: runner.os != 'Windows'
         run: go test -count=1 -race ./...
@@ -114,3 +117,40 @@ jobs:
           name: piggy-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/
           retention-days: 7
+
+  browser-e2e:
+    name: Browser E2E (Linux Chromium)
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: off
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cmd/piggy-desktop/go.mod
+          cache-dependency-path: |
+            go.sum
+            cmd/piggy-desktop/go.sum
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Syntax-check browser E2E scripts
+        run: |
+          node --check internal/server/testdata/move_drag_transcript_e2e.mjs
+          node --check internal/server/testdata/things_views_e2e.mjs
+          node --check internal/server/testdata/remote_browser_e2e.mjs
+
+      - name: Run headless Chromium E2E suite (when Chrome is present)
+        run: |
+          CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME_PATH" ]; then
+            echo "No Chromium/Chrome binary available on runner; skipping headless browser run."
+            exit 0
+          fi
+          export CHROME_BIN="$CHROME_PATH"
+          bun internal/server/testdata/move_drag_transcript_e2e.mjs
+          bun internal/server/testdata/things_views_e2e.mjs
+          bun internal/server/testdata/remote_browser_e2e.mjs

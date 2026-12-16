@@ -5,16 +5,20 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/cli"
 	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/server"
 	"github.com/egoist/mygo"
+	"image/color"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -26,28 +30,126 @@ var appIconPNG []byte
 
 const windowTitle = "Piggy"
 
+type desktopConfig struct {
+	Name            string
+	DataDir         string
+	ExplicitDataDir bool
+	HomeDir         string
+	IsolatedRoot    string
+	BinDirs         []string
+	CWD             string
+	DevTools        bool
+}
+
+func shouldRequestSingleInstanceLock(cfg desktopConfig) bool {
+	return cfg.IsolatedRoot == "" && !cfg.ExplicitDataDir && (cfg.Name == "" || cfg.Name == piggyrt.DefaultInstanceName)
+}
+
+func parseDesktopConfig(args []string) (desktopConfig, error) {
+	fs := flag.NewFlagSet("piggy", flag.ContinueOnError)
+	pi := fs.String("pi", "", "Pi instance name ([a-z0-9][a-z0-9_-]{0,31})")
+	name := fs.String("name", "", "piggy instance name (legacy alias for --pi)")
+	dir := fs.String("dir", "", "explicit Pi data directory")
+	dataDir := fs.String("data-dir", "", "explicit data directory override (legacy alias for --dir)")
+	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup under PATH (env: PIGGY_ISOLATED_ROOT)")
+	cwd := fs.String("cwd", ".", "workspace directory")
+	devTools := fs.Bool("devtools", false, "enable browser DevTools in desktop WebView")
+	if err := fs.Parse(args); err != nil {
+		return desktopConfig{}, err
+	}
+	if fs.NArg() > 0 {
+		return desktopConfig{}, fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+
+	explicitName := strings.TrimSpace(*pi)
+	if explicitName == "" {
+		explicitName = strings.TrimSpace(*name)
+	}
+	effectiveDataDir := strings.TrimSpace(*dir)
+	if effectiveDataDir == "" {
+		effectiveDataDir = strings.TrimSpace(*dataDir)
+	}
+	if explicitName != "" && effectiveDataDir != "" {
+		return desktopConfig{}, errors.New("cannot specify both --pi and --dir")
+	}
+	if explicitName != "" && !base.IsPiName(explicitName) {
+		return desktopConfig{}, fmt.Errorf("invalid Pi name %q (expected [a-z0-9][a-z0-9_-]{0,31})", explicitName)
+	}
+
+	explicitDir := effectiveDataDir != ""
+	effectiveName := explicitName
+	if effectiveName == "" {
+		if explicitDir {
+			if abs, err := filepath.Abs(effectiveDataDir); err == nil {
+				effectiveDataDir = abs
+				effectiveName = piggyrt.NormalizeName(filepath.Base(abs))
+			} else {
+				effectiveName = piggyrt.DefaultInstanceName
+			}
+		} else {
+			effectiveName = piggyrt.DefaultInstanceName
+		}
+	}
+	if explicitName == "" && !explicitDir && !base.IsPiName(effectiveName) {
+		return desktopConfig{}, fmt.Errorf("invalid Pi name %q (expected [a-z0-9][a-z0-9_-]{0,31})", effectiveName)
+	}
+
+	isolatedRoot := strings.TrimSpace(*isolatedRootFlag)
+	if isolatedRoot == "" {
+		isolatedRoot = strings.TrimSpace(os.Getenv("PIGGY_ISOLATED_ROOT"))
+	}
+	var homeDirOverride string
+	var binDirsOverride []string
+	if isolatedRoot != "" {
+		if abs, err := filepath.Abs(isolatedRoot); err == nil {
+			isolatedRoot = filepath.Clean(abs)
+		}
+		if effectiveDataDir == "" {
+			effectiveDataDir = filepath.Join(isolatedRoot, "data", effectiveName)
+		}
+		homeDirOverride = filepath.Join(isolatedRoot, "home")
+		binDirsOverride = []string{filepath.Join(homeDirOverride, ".local", "bin")}
+	}
+
+	return desktopConfig{
+		Name:            effectiveName,
+		DataDir:         effectiveDataDir,
+		ExplicitDataDir: explicitDir,
+		HomeDir:         homeDirOverride,
+		IsolatedRoot:    isolatedRoot,
+		BinDirs:         binDirsOverride,
+		CWD:             *cwd,
+		DevTools:        *devTools,
+	}, nil
+}
+
 func main() {
 	os.Exit(cli.Run(os.Args[1:], runDesktop))
 }
 
 func runDesktop(args []string) int {
-	fs := flag.NewFlagSet("piggy", flag.ContinueOnError)
-	name := fs.String("name", piggyrt.DefaultInstanceName, "piggy instance name")
-	dataDir := fs.String("data-dir", "", "explicit data directory override")
-	cwd := fs.String("cwd", ".", "workspace directory")
-	devTools := fs.Bool("devtools", false, "enable browser DevTools in desktop WebView")
-	if err := fs.Parse(args); err != nil {
+	cfg, err := parseDesktopConfig(args)
+	if err != nil {
 		return 2
 	}
 	mygo.App.SetName("Piggy")
-	if (*name == "" || *name == piggyrt.DefaultInstanceName) && !mygo.App.RequestSingleInstanceLock() {
+	if shouldRequestSingleInstanceLock(cfg) && !mygo.App.RequestSingleInstanceLock() {
 		return 0
+	}
+	if cfg.IsolatedRoot != "" {
+		_ = os.MkdirAll(cfg.HomeDir, 0o700)
+		agentDir := filepath.Join(cfg.HomeDir, ".pig", "agent")
+		_ = os.MkdirAll(agentDir, 0o700)
+		_ = os.Setenv("PIG_CODING_AGENT_DIR", agentDir)
+		_ = os.Setenv("PI_CODING_AGENT_DIR", agentDir)
 	}
 
 	rt, err := piggyrt.Start(context.Background(), piggyrt.Options{
-		Name:    *name,
-		DataDir: *dataDir,
-		CWD:     *cwd,
+		Name:         cfg.Name,
+		DataDir:      cfg.DataDir,
+		HomeDir:      cfg.HomeDir,
+		IsolatedRoot: cfg.IsolatedRoot,
+		CWD:          cfg.CWD,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "piggy: runtime start failed: %v\n", err)
@@ -55,10 +157,13 @@ func runDesktop(args []string) int {
 	}
 
 	srv, err := server.New(server.Config{
-		Host:    "127.0.0.1",
-		Port:    0, // OS-assigned ephemeral loopback port
-		CWD:     *cwd,
-		Runtime: rt,
+		Host:         "127.0.0.1",
+		Port:         0, // OS-assigned ephemeral loopback port
+		CWD:          cfg.CWD,
+		HomeDir:      cfg.HomeDir,
+		IsolatedRoot: cfg.IsolatedRoot,
+		BinDirs:      cfg.BinDirs,
+		Runtime:      rt,
 		OnStop: func() {
 			mygo.App.Quit()
 		},
@@ -82,8 +187,12 @@ func runDesktop(args []string) int {
 	}()
 	allowedOrigin := originOf(baseURL)
 	dt := mygo.DevToolsDisabled
-	if *devTools || mygo.IsDev() {
+	if cfg.DevTools || mygo.IsDev() {
 		dt = mygo.DevToolsEnabled
+	}
+	var pageSession *mygo.Session
+	if trimmedName := strings.TrimSpace(cfg.Name); trimmedName != "" && trimmedName != piggyrt.DefaultInstanceName {
+		pageSession = mygo.NewSession("piggy-" + trimmedName)
 	}
 
 	if runtime.GOOS == "darwin" {
@@ -101,10 +210,96 @@ func runDesktop(args []string) int {
 		appReady       bool
 		pageReady      = map[*mygo.Window]bool{}
 		pendingScripts = map[*mygo.Window][]string{}
+		bridgeSessions = map[*mygo.Window]*hostBridgeSession{}
+		recoveryStates = map[*mygo.Window]*desktopRecoveryState{}
 		pendingLinks   []string
 		lastLinkRaw    string
 		lastLinkAt     time.Time
 	)
+
+	bridgeForWindow := func(win *mygo.Window) *hostBridgeSession {
+		mu.Lock()
+		defer mu.Unlock()
+		sess := bridgeSessions[win]
+		if sess == nil {
+			sess = newHostBridgeSession(42, []string{"pointer", "route"})
+			bridgeSessions[win] = sess
+		}
+		return sess
+	}
+
+	recoveryForWindow := func(win *mygo.Window) *desktopRecoveryState {
+		mu.Lock()
+		defer mu.Unlock()
+		rec := recoveryStates[win]
+		if rec == nil {
+			rec = &desktopRecoveryState{}
+			recoveryStates[win] = rec
+		}
+		return rec
+	}
+
+	syncWindowTheme := func(win *mygo.Window, sess *hostBridgeSession) {
+		if win == nil || win.IsDestroyed() || sess == nil {
+			return
+		}
+		src := themeSourceForAppearance(sess.currentAppearance())
+		mygo.Theme.SetSource(src)
+		if src == mygo.ThemeSystem {
+			if c, ok := win.Page().ThemeColor(); ok {
+				win.SetWindowButtonsTheme(themeSourceForColor(c, true))
+				return
+			}
+		}
+		win.SetWindowButtonsTheme(src)
+	}
+
+	mygo.BindAs(hostBridgeHandler, &piHostService{
+		onMessage: func(win *mygo.Window, raw any) {
+			if win == nil || win.IsDestroyed() {
+				return
+			}
+			sess := bridgeForWindow(win)
+			reply, becameReady, reading := sess.handleRaw(raw)
+			if reading.Kind == readingReport {
+				fmt.Fprintf(os.Stderr, "piggy: host-bridge malformed page message: %s\n", reading.Why)
+				return
+			}
+			if reading.Kind == readingTake && (reading.Message.Kind == "hello" || reading.Message.Kind == "appearance") {
+				syncWindowTheme(win, sess)
+			}
+			if reply != nil {
+				_ = piHostBridgeEvent.Emit(win, reply)
+			}
+			if becameReady {
+				recoveryForWindow(win).onReady()
+				mu.Lock()
+				pageReady[win] = true
+				queued := pendingScripts[win]
+				delete(pendingScripts, win)
+				mu.Unlock()
+				if len(queued) > 0 {
+					go func(p *mygo.Page, scripts []string) {
+						for _, s := range scripts {
+							_, _ = p.Eval(s)
+						}
+					}(win.Page(), queued)
+				}
+			}
+		},
+		onTitleBar: func(win *mygo.Window, tb titleBarPayload) {
+			if win == nil || win.IsDestroyed() {
+				return
+			}
+			if tb.ViewportWidth <= 0 {
+				cw, ch := win.ContentSize()
+				tb.ViewportWidth = float64(cw)
+				tb.ViewportHeight = float64(ch)
+			}
+			msg := bridgeForWindow(win).updateValues(hostBridgeValuesFromTitleBar(tb))
+			_ = piHostBridgeEvent.Emit(win, msg)
+		},
+	})
 
 	evalScript := func(win *mygo.Window, script string) {
 		if win == nil || win.IsDestroyed() {
@@ -153,28 +348,35 @@ func runDesktop(args []string) int {
 			MinWidth:             760,
 			MinHeight:            540,
 			StateKey:             "piggy-main-window",
-			BackgroundColor:      "#101c1a",
+			BackgroundColor:      "light-dark(#f8f8f8, #101c1a)",
 			TitleBarStyle:        mygo.TitleBarHiddenInset,
 			TitleBarHeight:       42,
 			TrafficLightPosition: &mygo.Point{X: 14, Y: 14},
 			Page: mygo.PageOptions{
-				Untrusted: true,
-				DevTools:  dt,
+				TrustedOrigins: []string{allowedOrigin},
+				PreloadScript:  hostBridgePreloadScript(allowedOrigin),
+				DevTools:       dt,
+				Session:        pageSession,
 			},
 		})
 		page := w.Page()
+		sess := bridgeForWindow(w)
+		rec := recoveryForWindow(w)
 		page.OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
 		page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 			if e.URL == "about:blank" || originOf(e.URL) == allowedOrigin {
+				if originOf(e.URL) == allowedOrigin {
+					rec.startMainLoad()
+				}
 				return
 			}
 			e.PreventDefault()
-			if e.UserInitiated {
+			if e.UserInitiated && isSafeExternalURL(e.URL) {
 				_ = mygo.Shell.OpenExternal(e.URL)
 			}
 		})
 		page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-			if req.UserInitiated {
+			if req.UserInitiated && isSafeExternalURL(req.URL) {
 				_ = mygo.Shell.OpenExternal(req.URL)
 			}
 			return nil
@@ -193,10 +395,72 @@ func runDesktop(args []string) int {
 				}(page, queued)
 			}
 		})
+		page.OnDidFailLoad(func(loadErr *mygo.LoadError) {
+			if loadErr == nil || loadErr.Code == -999 {
+				return
+			}
+			fmt.Fprintf(os.Stderr, "piggy: load failed (%d) for %s: %s\n", loadErr.Code, loadErr.URL, loadErr.Description)
+			mu.Lock()
+			pageReady[w] = false
+			mu.Unlock()
+			sess.setCovered(true)
+			rec.onLoadFailed()
+			detail := loadErr.Description
+			if detail == "" {
+				detail = fmt.Sprintf("Failed to load %s (code %d).", loadErr.URL, loadErr.Code)
+			}
+			page.LoadHTML(buildDesktopCoverHTML("load-failed", "Could not load Piggy", detail, baseURL), baseURL)
+		})
+		page.OnRenderProcessGone(func(reason string) {
+			fmt.Fprintf(os.Stderr, "piggy: render process gone (%s)\n", reason)
+			mu.Lock()
+			pageReady[w] = false
+			mu.Unlock()
+			sess.setCovered(true)
+			if rec.onCrash() {
+				if err := page.LoadURL(baseURL); err != nil {
+					page.Reload()
+				}
+				return
+			}
+			detail := "The renderer process stopped unexpectedly twice. Reload to resume."
+			if reason != "" {
+				detail = fmt.Sprintf("The renderer process stopped unexpectedly (%s). Reload to resume.", reason)
+			}
+			page.LoadHTML(buildDesktopCoverHTML("crash", "Piggy paused to recover", detail, baseURL), baseURL)
+		})
+		page.OnThemeColorChanged(func(c color.NRGBA, ok bool) {
+			if sess.currentAppearance() == "system" {
+				w.SetWindowButtonsTheme(themeSourceForColor(c, ok))
+			}
+		})
+		pushViewportValues := func() {
+			cw, _ := w.ContentSize()
+			vals := sess.currentValues()
+			if cw > 0 {
+				vals.TitlebarArea.Width = clampBridgeLength(float64(cw) - vals.Insets.Left - vals.Insets.Right)
+			}
+			_ = piHostBridgeEvent.Emit(w, sess.updateValues(vals))
+		}
+		w.OnResize(pushViewportValues)
+		w.OnEnterFullScreen(pushViewportValues)
+		w.OnLeaveFullScreen(pushViewportValues)
+		offTheme := mygo.Theme.OnUpdated(func() {
+			if sess.currentAppearance() == "system" {
+				syncWindowTheme(w, sess)
+			}
+			dispatchCustomEvent(w, "piggy:host-appearance", map[string]any{
+				"isDark": mygo.Theme.IsDark(),
+				"source": string(mygo.Theme.Source()),
+			})
+		})
 		w.OnClosed(func() {
+			offTheme()
 			mu.Lock()
 			delete(pageReady, w)
 			delete(pendingScripts, w)
+			delete(bridgeSessions, w)
+			delete(recoveryStates, w)
 			mu.Unlock()
 		})
 		_ = w.SetIcon(appIconPNG)
@@ -268,7 +532,9 @@ func runDesktop(args []string) int {
 					}
 				}
 			}
-			dispatchCustomEvent(ensureMainWindow(target), "piggy:workspace-changed", detail)
+			mygo.RunOnMain(func() {
+				dispatchCustomEvent(ensureMainWindow(target), "piggy:workspace-changed", detail)
+			})
 		}()
 	}
 
@@ -388,7 +654,16 @@ func runDesktop(args []string) int {
 						Label:       "Reload",
 						Accelerator: "CmdOrCtrl+R",
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							ensureMainWindow(win).Page().Reload()
+							target := ensureMainWindow(win)
+							rec := recoveryForWindow(target)
+							if rec.isShowingCover() {
+								rec.startMainLoad()
+								if err := target.Page().LoadURL(baseURL); err != nil {
+									target.Page().Reload()
+								}
+								return
+							}
+							target.Page().Reload()
 						},
 					},
 					{
@@ -490,6 +765,21 @@ func originOf(raw string) string {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
+}
+
+func isSafeExternalURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return u.Host != ""
+	case "mailto":
+		return u.Opaque != "" || u.Path != ""
+	default:
+		return false
+	}
 }
 
 type pigDeepLink struct {

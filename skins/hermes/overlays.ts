@@ -300,6 +300,32 @@ function renderCommandPalette(
             },
           ]
         : []),
+      ...(typeof shell.connectProvider === "function"
+        ? [
+            {
+              id: "connect-provider",
+              label: "Connect provider…",
+              meta: "API key",
+              run: () => store.set({ overlay: "settings", settingsTab: "providers" }),
+            },
+          ]
+        : []),
+      ...(typeof shell.reloadServer === "function"
+        ? [
+            {
+              id: "reload-server",
+              label: "Reload server configuration",
+              meta: "Plugins",
+              run: () => {
+                store.set({ overlay: null });
+                shell
+                  .reloadServer()
+                  .then(() => store.notify("Server reloaded"))
+                  .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+              },
+            },
+          ]
+        : []),
       {
         id: "restore-default-ui",
         label: "Restore Default Piggy UI (clear skin)",
@@ -925,6 +951,60 @@ function renderSettingsOverlay(
       loadWorktrees();
     }
   } else if (s.settingsTab === "providers") {
+    if (typeof shell.connectProvider === "function") {
+      const connForm = document.createElement("form");
+      connForm.className = "hd-settings-form";
+      connForm.setAttribute("data-hermes-connect-provider", "1");
+
+      const keySel = document.createElement("select");
+      keySel.className = "hd-settings-select";
+      keySel.setAttribute("aria-label", "Provider secret key");
+      for (const k of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        opt.selected = s.connectProviderKey === k;
+        keySel.appendChild(opt);
+      }
+      keySel.onchange = () => store.set({ connectProviderKey: keySel.value });
+
+      const apiInp = document.createElement("input");
+      apiInp.type = "password";
+      apiInp.className = "hd-settings-input";
+      apiInp.placeholder = "Paste provider API key…";
+      apiInp.setAttribute("aria-label", "Provider API key");
+      apiInp.value = s.connectApiKey;
+      apiInp.oninput = () => store.set({ connectApiKey: apiInp.value });
+
+      const connBtn = document.createElement("button");
+      connBtn.type = "submit";
+      connBtn.className = "hd-btn hd-btn-primary";
+      connBtn.textContent = "Connect";
+
+      connForm.onsubmit = (e) => {
+        e.preventDefault();
+        const secretKey = keySel.value.trim();
+        const apiKey = apiInp.value.trim();
+        if (!secretKey || !apiKey) {
+          store.notify("Secret key and API key are required", "warn");
+          return;
+        }
+        connBtn.disabled = true;
+        shell
+          .connectProvider(secretKey, apiKey)
+          .then(() => {
+            store.set({ connectApiKey: "" });
+            store.notify(`Connected ${secretKey}`);
+          })
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"))
+          .finally(() => {
+            connBtn.disabled = false;
+          });
+      };
+      connForm.append(keySel, apiInp, connBtn);
+      main.appendChild(connForm);
+    }
+
     const providers = Array.from(new Set((shellState.models || []).map((m) => m.provider).filter(Boolean)));
     const list = document.createElement("div");
     list.className = "hd-settings-list";
@@ -1414,10 +1494,11 @@ function renderSettingsOverlay(
       list.appendChild(row);
     }
     main.appendChild(list);
+    const btnRow = document.createElement("div");
+    btnRow.className = "hd-inline-row";
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
     applyBtn.className = "hd-btn";
-    applyBtn.style.alignSelf = "flex-start";
     applyBtn.textContent = "Reload & Apply Plugins";
     applyBtn.onclick = () => {
       shell
@@ -1425,7 +1506,22 @@ function renderSettingsOverlay(
         .then(() => store.notify("Plugins applied"))
         .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
     };
-    main.appendChild(applyBtn);
+    btnRow.appendChild(applyBtn);
+    if (typeof shell.reloadServer === "function") {
+      const relBtn = document.createElement("button");
+      relBtn.type = "button";
+      relBtn.className = "hd-btn";
+      relBtn.setAttribute("data-hermes-reload-server", "1");
+      relBtn.textContent = "Reload Server";
+      relBtn.onclick = () => {
+        shell
+          .reloadServer()
+          .then(() => store.notify("Server reloaded"))
+          .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      };
+      btnRow.appendChild(relBtn);
+    }
+    main.appendChild(btnRow);
   } else if (s.settingsTab === "about") {
     const formGrid = document.createElement("div");
     formGrid.className = "hd-settings-form-grid";
@@ -1497,6 +1593,20 @@ function renderCommandCenterOverlay(shell: PiggyShell, shellState: ShellState, s
   refreshBtn.textContent = "Refresh Workspace & Fleet";
   refreshBtn.onclick = () => shell.refreshData();
   btnRow.appendChild(refreshBtn);
+  if (typeof shell.reloadServer === "function") {
+    const reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.className = "hd-btn";
+    reloadBtn.setAttribute("data-hermes-reload-server", "1");
+    reloadBtn.textContent = "Reload Server";
+    reloadBtn.onclick = () => {
+      shell
+        .reloadServer()
+        .then(() => store.notify("Server reloaded"))
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+    };
+    btnRow.appendChild(reloadBtn);
+  }
   if (shellState.activeDurableId && typeof shell.compactSession === "function") {
     const compactBtn = document.createElement("button");
     compactBtn.type = "button";

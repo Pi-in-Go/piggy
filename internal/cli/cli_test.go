@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/piggy/internal/base"
+	piggyrt "github.com/Pi-in-Go/piggy/internal/runtime"
 )
 
 func captureOutput(t *testing.T, fn func() int) (code int, out string) {
@@ -98,7 +99,7 @@ func TestCLIStatusListStopAndApplyOverSockets(t *testing.T) {
 		t.Skip("POSIX socket permissions")
 	}
 	home := shortHome(t)
-	dataDir, err := base.OpenDataDir(filepath.Join(home, ".pi", "p4", "default"))
+	dataDir, err := base.OpenDataDir(filepath.Join(home, ".piggy", "default"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,5 +236,42 @@ func TestCLIStatusListStopAndApplyOverSockets(t *testing.T) {
 	code, out = captureOutput(t, func() int { return Run([]string{"list"}, nil) })
 	if code != 0 || !strings.Contains(out, "supervisor not answering") {
 		t.Fatalf("hung supervisor list = (%d, %q)", code, out)
+	}
+}
+
+func TestCLIRootMatchesRuntimeBaseDirAndHonorsPIGGYHome(t *testing.T) {
+	home := shortHome(t)
+	rtBase, err := piggyrt.BaseDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRoot, err := base.PisRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDefault := filepath.Join(home, ".piggy")
+	if rtBase != wantDefault || cliRoot != wantDefault {
+		t.Fatalf("default root mismatch: runtime.BaseDir=%q base.PisRoot=%q want=%q", rtBase, cliRoot, wantDefault)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".pi", "p4")); !os.IsNotExist(err) {
+		t.Fatalf("expected ~/.pi/p4 untouched, got stat err=%v", err)
+	}
+
+	custom := filepath.Join(home, "custom-home")
+	t.Setenv("PIGGY_HOME", custom)
+	customData, err := base.OpenDataDir(filepath.Join(custom, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := base.KeepPort(customData, 19876); err != nil {
+		t.Fatal(err)
+	}
+	code, out := captureOutput(t, func() int { return Run([]string{"list"}, nil) })
+	if code != 0 || !strings.Contains(out, "work") || !strings.Contains(out, "19876") {
+		t.Fatalf("PIGGY_HOME list = (%d, %q)", code, out)
+	}
+	code, out = captureOutput(t, func() int { return Run([]string{"status", "--pi", "work"}, nil) })
+	if code != 1 || !strings.Contains(out, "not running") {
+		t.Fatalf("PIGGY_HOME status = (%d, %q)", code, out)
 	}
 }

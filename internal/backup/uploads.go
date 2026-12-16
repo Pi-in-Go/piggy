@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 	"github.com/google/uuid"
 )
 

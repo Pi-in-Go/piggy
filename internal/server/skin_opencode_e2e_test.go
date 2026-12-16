@@ -225,6 +225,25 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 		"resizeTerminal",
 		"closeTerminal",
 		"pinSession",
+		"selectedFile",
+		"selectedFileContent",
+		"runShellCommand",
+		"connectProvider",
+		"reloadServer",
+		"removeProject",
+		"removeWorktree",
+		"createFile",
+		"renameFile",
+		"deleteFile",
+		"loadingSession",
+		"sessionStartedAt",
+		"parentSessionId",
+		"data-opencode-header-fork",
+		"data-opencode-header-export",
+		"data-opencode-shell-chip",
+		"data-opencode-open-project-input",
+		"data-opencode-open-project-btn",
+		"data-opencode-fork-badge",
 		"xterm.js",
 		"addon-fit.js",
 		"addon-webgl.js",
@@ -234,8 +253,10 @@ func TestSkinOpencodeEndToEnd(t *testing.T) {
 			t.Fatalf("expected %q in served @piggy/skin-opencode bundle %s", want, skinScriptURL)
 		}
 	}
-	if strings.Contains(skinJS, `style="`) {
-		t.Fatalf("served @piggy/skin-opencode bundle must not emit inline style=\" attributes (dropped by CSP style-src 'self')")
+	for _, forbidden := range []string{inlineStyle, wasmEval, functionConstructor, "activeFilePath", "activeFileContent"} {
+		if strings.Contains(skinJS, forbidden) {
+			t.Fatalf("served @piggy/skin-opencode bundle must not contain %q", forbidden)
+		}
 	}
 	// 4b. Verify bundled Inter and OpenMono font assets and full OFL licence texts are served.
 	for _, assetPath := range []string{

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/build"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/build"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/model"
 )
 
 func TestSeedWorkspaceP4Plugins(t *testing.T) {
@@ -65,7 +65,19 @@ func TestSeedWorkspaceP4Plugins(t *testing.T) {
 			id:         "host-bridge",
 			pkg:        "@piggy/host-bridge",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.hostbridge.info`, `mygo`, `safeArea`, `floatingControls`},
-			webNeed:    []string{`@piggy/app/v1/web`, `dataset.hostShell`, `--safe-area-inset-top`, `piggy:host-title`, `piggy:host-shortcut`},
+			webNeed: []string{
+				`@piggy/app/v1/web`,
+				`dataset.hostShell`,
+				`--safe-area-inset-top`,
+				`--titlebar-area-x`,
+				`pi-host`,
+				`piHost`,
+				`TitlebarControls`,
+				`readHostBridgeMessage`,
+				`isHostBridgeRouteKey`,
+				`piggy:host-title`,
+				`piggy:host-shortcut`,
+			},
 		},
 	}
 

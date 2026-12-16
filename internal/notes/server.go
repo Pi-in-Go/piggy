@@ -6,17 +6,32 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
 // Pagination and author-resolution bounds matching apps/p4/plugins/notes/server.ts:24-30.
 const (
-	PageSize   = 50
-	MaxAuthors = 1_000
+	PageSize        = 50
+	MaxAuthors      = 1_000
+	hookCallTimeout = 10 * time.Second
 )
+
+// runUnlockedErr executes fn on a fresh unlocked goroutine so Chord host RPCs
+// invoked from OS-thread-locked goroutines never mismatch coroutine thread locks.
+func runUnlockedErr(fn func() error) error {
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err = fn()
+	}()
+	<-done
+	return err
+}
 
 // PersonName is a person's ID and current display name.
 type PersonName struct {
@@ -92,11 +107,27 @@ func (s *Service) RegisterWithWorld(world *things.World) {
 			if !ok {
 				return nil
 			}
-			_, err = s.store.Add(context.Background(), thingID, text, things.ServerCaller())
-			return err
+			if s.store == nil {
+				// No NotesStore bound yet (Chord inactive): refuse a first note rather than dropping it.
+				return data.Invalid("args", "notes: the notes store is not available")
+			}
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				_, err := s.store.Add(ctx, thingID, text, things.ServerCaller())
+				return err
+			})
 		},
 		Deleted: func(thingID string) error {
-			return s.store.Clear(context.Background(), thingID)
+			if s.store == nil {
+				// Nothing was stored for the notebook without a bound NotesStore.
+				return nil
+			}
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				return s.store.Clear(ctx, thingID)
+			})
 		},
 	})
 }

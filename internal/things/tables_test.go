@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
-	sqlitenode "github.com/MichaelKinsy/PiG/chord/sqlite/node"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
+	sqlitenode "github.com/Pi-in-Go/PiG/chord/sqlite/node"
 )
 
 // Ports apps/p4/plugins/things/test/fold.test.ts.

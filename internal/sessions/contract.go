@@ -3,9 +3,9 @@ package sessions
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
@@ -234,6 +234,9 @@ func ParseModelChoice(v delta.JsonValue) *ModelChoice {
 		Thinking: ThinkingLevel(jsonStr(obj, "thinking")),
 	}
 }
+
+// LocationToJSON encodes a Location (or nil) to its Chord wire form.
+func LocationToJSON(l *Location) delta.JsonValue { return locationToJSON(l) }
 
 func locationToJSON(l *Location) delta.JsonValue {
 	if l == nil {
@@ -515,6 +518,10 @@ func (d SessionDefaults) toJSON() *delta.JsonObject {
 		"opensWith", opensWith,
 	)
 }
+
+// ToJSON returns the SessionDefaults wire form (`{model, location, shared, opensWith}`)
+// as DefaultsStore.set and the SessionDefaultsKind making hook read it.
+func (d SessionDefaults) ToJSON() *delta.JsonObject { return d.toJSON() }
 
 // ParseSessionDefaults decodes SessionDefaults from a JSON value.
 func ParseSessionDefaults(v delta.JsonValue) SessionDefaults {
@@ -825,31 +832,37 @@ var SessionStart = mustRemoteContract(PluginID("start"), contracts.RemoteDeclara
 })
 
 // AgentConversation is the remote contract `p4.sessions.agent-conversation` on a session worker (contract.ts:459).
-var AgentConversation = mustRemoteContract(PluginID("agent-conversation"), contracts.RemoteDeclaration{
-	Version: 1,
-	Params: contracts.Params{
-		contracts.Prop("session", SessionIDSchema),
-		contracts.Prop("conversation", ConversationKeySchema),
-	},
-	HostAddress: func(params *delta.JsonObject) (contracts.Address, error) {
-		return base.SessionAddress(base.SessionId(jsonStr(params, "session"))), nil
-	},
-	Admission: func() *contracts.Schema { s := contracts.Obj(); return &s }(),
-	State: []contracts.RemoteStateEntry{
-		contracts.StateEntry("view", contracts.NewGrantable(contracts.Unknown())),
-	},
-	Methods: []contracts.RemoteMethodEntry{
-		contracts.Meth("entries", contracts.NewGrantable(contracts.NewMethod(EntriesQuerySchema, EntriesPageSchema))),
-		contracts.Meth("image", contracts.NewGrantable(contracts.NewMethod(ImageRefSchema, contracts.Bytes()))),
-		contracts.Meth("submit", contracts.NewGrantable(contracts.NewMethod(SendSchema))),
-		contracts.Meth("abort", contracts.NewGrantable(contracts.NewMethod())),
-	},
-	Flags: []contracts.FlagEntry{
-		contracts.Flag("read", Msg("tickRead")),
-		contracts.Flag("send", Msg("tickSend")),
-		contracts.Flag("stop", Msg("tickStop")),
-	},
-})
+var AgentConversation = func() *contracts.Contract {
+	msgPtr := func(key string) *contracts.MessageData {
+		m := Msg(key)
+		return &m
+	}
+	return mustRemoteContract(PluginID("agent-conversation"), contracts.RemoteDeclaration{
+		Version: 1,
+		Params: contracts.Params{
+			contracts.Prop("session", SessionIDSchema),
+			contracts.Prop("conversation", ConversationKeySchema),
+		},
+		HostAddress: func(params *delta.JsonObject) (contracts.Address, error) {
+			return base.SessionAddress(base.SessionId(jsonStr(params, "session"))), nil
+		},
+		Admission: func() *contracts.Schema { s := contracts.Obj(); return &s }(),
+		State: []contracts.RemoteStateEntry{
+			contracts.StateEntry("view", contracts.Unknown()),
+		},
+		Methods: []contracts.RemoteMethodEntry{
+			contracts.Meth("entries", contracts.NewMethod(EntriesQuerySchema, EntriesPageSchema)),
+			contracts.Meth("image", contracts.NewMethod(ImageRefSchema, contracts.Bytes())),
+			contracts.Meth("submit", contracts.NewMethod(SendSchema)),
+			contracts.Meth("abort", contracts.NewMethod()),
+		},
+		Ticks: []contracts.TickEntry{
+			contracts.Tick("read", contracts.TickDeclaration{Label: msgPtr("tickRead"), Gives: []string{"view", "entries", "image"}}),
+			contracts.Tick("send", contracts.TickDeclaration{Label: msgPtr("tickSend"), Gives: []string{"submit"}}),
+			contracts.Tick("stop", contracts.TickDeclaration{Label: msgPtr("tickStop"), Gives: []string{"abort"}}),
+		},
+	})
+}()
 
 // Worker registry: Subagents (upstream apps/p4/plugins/sessions/contract.worker.ts:18).
 

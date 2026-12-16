@@ -8,14 +8,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/chord"
-	chordctx "github.com/MichaelKinsy/PiG/chord/context"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/state"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/chord"
+	chordctx "github.com/Pi-in-Go/PiG/chord/context"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/state"
 	"github.com/Pi-in-Go/piggy/internal/base"
 )
 
@@ -405,18 +405,28 @@ func ServeCredentialSignIns(h host.FacetHost, opts ...SignInOptions) error {
 									if why == "ended" {
 										return
 									}
+									stateMu.Lock()
+									notices := append([]Notice(nil), st.Notices...)
 									if why == "failed" {
-										reportErr(fmt.Sprintf("providers: a sign-in of %s failed", name), NameOf(err))
+										rewritten := RewriteAuthProviderError(string(name), err.Error())
+										detail := rewritten.Detail
+										if detail == "" {
+											detail = NameOf(err)
+										}
+										reportErr(fmt.Sprintf("providers: a sign-in of %s failed", name), detail)
+										notices = append(notices, Notice{
+											Type:    "info",
+											Message: rewritten.Message + " " + rewritten.Action,
+										})
 									}
 									msg := Message(why)
-									stateMu.Lock()
 									update(Attempt{
 										Status:  "ended",
 										Attempt: id,
 										Flow:    name,
 										Method:  method,
 										Message: &msg,
-										Notices: st.Notices,
+										Notices: notices,
 									})
 									stateMu.Unlock()
 									return

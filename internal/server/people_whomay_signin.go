@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/chord/next/data"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/signin"
@@ -51,6 +52,22 @@ func (s *Server) callerForRequest(r *http.Request) (things.Caller, string, bool)
 func thingsErrorStatus(err error) int {
 	if err == nil {
 		return http.StatusOK
+	}
+	if errors.Is(err, runtime.ErrChordStoreUnavailable) {
+		return http.StatusServiceUnavailable
+	}
+	var ce *data.ChordError
+	if errors.As(err, &ce) {
+		switch ce.Code {
+		case data.CodeForbidden:
+			return http.StatusForbidden
+		case data.CodeInvalid:
+			return http.StatusBadRequest
+		case data.CodeGone:
+			return http.StatusNotFound
+		case data.CodeUnavailable, data.CodeNotReady:
+			return http.StatusServiceUnavailable
+		}
 	}
 	var te *things.RefusalError
 	if errors.As(err, &te) {

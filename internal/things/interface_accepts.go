@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // Composition of older versions a kind serves, merging interface down-mappings with kind-own mappings.

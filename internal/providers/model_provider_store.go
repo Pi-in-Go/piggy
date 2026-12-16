@@ -12,13 +12,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/documents"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/documents"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/secrets"
 )
@@ -66,7 +66,7 @@ var (
 	})
 
 	// CredentialRecoveryDoc is the persisted document `p4.providers.credential-recovery` v1.
-	CredentialRecoveryDoc = mustDefineState(PluginID("credential-recovery"), documents.StateOptions{
+	CredentialRecoveryDoc = mustDefineState(PluginID("credential-recovery"), documents.DocumentOptions{
 		Schema:         contracts.Obj(contracts.Prop("incarnation", contracts.Str())),
 		Version:        1,
 		Initial:        func() *delta.JsonObject { return delta.JsonObjectOf("incarnation", "") },
@@ -83,8 +83,8 @@ func mustDefineTable(name string, opts store.TableOptions) *store.TableDefinitio
 	return def
 }
 
-func mustDefineState(name string, opts documents.StateOptions) *documents.StateDefinition {
-	def, err := documents.DefineState(name, opts)
+func mustDefineState(name string, opts documents.DocumentOptions) *documents.DocumentDefinition {
+	def, err := documents.DefineDocument(name, opts)
 	if err != nil {
 		panic(fmt.Sprintf("providers: define state %s: %v", name, err))
 	}
@@ -159,7 +159,7 @@ func ServeModelProviderStore(h host.FacetHost, opts ...StoreOptions) error {
 			rows := self.Table(RowsTable)
 			device := self.Table(DeviceTable)
 			pendingCredentials := self.Table(PendingCredentialsTable)
-			recovery := self.State(CredentialRecoveryDoc).(*documents.Singleton)
+			recovery := self.Document(CredentialRecoveryDoc).(*documents.Singleton)
 			typesReg := self.Registry(base.EraseRegistry(ModelProviderTypes))
 			runtimeReg := self.Registry(base.EraseRegistry(base.ServerRuntimeRegistry))
 			secretsRef := self.Get(secrets.Secrets, delta.NewJsonObject(0))

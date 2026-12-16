@@ -575,7 +575,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ThingsWebTS = `import { createActionError, createFoldedRows, defineFacet, getShell, nameOfThing, openAddThingSheet, openInviteSheet, openManageDialog, openMoveDialog, openSettingsSheet, openSheetFrame, openThingViaViewHost, openWhoIsHereSheet, openWhoMaySheet, registerView } from "@piggy/app/v1/web";
+const p4ThingsWebTS = `import { createActionError, createFoldedRows, defineFacet, getShell, nameOfThing, openAddThingSheet, openInviteSheet, openManageDialog, openMoveDialog, openSettingsSheet, openSheetFrame, openThingViaViewHost, openWhoIsHereSheet, openWhoMaySheet, PANE_OPENS, registerView } from "@piggy/app/v1/web";
 
 interface WorkspaceThing {
 	id: string;
@@ -775,42 +775,49 @@ export default defineFacet(() => {
 			const addThingBtn = document.createElement("button");
 			addThingBtn.type = "button";
 			addThingBtn.dataset.thingsOpenAdd = "";
+			addThingBtn.setAttribute(PANE_OPENS, "add");
 			addThingBtn.textContent = "Add";
 			addThingBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			addThingBtn.onclick = () => openAddThingSheet({ triggerEl: addThingBtn, onAdded: () => { void loadManaged(); void loadThings(); } });
 			const whatIsHereBtn = document.createElement("button");
 			whatIsHereBtn.type = "button";
 			whatIsHereBtn.dataset.thingsOpenWhat = "";
+			whatIsHereBtn.setAttribute(PANE_OPENS, "manage:what");
 			whatIsHereBtn.textContent = "What is here";
 			whatIsHereBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			whatIsHereBtn.onclick = () => openManageDialog({ workspace: "", part: "what", triggerEl: whatIsHereBtn, onChanged: () => { void loadManaged(); void loadThings(); } });
 			const settingsBtn = document.createElement("button");
 			settingsBtn.type = "button";
 			settingsBtn.dataset.thingsOpenSettings = "";
+			settingsBtn.setAttribute(PANE_OPENS, "settings");
 			settingsBtn.textContent = "Settings";
 			settingsBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			settingsBtn.onclick = () => openSettingsSheet({ target: { kind: "workspace", workspace: "" }, triggerEl: settingsBtn, onChanged: () => { void loadManaged(); void loadThings(); } });
 			const whoIsHereBtn = document.createElement("button");
 			whoIsHereBtn.type = "button";
 			whoIsHereBtn.dataset.thingsOpenPeople = "";
+			whoIsHereBtn.setAttribute(PANE_OPENS, "people");
 			whoIsHereBtn.textContent = "Who is here";
 			whoIsHereBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			whoIsHereBtn.onclick = () => openWhoIsHereSheet("", whoIsHereBtn);
 			const whoMayBtn = document.createElement("button");
 			whoMayBtn.type = "button";
 			whoMayBtn.dataset.thingsOpenShare = "";
+			whoMayBtn.setAttribute(PANE_OPENS, "share");
 			whoMayBtn.textContent = "Who may";
 			whoMayBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			whoMayBtn.onclick = () => openWhoMaySheet("", "", "Who may", whoMayBtn);
 			const inviteBtn = document.createElement("button");
 			inviteBtn.type = "button";
 			inviteBtn.dataset.thingsOpenInvite = "";
+			inviteBtn.setAttribute(PANE_OPENS, "invite");
 			inviteBtn.textContent = "Invite";
 			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
 			const moveBtn = document.createElement("button");
 			moveBtn.type = "button";
 			moveBtn.dataset.thingsOpenMove = "";
+			moveBtn.setAttribute(PANE_OPENS, "move");
 			moveBtn.textContent = "Move";
 			moveBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
 			moveBtn.onclick = async () => {
@@ -845,6 +852,7 @@ export default defineFacet(() => {
 			let searchQuery = "";
 			let activeKind = "all";
 			let offlineMode = false;
+			let pageLimit = 25;
 			interface ManagedMeta {
 				here: boolean;
 				from?: string;
@@ -959,8 +967,9 @@ export default defineFacet(() => {
 					);
 				});
 
+				const shown = filtered.slice(0, pageLimit);
 				const rowsEl = createFoldedRows({
-					hold: { kind: "ready", rows: filtered },
+					hold: { kind: "ready", rows: shown },
 					order: (a, b) => {
 						const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
 						return pinDiff !== 0 ? pinDiff : a.name.localeCompare(b.name);
@@ -968,6 +977,13 @@ export default defineFacet(() => {
 					hidden: (item) => Boolean(managedById.get(item.id)?.hidden),
 					empty: "No workspace things match the current filter.",
 					marker: "inspector",
+					more: {
+						moreAfter: filtered.length > pageLimit,
+						more: async () => {
+							pageLimit += 25;
+							renderList();
+						},
+					},
 					render: (item) => {
 						const li = document.createElement("li");
 						const card = document.createElement("div");
@@ -1030,6 +1046,7 @@ export default defineFacet(() => {
 						const itemSettingsBtn = document.createElement("button");
 						itemSettingsBtn.type = "button";
 						itemSettingsBtn.dataset.thingsItemSettings = item.id;
+						itemSettingsBtn.setAttribute(PANE_OPENS, "thing:" + item.id);
 						itemSettingsBtn.title = "Settings";
 						itemSettingsBtn.textContent = "⚙";
 						itemSettingsBtn.style.cssText =
@@ -1242,7 +1259,434 @@ export default defineFacet((host) => {
 });
 `
 
-const p4NotesWebTS = `import { defineFacet, registerView } from "@piggy/app/v1/web";
+const p4NotesWebTS = `import {
+	apiFetch,
+	createActionError,
+	defineFacet,
+	registerPluginTitle,
+	registerThingKindTitle,
+	registerThingKindView,
+	registerThingMakeStep,
+	registerThingSettingsPart,
+	registerTranslations,
+	registerView,
+} from "@piggy/app/v1/web";
+
+registerPluginTitle("p4.notes", "Notes");
+registerThingKindTitle("p4.notes.notes", "Notebook");
+registerTranslations({
+	namespace: "p4.notes",
+	locale: "en",
+	messages: {
+		"notes.plugin": "Notes",
+		"notes.kindTitle": "Notebook",
+		"notes.view": "Notes",
+		"notes.tickRead": "Read",
+		"notes.tickWrite": "Write",
+		"notes.newest": "Newest first",
+		"notes.oldest": "Oldest first",
+		"notes.order": "Order",
+		"notes.loading": "Loading…",
+		"notes.empty": "No notes yet.",
+		"notes.more": "More notes",
+		"notes.newNote": "A new note",
+		"notes.add": "Add",
+		"notes.edit": "Edit",
+		"notes.remove": "Delete",
+		"notes.save": "Save",
+		"notes.cancel": "Cancel",
+		"notes.byPi": "Pi",
+		"notes.noNote": "This note is not here any more.",
+		"notes.orderChanged": "The notebook's order changed; read it again from the start.",
+	},
+});
+
+function formatNoteAuthor(author: any): string {
+	if (!author || typeof author !== "object") return "Pi";
+	if (author.kind === "person") return String(author.name || "Someone");
+	if (author.kind === "agent") return author.session ? ("Agent " + String(author.session).slice(0, 8)) : "an agent";
+	return "Pi";
+}
+
+function formatNoteWritten(author: any, writtenAt: number): string {
+	const who = formatNoteAuthor(author);
+	let when = "";
+	try {
+		when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(writtenAt));
+	} catch {
+		when = new Date(writtenAt).toISOString();
+	}
+	return who + " · " + when;
+}
+
+function renderNotesSettings(
+	container: HTMLElement,
+	ctx: { workspace: string; thing: string; readOnly?: boolean; onChanged?: () => void }
+): () => void {
+	let disposed = false;
+	container.innerHTML = "";
+	const wrap = document.createElement("div");
+	wrap.className = "pg-notes-order-row";
+	const lbl = document.createElement("span");
+	lbl.textContent = "Order";
+	const errBox = createActionError();
+	const valEl = document.createElement("span");
+	valEl.className = "pg-notes-faded";
+	valEl.textContent = "Loading…";
+	wrap.append(lbl, valEl);
+	container.append(wrap, errBox.el);
+
+	void apiFetch<any>("/api/notes?workspace=" + encodeURIComponent(ctx.workspace || "") + "&notebook=" + encodeURIComponent(ctx.thing))
+		.then((page) => {
+			if (disposed) return;
+			const order = page?.order === "oldest" ? "oldest" : "newest";
+			const canWrite = Boolean(page?.canWrite) && !ctx.readOnly;
+			wrap.innerHTML = "";
+			wrap.append(lbl);
+			if (!canWrite) {
+				const ro = document.createElement("span");
+				ro.dataset.notesOrder = order;
+				ro.textContent = order === "oldest" ? "Oldest first" : "Newest first";
+				wrap.append(ro);
+				return;
+			}
+			const sel = document.createElement("select");
+			sel.className = "pg-ops-input";
+			sel.dataset.notesOrder = "";
+			sel.setAttribute("aria-label", "Order");
+			for (const opt of [
+				{ value: "newest", label: "Newest first" },
+				{ value: "oldest", label: "Oldest first" },
+			]) {
+				const o = document.createElement("option");
+				o.value = opt.value;
+				o.textContent = opt.label;
+				if (opt.value === order) o.selected = true;
+				sel.append(o);
+			}
+			sel.onchange = async () => {
+				sel.disabled = true;
+				errBox.clear();
+				try {
+					await apiFetch("/api/notes/order", {
+						method: "PUT",
+						body: JSON.stringify({ workspace: ctx.workspace, notebook: ctx.thing, order: sel.value }),
+					});
+					ctx.onChanged?.();
+				} catch (e: any) {
+					errBox.set(e?.message || "Could not update notebook order.");
+				} finally {
+					sel.disabled = false;
+				}
+			};
+			wrap.append(sel);
+		})
+		.catch((e: any) => {
+			if (disposed) return;
+			valEl.textContent = "Not available";
+			errBox.set(e?.message || "Could not load notebook settings.");
+		});
+
+	return () => {
+		disposed = true;
+	};
+}
+
+function renderNotesScreen(
+	container: HTMLElement,
+	ctx: { workspace: string; notebook: string; onOrderChanged?: () => void }
+): () => void {
+	let disposed = false;
+	const root = document.createElement("section");
+	root.className = "pg-notes-part";
+	root.dataset.notesScreen = ctx.notebook;
+	container.innerHTML = "";
+	container.append(root);
+
+	let rows: any[] = [];
+	let nextCursor = "";
+	let moreAfter = false;
+	let canWrite = false;
+	let currentOrder = "newest";
+	let loading = true;
+	let editingNoteId: string | null = null;
+	let editingText = "";
+	const errBox = createActionError();
+
+	const render = () => {
+		if (disposed) return;
+		root.innerHTML = "";
+
+		if (canWrite) {
+			const addForm = document.createElement("form");
+			addForm.className = "pg-notes-add";
+			addForm.dataset.notesAdd = "";
+			const ta = document.createElement("textarea");
+			ta.className = "pg-notes-textarea";
+			ta.placeholder = "A new note";
+			ta.setAttribute("aria-label", "A new note");
+			const addRow = document.createElement("div");
+			addRow.className = "pg-notes-controls";
+			const addBtn = document.createElement("button");
+			addBtn.type = "submit";
+			addBtn.className = "pg-ops-btn-primary";
+			addBtn.dataset.notesAddBtn = "";
+			addBtn.textContent = "Add";
+			addBtn.disabled = true;
+			ta.oninput = () => {
+				addBtn.disabled = ta.value.trim() === "";
+			};
+			addForm.onsubmit = async (ev: SubmitEvent) => {
+				ev.preventDefault();
+				const txt = ta.value;
+				if (txt.trim() === "") return;
+				addBtn.disabled = true;
+				errBox.clear();
+				try {
+					await apiFetch("/api/notes", {
+						method: "POST",
+						body: JSON.stringify({ workspace: ctx.workspace, notebook: ctx.notebook, text: txt }),
+					});
+					ta.value = "";
+					await loadPage(false);
+				} catch (e: any) {
+					errBox.set(e?.message || "Could not add note.");
+					addBtn.disabled = ta.value.trim() === "";
+				}
+			};
+			addRow.append(addBtn);
+			addForm.append(ta, addRow);
+			root.append(addForm);
+		}
+
+		if (loading) {
+			const l = document.createElement("div");
+			l.className = "pg-notes-faded";
+			l.textContent = "Loading…";
+			root.append(l);
+		} else if (rows.length === 0) {
+			const empty = document.createElement("div");
+			empty.className = "pg-notes-faded";
+			empty.textContent = "No notes yet.";
+			root.append(empty);
+		} else {
+			const ul = document.createElement("ul");
+			ul.className = "pg-notes-rows";
+			for (const note of rows) {
+				const li = document.createElement("li");
+				li.className = "pg-notes-row";
+				li.dataset.notesRow = String(note.note);
+				if (canWrite && editingNoteId === note.note) {
+					li.classList.add("pg-notes-row-editing");
+					const editTa = document.createElement("textarea");
+					editTa.className = "pg-notes-textarea";
+					editTa.setAttribute("aria-label", "Edit");
+					editTa.value = editingText;
+					editTa.oninput = () => { editingText = editTa.value; };
+					const editBtns = document.createElement("div");
+					editBtns.className = "pg-notes-controls";
+					const saveBtn = document.createElement("button");
+					saveBtn.type = "button";
+					saveBtn.className = "pg-ops-btn-primary";
+					saveBtn.textContent = "Save";
+					saveBtn.onclick = async () => {
+						if (editingText.trim() === "") return;
+						saveBtn.disabled = true;
+						errBox.clear();
+						try {
+							await apiFetch("/api/notes", {
+								method: "PATCH",
+								body: JSON.stringify({
+									workspace: ctx.workspace,
+									notebook: ctx.notebook,
+									note: note.note,
+									text: editingText,
+								}),
+							});
+							editingNoteId = null;
+							await loadPage(false);
+						} catch (e: any) {
+							errBox.set(e?.message || "Could not save note.");
+							saveBtn.disabled = false;
+						}
+					};
+					const cancelBtn = document.createElement("button");
+					cancelBtn.type = "button";
+					cancelBtn.className = "pg-ops-btn";
+					cancelBtn.textContent = "Cancel";
+					cancelBtn.onclick = () => {
+						editingNoteId = null;
+						render();
+					};
+					editBtns.append(saveBtn, cancelBtn);
+					li.append(editTa, editBtns);
+				} else {
+					const body = document.createElement("div");
+					body.className = "pg-notes-body";
+					const txt = document.createElement("div");
+					txt.className = "pg-notes-text";
+					txt.textContent = String(note.text || "");
+					const meta = document.createElement("span");
+					meta.className = "pg-notes-written";
+					meta.textContent = formatNoteWritten(note.author, Number(note.writtenAt || 0));
+					body.append(txt, meta);
+					li.append(body);
+					if (canWrite) {
+						const ctrls = document.createElement("div");
+						ctrls.className = "pg-notes-controls";
+						const editBtn = document.createElement("button");
+						editBtn.type = "button";
+						editBtn.className = "pg-ops-btn";
+						editBtn.setAttribute("aria-label", "Edit");
+						editBtn.textContent = "Edit";
+						editBtn.onclick = () => {
+							editingNoteId = note.note;
+							editingText = String(note.text || "");
+							render();
+						};
+						const delBtn = document.createElement("button");
+						delBtn.type = "button";
+						delBtn.className = "pg-ops-btn-danger";
+						delBtn.setAttribute("aria-label", "Delete");
+						delBtn.textContent = "Delete";
+						delBtn.onclick = async () => {
+							delBtn.disabled = true;
+							errBox.clear();
+							try {
+								await apiFetch("/api/notes", {
+									method: "DELETE",
+									body: JSON.stringify({
+										workspace: ctx.workspace,
+										notebook: ctx.notebook,
+										note: note.note,
+									}),
+								});
+								await loadPage(false);
+							} catch (e: any) {
+								errBox.set(e?.message || "Could not delete note.");
+								delBtn.disabled = false;
+							}
+						};
+						ctrls.append(editBtn, delBtn);
+						li.append(ctrls);
+					}
+				}
+				ul.append(li);
+			}
+			root.append(ul);
+		}
+
+		if (moreAfter && nextCursor) {
+			const moreBtn = document.createElement("button");
+			moreBtn.type = "button";
+			moreBtn.className = "pg-ops-btn";
+			moreBtn.dataset.notesMore = "";
+			moreBtn.textContent = "More notes";
+			moreBtn.onclick = () => { void loadPage(true); };
+			root.append(moreBtn);
+		}
+
+		// Order control (Settings part inline)
+		const orderRow = document.createElement("div");
+		orderRow.className = "pg-notes-order-row";
+		const ordLbl = document.createElement("span");
+		ordLbl.textContent = "Order";
+		if (!canWrite) {
+			const ro = document.createElement("span");
+			ro.className = "pg-notes-faded";
+			ro.dataset.notesOrder = currentOrder;
+			ro.textContent = currentOrder === "oldest" ? "Oldest first" : "Newest first";
+			orderRow.append(ordLbl, ro);
+		} else {
+			const ordSel = document.createElement("select");
+			ordSel.className = "pg-ops-input";
+			ordSel.dataset.notesOrder = "";
+			ordSel.setAttribute("aria-label", "Order");
+			for (const o of [
+				{ value: "newest", label: "Newest first" },
+				{ value: "oldest", label: "Oldest first" },
+			]) {
+				const opt = document.createElement("option");
+				opt.value = o.value;
+				opt.textContent = o.label;
+				if (o.value === currentOrder) opt.selected = true;
+				ordSel.append(opt);
+			}
+			ordSel.onchange = async () => {
+				ordSel.disabled = true;
+				errBox.clear();
+				try {
+					await apiFetch("/api/notes/order", {
+						method: "PUT",
+						body: JSON.stringify({ workspace: ctx.workspace, notebook: ctx.notebook, order: ordSel.value }),
+					});
+					ctx.onOrderChanged?.();
+					await loadPage(false);
+				} catch (e: any) {
+					errBox.set(e?.message || "Could not change order.");
+					ordSel.disabled = false;
+				}
+			};
+			orderRow.append(ordLbl, ordSel);
+		}
+		root.append(orderRow, errBox.el);
+	};
+
+	const loadPage = async (append: boolean) => {
+		if (!append) {
+			loading = true;
+			render();
+		}
+		errBox.clear();
+		try {
+			const qs = new URLSearchParams({ workspace: ctx.workspace || "", notebook: ctx.notebook });
+			if (append && nextCursor) qs.set("after", nextCursor);
+			const page = await apiFetch<any>("/api/notes?" + qs.toString());
+			if (disposed) return;
+			const incoming: any[] = Array.isArray(page?.rows) ? page.rows : [];
+			rows = append ? [...rows, ...incoming] : incoming;
+			nextCursor = String(page?.next || "");
+			moreAfter = Boolean(page?.moreAfter && nextCursor);
+			canWrite = Boolean(page?.canWrite);
+			currentOrder = page?.order === "oldest" ? "oldest" : "newest";
+			loading = false;
+			render();
+		} catch (e: any) {
+			if (disposed) return;
+			loading = false;
+			errBox.set(e?.message || "Could not load notes.");
+			render();
+		}
+	};
+
+	void loadPage(false);
+	return () => {
+		disposed = true;
+	};
+}
+
+registerThingKindView("p4.notes.notes", {
+	view: "p4.notes.notes",
+	title: "Notes",
+	plugin: "p4.notes",
+	render(container, props) {
+		if (!props.thing) return;
+		return renderNotesScreen(container, { workspace: props.workspace, notebook: props.thing });
+	},
+}, "Notebook");
+registerThingSettingsPart("p4.notes.notes", renderNotesSettings);
+registerThingMakeStep("p4.notes.notes", (container, ctx) => {
+	const ta = document.createElement("textarea");
+	ta.className = "pg-notes-textarea";
+	ta.placeholder = "First note (optional)";
+	ta.setAttribute("aria-label", "First note");
+	ctx.setInput({}, true);
+	ta.oninput = () => {
+		const v = ta.value;
+		ctx.setInput(v.trim() ? { text: v } : {}, true);
+	};
+	container.append(ta);
+});
 
 const NOTES_STORAGE_KEY = "piggy.notes.v2";
 const LEGACY_V1_KEY = "piggy.notes.v1";
@@ -1479,7 +1923,105 @@ export default defineFacet(() => {
 			footer.append(statsEl, downloadBtn);
 
 			wrap.append(header, switcherRow, renameRow, chipsRow, editor, footer);
-			el.append(wrap);
+			const serverHost = document.createElement("div");
+			serverHost.className = "pg-ops-card";
+			serverHost.dataset.notesNotebooks = "";
+			const nbHead = document.createElement("div");
+			nbHead.className = "pg-notes-head";
+			const nbTitle = document.createElement("div");
+			nbTitle.className = "pg-notes-title";
+			nbTitle.textContent = "Workspace Notebooks";
+			const nbMakeBtn = document.createElement("button");
+			nbMakeBtn.type = "button";
+			nbMakeBtn.className = "pg-ops-btn-primary";
+			nbMakeBtn.dataset.notesNewNotebook = "";
+			nbMakeBtn.textContent = "+ New Notebook";
+			nbHead.append(nbTitle, nbMakeBtn);
+			const nbBar = document.createElement("div");
+			nbBar.className = "pg-notes-nb-bar";
+			const nbSel = document.createElement("select");
+			nbSel.className = "pg-ops-input";
+			nbSel.setAttribute("aria-label", "Select notebook");
+			nbBar.append(nbSel);
+			const nbBody = document.createElement("div");
+			const nbErr = createActionError();
+			serverHost.append(nbHead, nbBar, nbErr.el, nbBody);
+
+			const localDetails = document.createElement("details");
+			localDetails.className = "pg-backup-fold";
+			const localSummary = document.createElement("summary");
+			localSummary.className = "pg-backup-fold-summary";
+			localSummary.textContent = "Local Browser Scratchpad";
+			localDetails.append(localSummary, wrap);
+
+			el.append(serverHost, localDetails);
+
+			let disposed = false;
+			let activeScreenCleanup: (() => void) | null = null;
+			const loadNotebooks = async (selectId?: string) => {
+				try {
+					const snap = await apiFetch<any>("/api/notes/notebooks");
+					if (disposed) return;
+					const nbs: any[] = Array.isArray(snap?.notebooks) ? snap.notebooks : [];
+					nbMakeBtn.hidden = !snap?.mayMake;
+					nbSel.innerHTML = "";
+					if (activeScreenCleanup) {
+						activeScreenCleanup();
+						activeScreenCleanup = null;
+					}
+					nbBody.innerHTML = "";
+					if (nbs.length === 0) {
+						nbBar.hidden = true;
+						const empty = document.createElement("div");
+						empty.className = "pg-notes-faded";
+						empty.textContent = "No notebooks here yet.";
+						nbBody.append(empty);
+						return;
+					}
+					nbBar.hidden = false;
+					for (const nb of nbs) {
+						const o = document.createElement("option");
+						o.value = String(nb.thing);
+						o.textContent = String(nb.name || nb.thing);
+						nbSel.append(o);
+					}
+					const targetId = (selectId && nbs.some((n) => n.thing === selectId)) ? selectId : String(nbs[0].thing);
+					nbSel.value = targetId;
+					const mountSelected = () => {
+						if (activeScreenCleanup) {
+							activeScreenCleanup();
+							activeScreenCleanup = null;
+						}
+						activeScreenCleanup = renderNotesScreen(nbBody, {
+							workspace: snap.workspace || "",
+							notebook: nbSel.value,
+						});
+					};
+					nbSel.onchange = mountSelected;
+					mountSelected();
+				} catch {
+					if (!disposed) {
+						serverHost.hidden = true;
+						localDetails.open = true;
+					}
+				}
+			};
+			nbMakeBtn.onclick = async () => {
+				nbMakeBtn.disabled = true;
+				nbErr.clear();
+				try {
+					const res = await apiFetch<any>("/api/notes/notebooks", {
+						method: "POST",
+						body: JSON.stringify({ name: "Notebook" }),
+					});
+					await loadNotebooks(res?.notebook?.thing);
+				} catch (e: any) {
+					nbErr.set(e?.message || "Could not create notebook.");
+				} finally {
+					nbMakeBtn.disabled = false;
+				}
+			};
+			void loadNotebooks();
 
 			const getActiveNote = (): NoteDoc => {
 				const found = state.notes.find((n) => n.id === state.activeId);
@@ -1647,6 +2189,11 @@ export default defineFacet(() => {
 			renderAll();
 
 			return () => {
+				disposed = true;
+				if (activeScreenCleanup) {
+					activeScreenCleanup();
+					activeScreenCleanup = null;
+				}
 				window.removeEventListener("storage", onStorage);
 				el.innerHTML = "";
 			};
@@ -1689,12 +2236,72 @@ export default defineFacet((host) => {
 `
 
 const p4HostBridgeWebTS = `import { defineFacet, getShell, registerView } from "@piggy/app/v1/web";
+
+const VERSION = 1;
+const CHANNEL = "pi-host";
+const HOST_EVENT = "pi-host";
+const HANDLER = "piHost";
+const CAPABILITIES_MAX = 16;
+const CAPABILITY_NAME_MAX = 64;
+const LENGTH_MAX = 100_000;
+const KEY_MAX = 2_048;
+const TITLE_MAX = 256;
+
 const SAFE_AREA_PROPS = [
 	"--safe-area-inset-top",
 	"--safe-area-inset-right",
 	"--safe-area-inset-bottom",
 	"--safe-area-inset-left",
+	"--titlebar-area-x",
+	"--titlebar-area-y",
+	"--titlebar-area-width",
+	"--titlebar-area-height",
 ] as const;
+
+type Appearance = "system" | "light" | "dark";
+type RouteEntry = "push" | "replace";
+
+interface Point {
+	readonly x: number;
+	readonly y: number;
+}
+
+interface Rect {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+interface HostBridgeRegion {
+	readonly id: string;
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+interface HostBridgeValues {
+	readonly insets: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+	readonly titlebarArea: Rect;
+	readonly regions: readonly HostBridgeRegion[];
+	readonly linkBase?: string;
+}
+
+type HostMessage =
+	| { readonly kind: "hello"; readonly version: 1; readonly sequence: number; readonly values: HostBridgeValues; readonly capabilities: readonly string[] }
+	| { readonly kind: "values"; readonly version: 1; readonly sequence: number; readonly values: HostBridgeValues }
+	| { readonly kind: "pointer"; readonly version: 1; readonly ask: number; readonly at: Point | null }
+	| { readonly kind: "navigate"; readonly version: 1; readonly key: string; readonly entry: RouteEntry };
+
+type PageMessage =
+	| { readonly kind: "hello"; readonly version: 1; readonly appearance: Appearance }
+	| { readonly kind: "ready"; readonly version: 1; readonly sequence: number }
+	| { readonly kind: "appearance"; readonly version: 1; readonly preference: Appearance }
+	| { readonly kind: "bye"; readonly version: 1 }
+	| { readonly kind: "pointer"; readonly version: 1; readonly sequence: number; readonly ask: number; readonly control: Rect | null }
+	| { readonly kind: "route"; readonly version: 1; readonly key: string; readonly title: string; readonly entry: RouteEntry }
+	| { readonly kind: "signedOut"; readonly version: 1; readonly sequence: number };
 
 interface SafeAreaInsets {
 	top: number;
@@ -1703,11 +2310,370 @@ interface SafeAreaInsets {
 	left: number;
 }
 
+interface BridgeChannel {
+	postMessage(message: unknown): void;
+}
+
+interface HostTransport {
+	send(message: PageMessage): void;
+	depart(): void;
+	arrive(): void;
+	listen(read: (v: unknown) => HostMessage | undefined, received: (msg: HostMessage, origin: string | undefined) => void): () => void;
+}
+
+function codePointsEnd(text: string, max: number): number {
+	if (text.length <= max) return text.length;
+	let end = 0;
+	for (let count = 0; count < max && end < text.length; count++) {
+		const unit = text.charCodeAt(end);
+		const low = end + 1 < text.length ? text.charCodeAt(end + 1) : 0;
+		end += unit >= 0xd800 && unit <= 0xdbff && low >= 0xdc00 && low <= 0xdfff ? 2 : 1;
+	}
+	return end;
+}
+
+export function isHostBridgeRouteKey(key: string): boolean {
+	if (typeof key !== "string" || key === "" || codePointsEnd(key, KEY_MAX) < key.length) return false;
+	if (!key.startsWith("/") || key.startsWith("//")) return false;
+	if (/[\\#\u0000-\u001f\u007f]/u.test(key)) return false;
+	const [path = ""] = key.split("?", 1);
+	return path.split("/").every((segment) => {
+		try {
+			const decoded = decodeURIComponent(segment);
+			return decoded !== "." && decoded !== ".." && !decoded.includes("\\");
+		} catch {
+			return false;
+		}
+	});
+}
+
+function isSafeSeq(v: unknown): v is number {
+	return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+}
+
+function isLength(v: unknown): v is number {
+	return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= LENGTH_MAX;
+}
+
+function isRectObj(v: unknown): v is Rect {
+	if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+	const keys = Object.keys(v);
+	const r = v as Record<string, unknown>;
+	return keys.length === 4 && isLength(r.x) && isLength(r.y) && isLength(r.width) && isLength(r.height);
+}
+
+function isValuesObj(v: unknown): v is HostBridgeValues {
+	if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+	const obj = v as Record<string, unknown>;
+	const keys = Object.keys(obj);
+	if (keys.length < 3 || keys.length > 4) return false;
+	for (const k of keys) {
+		if (k !== "insets" && k !== "titlebarArea" && k !== "regions" && k !== "linkBase") return false;
+	}
+	if (typeof obj.insets !== "object" || obj.insets === null || Array.isArray(obj.insets)) return false;
+	const ins = obj.insets as Record<string, unknown>;
+	if (Object.keys(ins).length !== 4 || !isLength(ins.top) || !isLength(ins.right) || !isLength(ins.bottom) || !isLength(ins.left)) return false;
+	if (!isRectObj(obj.titlebarArea)) return false;
+	if (!Array.isArray(obj.regions) || obj.regions.length > 16) return false;
+	const seen = new Set<string>();
+	for (const reg of obj.regions) {
+		if (typeof reg !== "object" || reg === null || Array.isArray(reg)) return false;
+		const r = reg as Record<string, unknown>;
+		if (Object.keys(r).length !== 5 || typeof r.id !== "string" || r.id.length === 0 || codePointsEnd(r.id, 64) < r.id.length) return false;
+		if (!isLength(r.x) || !isLength(r.y) || !isLength(r.width) || !isLength(r.height)) return false;
+		if (seen.has(r.id)) return false;
+		seen.add(r.id);
+	}
+	if (obj.linkBase !== undefined) {
+		if (typeof obj.linkBase !== "string" || obj.linkBase.length === 0 || codePointsEnd(obj.linkBase, 2048) < obj.linkBase.length) return false;
+	}
+	return true;
+}
+
+export function readHostBridgeMessage(value: unknown): HostMessage | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const obj = value as Record<string, unknown>;
+	if (obj.version !== VERSION || typeof obj.kind !== "string") return undefined;
+	const keys = Object.keys(obj);
+	switch (obj.kind) {
+		case "hello": {
+			if (keys.length !== 5 || !isSafeSeq(obj.sequence) || !isValuesObj(obj.values)) return undefined;
+			if (!Array.isArray(obj.capabilities) || obj.capabilities.length > CAPABILITIES_MAX) return undefined;
+			for (const c of obj.capabilities) {
+				if (typeof c !== "string" || c === "" || codePointsEnd(c, CAPABILITY_NAME_MAX) < c.length) return undefined;
+			}
+			return obj as unknown as HostMessage;
+		}
+		case "values": {
+			if (keys.length !== 4 || !isSafeSeq(obj.sequence) || !isValuesObj(obj.values)) return undefined;
+			return obj as unknown as HostMessage;
+		}
+		case "pointer": {
+			if (keys.length !== 4 || !isSafeSeq(obj.ask)) return undefined;
+			if (obj.at !== null) {
+				if (typeof obj.at !== "object" || obj.at === null || Array.isArray(obj.at)) return undefined;
+				const pt = obj.at as Record<string, unknown>;
+				if (Object.keys(pt).length !== 2 || !isLength(pt.x) || !isLength(pt.y)) return undefined;
+			}
+			return obj as unknown as HostMessage;
+		}
+		case "navigate": {
+			if (keys.length !== 4 || typeof obj.key !== "string" || !isHostBridgeRouteKey(obj.key)) return undefined;
+			if (obj.entry !== "push" && obj.entry !== "replace") return undefined;
+			return obj as unknown as HostMessage;
+		}
+		default:
+			return undefined;
+	}
+}
+
+function appChannel(): BridgeChannel | undefined {
+	const page = globalThis as unknown as {
+		readonly webkit?: { readonly messageHandlers?: Record<string, BridgeChannel | undefined> };
+		readonly chrome?: { readonly webview?: BridgeChannel };
+	};
+	const channel = page.webkit?.messageHandlers?.[HANDLER] ?? page.chrome?.webview;
+	return typeof channel?.postMessage === "function" ? channel : undefined;
+}
+
+function crossOriginParent(): Window | undefined {
+	if (typeof window === "undefined" || window.parent === window) return undefined;
+	try {
+		void window.parent.location.href;
+		return undefined;
+	} catch {
+		return window.parent;
+	}
+}
+
+function createHostTransport(): HostTransport | undefined {
+	const channel = appChannel();
+	if (channel !== undefined) {
+		let hidden = false;
+		const send = (message: PageMessage) => channel.postMessage(message);
+		return {
+			send,
+			depart: () => {
+				hidden = true;
+				send({ kind: "bye", version: VERSION });
+			},
+			arrive: () => {
+				hidden = false;
+			},
+			listen: (read, received) => {
+				const listener = (event: Event) => {
+					if (hidden) return;
+					const msg = read((event as CustomEvent<unknown>).detail);
+					if (msg !== undefined) received(msg, undefined);
+				};
+				window.addEventListener(HOST_EVENT, listener);
+				return () => window.removeEventListener(HOST_EVENT, listener);
+			},
+		};
+	}
+	const parent = crossOriginParent();
+	if (parent === undefined) return undefined;
+	let origin: string | undefined;
+	let departure: MessagePort | undefined;
+	let hidden = false;
+	const post = (message: PageMessage, targetOrigin: string) => {
+		parent.postMessage({ channel: CHANNEL, message }, targetOrigin);
+	};
+	return {
+		send: (message) => {
+			if (origin !== undefined) post(message, origin);
+			else if (message.kind === "hello") post(message, "*");
+		},
+		depart: () => {
+			hidden = true;
+			departure?.postMessage({ channel: CHANNEL, message: { kind: "bye", version: VERSION } });
+		},
+		arrive: () => {
+			hidden = false;
+		},
+		listen: (read, received) => {
+			const listener = (event: MessageEvent<unknown>) => {
+				if (hidden || event.source !== parent || (origin !== undefined && event.origin !== origin)) return;
+				const data = event.data;
+				if (typeof data !== "object" || data === null) return;
+				const envKeys = Object.keys(data);
+				const env = data as { channel?: unknown; message?: unknown };
+				if (envKeys.length !== 2 || env.channel !== CHANNEL || !("message" in env)) return;
+				const msg = read(env.message);
+				if (msg === undefined) return;
+				if (msg.kind === "hello") {
+					origin = event.origin;
+					if (event.ports && event.ports.length === 1) {
+						departure?.close();
+						departure = event.ports[0];
+					}
+				}
+				received(msg, event.origin);
+			};
+			window.addEventListener("message", listener);
+			return () => {
+				window.removeEventListener("message", listener);
+				departure?.close();
+				departure = undefined;
+			};
+		},
+	};
+}
+
+function afterFrames(count: number, done: () => void): () => void {
+	let frame = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const step = (left: number) => {
+		frame = requestAnimationFrame(() => {
+			timer = setTimeout(() => (left > 1 ? step(left - 1) : done()), 0);
+		});
+	};
+	step(count);
+	return () => {
+		cancelAnimationFrame(frame);
+		if (timer !== undefined) clearTimeout(timer);
+	};
+}
+
+function whenShown(done: () => void): () => void {
+	if (typeof PerformanceObserver !== "undefined" && Array.isArray(PerformanceObserver.supportedEntryTypes) && PerformanceObserver.supportedEntryTypes.includes("paint")) {
+		let cancelFrames = () => {};
+		const paints = new PerformanceObserver((list, observer) => {
+			if (list.getEntriesByName("first-contentful-paint").length === 0) return;
+			observer.disconnect();
+			cancelFrames = afterFrames(1, done);
+		});
+		paints.observe({ type: "paint", buffered: true });
+		return () => {
+			paints.disconnect();
+			cancelFrames();
+		};
+	}
+	return afterFrames(2, done);
+}
+
+const INTERACTIVE_SELECTOR = [
+	":any-link",
+	"button",
+	"input",
+	"textarea",
+	"select",
+	"summary",
+	"label",
+	'[role~="button" i]',
+	'[role~="link" i]',
+	'[role~="tab" i]',
+	'[role~="menuitem" i]',
+	'[role~="menuitemcheckbox" i]',
+	'[role~="menuitemradio" i]',
+	'[role~="option" i]',
+	'[role~="treeitem" i]',
+	'[role~="checkbox" i]',
+	'[role~="radio" i]',
+	'[role~="switch" i]',
+	'[role~="slider" i]',
+	'[role~="combobox" i]',
+	'[role~="textbox" i]',
+	'[role~="searchbox" i]',
+	'[role~="spinbutton" i]',
+	'[tabindex]:not([tabindex="-1"])',
+	'[contenteditable]:not([contenteditable="false" i])',
+	"iframe",
+	"video",
+	"audio",
+].join(", ");
+
+function regionOf(element: Element): string {
+	return getComputedStyle(element).getPropertyValue("--app-region").trim();
+}
+
+function controlAt(at: Point): Rect | null {
+	const hit = document.elementFromPoint(at.x, at.y);
+	if (hit === null) return { x: Math.floor(at.x), y: Math.floor(at.y), width: 1, height: 1 };
+	let control: Element | null = hit.closest(INTERACTIVE_SELECTOR);
+	if (control === null) {
+		const reg = regionOf(hit);
+		if (reg === "drag") return null;
+		if (reg === "no-drag") {
+			let outer = hit;
+			while (outer.parentElement !== null && regionOf(outer.parentElement) === "no-drag") outer = outer.parentElement;
+			control = outer;
+		} else {
+			control = hit;
+		}
+	}
+	const root = document.documentElement;
+	const viewport: Rect = { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight };
+	for (const element of [control, hit]) {
+		const raw = element.getBoundingClientRect();
+		const left = Math.max(raw.x, viewport.x);
+		const top = Math.max(raw.y, viewport.y);
+		const right = Math.min(raw.x + raw.width, viewport.x + viewport.width);
+		const bottom = Math.min(raw.y + raw.height, viewport.y + viewport.height);
+		if (right > left && bottom > top) {
+			const x = Math.floor(left);
+			const y = Math.floor(top);
+			const box: Rect = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
+			if (at.x >= box.x && at.x < box.x + box.width && at.y >= box.y && at.y < box.y + box.height) return box;
+		}
+	}
+	return { x: Math.floor(at.x), y: Math.floor(at.y), width: 1, height: 1 };
+}
+
+class TitlebarControls {
+	private readonly report: (ask: number, control: Rect | null) => void;
+	private at: { readonly point: Point; readonly ask: number } | undefined;
+	private last: Rect | null | undefined;
+	private frame = 0;
+
+	constructor(report: (ask: number, control: Rect | null) => void) {
+		this.report = report;
+	}
+
+	pointer(ask: number, at: Point | null): void {
+		cancelAnimationFrame(this.frame);
+		this.frame = 0;
+		this.at = at === null ? undefined : { point: at, ask };
+		this.last = undefined;
+		this.answer();
+	}
+
+	stop(): void {
+		cancelAnimationFrame(this.frame);
+		this.frame = 0;
+	}
+
+	private answer(): void {
+		const at = this.at;
+		if (at === undefined) return;
+		const control = controlAt(at.point);
+		const last = this.last;
+		const changed = last === undefined || (last === null || control === null
+			? last !== control
+			: (last.x !== control.x || last.y !== control.y || last.width !== control.width || last.height !== control.height));
+		if (changed) {
+			this.last = control;
+			this.report(at.ask, control);
+		}
+		this.frame = requestAnimationFrame(() => this.answer());
+	}
+}
+
+function checkedLinkBase(base: string, origin: string): string | null {
+	try {
+		const url = new URL(base);
+		if (url.origin !== origin || /[?#]/u.test(base) || !/^https?:$/u.test(url.protocol)) return null;
+		return url.href.replace(/\/$/u, "");
+	} catch {
+		return null;
+	}
+}
+
 function detectHostShell(): string {
 	const w = window as unknown as Record<string, unknown>;
 	if (w.__MYGO__ || w.mygo) return "mygo";
 	const webkit = w.webkit as { messageHandlers?: Record<string, unknown> } | undefined;
-	if (webkit?.messageHandlers?.mygo || webkit?.messageHandlers?.hostBridge) return "mygo";
+	if (webkit?.messageHandlers?.piHost || webkit?.messageHandlers?.mygo || webkit?.messageHandlers?.hostBridge) return "mygo";
 	if (typeof navigator !== "undefined" && /mygo/i.test(navigator.userAgent || "")) return "mygo";
 	return "browser";
 }
@@ -1751,7 +2717,23 @@ export default defineFacet(() => {
 	const hostShell = detectHostShell();
 	root.dataset.hostShell = hostShell;
 
+	let hasBridgeValues = false;
+	const applyBridgeValues = (values: HostBridgeValues, origin: string | undefined) => {
+		hasBridgeValues = true;
+		root.style.setProperty("--safe-area-inset-top", values.insets.top + "px");
+		root.style.setProperty("--safe-area-inset-right", values.insets.right + "px");
+		root.style.setProperty("--safe-area-inset-bottom", values.insets.bottom + "px");
+		root.style.setProperty("--safe-area-inset-left", values.insets.left + "px");
+		root.style.setProperty("--titlebar-area-x", values.titlebarArea.x + "px");
+		root.style.setProperty("--titlebar-area-y", values.titlebarArea.y + "px");
+		root.style.setProperty("--titlebar-area-width", values.titlebarArea.width + "px");
+		root.style.setProperty("--titlebar-area-height", values.titlebarArea.height + "px");
+		const base = values.linkBase !== undefined && origin !== undefined ? checkedLinkBase(values.linkBase, origin) : null;
+		root.dataset.hostLinkBase = base ?? "";
+	};
+
 	const applySafeArea = () => {
+		if (hasBridgeValues) return;
 		const insets = readSafeAreaInsets();
 		root.style.setProperty("--safe-area-inset-top", insets.top + "px");
 		root.style.setProperty("--safe-area-inset-right", insets.right + "px");
@@ -1767,12 +2749,134 @@ export default defineFacet(() => {
 			document.title = nextTitle;
 		}
 		window.dispatchEvent(new CustomEvent("piggy:host-title", { detail: { title: nextTitle, shell: hostShell } }));
-		if (window.parent && window.parent !== window) {
+		if (window.parent && window.parent !== window && !hasBridgeValues) {
 			try {
 				window.parent.postMessage({ type: "piggy:host-title", title: nextTitle, shell: hostShell }, "*");
 			} catch {}
 		}
 	};
+
+	// ERNDL-1474 host-bridge v1 handshake
+	const transport = createHostTransport();
+	let stopTransport = () => {};
+	let cancelShown = () => {};
+	let cancelSettle = () => {};
+	let bridgeSeq = 0;
+	let visitState: "waiting" | "owed" | "ready" = "waiting";
+	let settled = false;
+	let rendered = false;
+	let bridgeCaps = new Set<string>();
+	let lastRouteKey: string | undefined;
+	let toldAppearance: Appearance = (() => {
+		const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+		return st?.theme === "light" || st?.theme === "dark" ? st.theme : "system";
+	})();
+	let currentAppearance: Appearance = toldAppearance;
+	const controls = new TitlebarControls((ask, control) => {
+		transport?.send({ kind: "pointer", version: VERSION, sequence: bridgeSeq, ask, control });
+	});
+
+	const reportRoute = (entry: RouteEntry, force = false) => {
+		if (!transport || !bridgeCaps.has("route")) return;
+		const key = window.location.pathname + window.location.search;
+		if ((key === lastRouteKey && entry === "replace" && !force) || !isHostBridgeRouteKey(key)) return;
+		lastRouteKey = key;
+		const title = document.title;
+		transport.send({
+			kind: "route",
+			version: VERSION,
+			key,
+			title: title.slice(0, codePointsEnd(title, TITLE_MAX)),
+			entry,
+		});
+	};
+
+	const trySendReady = () => {
+		if (!transport || visitState !== "owed" || !settled || !rendered) return;
+		visitState = "ready";
+		transport.send({ kind: "ready", version: VERSION, sequence: bridgeSeq });
+	};
+
+	const scheduleSettle = () => {
+		cancelSettle();
+		visitState = "owed";
+		settled = false;
+		cancelSettle = afterFrames(2, () => {
+			settled = true;
+			trySendReady();
+		});
+	};
+
+	const onPageHide = () => {
+		visitState = "waiting";
+		cancelSettle();
+		bridgeCaps = new Set();
+		controls.stop();
+		transport?.depart();
+	};
+	const onPageShow = (ev: PageTransitionEvent) => {
+		if (!ev.persisted || !transport) return;
+		transport.arrive();
+		toldAppearance = currentAppearance;
+		transport.send({ kind: "hello", version: VERSION, appearance: currentAppearance });
+	};
+
+	if (transport) {
+		stopTransport = transport.listen(readHostBridgeMessage, (msg, origin) => {
+			switch (msg.kind) {
+				case "hello": {
+					if (msg.sequence > bridgeSeq) {
+						bridgeSeq = msg.sequence;
+						applyBridgeValues(msg.values, origin);
+					}
+					scheduleSettle();
+					bridgeCaps = new Set(msg.capabilities);
+					if (!bridgeCaps.has("pointer")) controls.stop();
+					if (bridgeCaps.has("route")) reportRoute("replace", true);
+					if (currentAppearance !== toldAppearance) {
+						toldAppearance = currentAppearance;
+						transport.send({ kind: "appearance", version: VERSION, preference: currentAppearance });
+					}
+					return;
+				}
+				case "values": {
+					if (visitState === "waiting" || msg.sequence <= bridgeSeq) return;
+					bridgeSeq = msg.sequence;
+					applyBridgeValues(msg.values, origin);
+					if (visitState === "owed") scheduleSettle();
+					return;
+				}
+				case "pointer": {
+					if (visitState !== "waiting" && bridgeCaps.has("pointer")) {
+						controls.pointer(msg.ask, msg.at);
+					}
+					return;
+				}
+				case "navigate": {
+					if (visitState === "waiting" || !bridgeCaps.has("route") || !isHostBridgeRouteKey(msg.key)) return;
+					const cur = window.location.pathname + window.location.search;
+					if (msg.key === cur) {
+						reportRoute("replace", true);
+						return;
+					}
+					try {
+						if (msg.entry === "push") window.history.pushState({}, "", msg.key);
+						else window.history.replaceState({}, "", msg.key);
+					} catch {}
+					window.dispatchEvent(new PopStateEvent("popstate"));
+					reportRoute(msg.entry, true);
+					return;
+				}
+			}
+		});
+		window.addEventListener("pagehide", onPageHide);
+		window.addEventListener("pageshow", onPageShow);
+		transport.send({ kind: "hello", version: VERSION, appearance: currentAppearance });
+		cancelShown = whenShown(() => {
+			rendered = true;
+			trySendReady();
+		});
+	}
 
 	const onKeyDown = (ev: KeyboardEvent) => {
 		if (!(ev.metaKey || ev.ctrlKey)) return;
@@ -1801,7 +2905,10 @@ export default defineFacet(() => {
 	};
 
 	const onResize = () => applySafeArea();
-	const onRouteChange = () => syncTitle();
+	const onRouteChange = () => {
+		syncTitle();
+		reportRoute("replace");
+	};
 
 	applySafeArea();
 	syncTitle();
@@ -1820,8 +2927,17 @@ export default defineFacet(() => {
 
 	let unsub: (() => void) | undefined;
 	if (sh && typeof sh.subscribe === "function") {
-		unsub = sh.subscribe(() => {
+		unsub = sh.subscribe((nextState) => {
 			syncTitle();
+			reportRoute("push");
+			const nextApp: Appearance = nextState?.theme === "light" || nextState?.theme === "dark" ? nextState.theme : "system";
+			if (nextApp !== currentAppearance) {
+				currentAppearance = nextApp;
+				if (transport && visitState !== "waiting" && currentAppearance !== toldAppearance) {
+					toldAppearance = currentAppearance;
+					transport.send({ kind: "appearance", version: VERSION, preference: currentAppearance });
+				}
+			}
 		});
 	}
 
@@ -1921,6 +3037,15 @@ export default defineFacet(() => {
 
 	return () => {
 		if (typeof unregView === "function") unregView();
+		if (transport) {
+			transport.send({ kind: "bye", version: VERSION });
+			stopTransport();
+			window.removeEventListener("pagehide", onPageHide);
+			window.removeEventListener("pageshow", onPageShow);
+		}
+		cancelShown();
+		cancelSettle();
+		controls.stop();
 		window.removeEventListener("resize", onResize);
 		window.removeEventListener("popstate", onRouteChange);
 		window.removeEventListener("hashchange", onRouteChange);
@@ -1935,6 +3060,7 @@ export default defineFacet(() => {
 		} else {
 			root.dataset.hostShell = prevHostShell;
 		}
+		delete root.dataset.hostLinkBase;
 		for (const prop of SAFE_AREA_PROPS) {
 			const prev = prevProps.get(prop) || "";
 			if (prev) {

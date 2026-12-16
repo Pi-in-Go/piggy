@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/build"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/build"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/model"
 )
 
 func TestSeedOpsP4Plugins(t *testing.T) {
@@ -46,7 +46,7 @@ func TestSeedOpsP4Plugins(t *testing.T) {
 			id:         "admin",
 			pkg:        "@piggy/admin",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.admin.status`, `"owner"`, `selfHosting`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 110`, `title: "Admin"`, `/api/runtime`, `/api/health`, `/api/workers`, `session`, `Active Workers`, `Idle Timeout`, `"builtin"`, `"user"`, `"clean"`, `"dirty"`, `"failed"`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 110`, `title: "Admin"`, `PANE_OPENS`, `/api/runtime`, `/api/health`, `/api/workers`, `session`, `Active Workers`, `Idle Timeout`, `"builtin"`, `"user"`, `"clean"`, `"dirty"`, `"failed"`},
 		},
 		{
 			id:         "backup",
@@ -58,7 +58,7 @@ func TestSeedOpsP4Plugins(t *testing.T) {
 			id:         "control",
 			pkg:        "@piggy/control",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.control.status`, `applyEnabled`, `stopEnabled`, `status`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 130`, `title: "Control"`, `/api/workers`, `server → session → web`, `Apply Plugins (piggy apply)`, `Refresh Fleet & Sessions`, `Stop Active Turn`, `Active Streaming Run`, `Stop Run`, `Hot-Reload Plugins`, `Refresh Runtime`, `/api/chat/stop`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 130`, `title: "Control"`, `/api/workers`, `server → session → web`, `Apply Plugins (piggy apply)`, `Refresh Fleet & Sessions`, `Stop Active Turn`, `Active Streaming Run`, `Stop Run`, `Hot-Reload Plugins`, `Refresh Runtime`, `/api/chat/stop`, `/api/ssh/config-hosts`, `/api/ssh/hosts`, `/api/ssh/test`, `/api/ports/forwards`, `/api/mcp/config`, `data-ssh-settings`, `data-ports-settings`, `data-mcp-config`, `data-terminals-pane`, `PANE_OPENS`},
 		},
 	}
 

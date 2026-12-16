@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/state"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/state"
 )
 
 // SessionAccess is the base remote contract `p4.session-access` (apps/p4/src/api/v1/session-access.ts:16).
@@ -134,20 +134,18 @@ func AdmitRoute(principal data.Principal, address contracts.Address, self host.A
 // AdmitBySessionAccess builds a Chord remote-object Admit function for session
 // worker objects (apps/p4/src/api/v1/admit-by-session-access.ts:26).
 //
-// Because PiG's contracts.Contract currently exposes Grantable members and Flags
-// (VersionData.Grants) rather than a separate ticks graph, declaredGrants lists
-// the contract's grantable/tick names (when empty, Contract.CurrentVersion.Grants
-// is used). Server and the session's own worker receive all declared grants;
-// other workers are denied; persons receive the intersection of SessionAccess.answer.ticks
-// with the declared grants, live.
-func AdmitBySessionAccess(typ *contracts.Contract, declaredGrants ...string) (host.Admit, error) {
-	grants := slices.Clone(declaredGrants)
+// declaredTicks lists the contract's tick names (when empty, Contract.CurrentVersion.TickNames
+// is used). Server and the session's own worker receive all declared ticks (expanding to their
+// granted members via Chord); other workers are denied; persons receive the intersection of
+// SessionAccess.answer.ticks with the declared ticks, live.
+func AdmitBySessionAccess(typ *contracts.Contract, declaredTicks ...string) (host.Admit, error) {
+	grants := slices.Clone(declaredTicks)
 	if len(grants) == 0 && typ != nil {
 		v, err := contracts.CurrentVersion(typ)
 		if err != nil {
 			return nil, err
 		}
-		grants = slices.Clone(v.Grants)
+		grants = slices.Clone(v.TickNames)
 	}
 	allGranted := make([]any, len(grants))
 	for i, g := range grants {

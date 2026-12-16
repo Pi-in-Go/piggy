@@ -8,9 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 	"github.com/google/uuid"
 )
 
@@ -175,6 +176,19 @@ func (LocalSyncFS) FlushFile(_ context.Context, path string) error {
 	err = f.Sync()
 	_ = f.Close()
 	return err
+}
+
+func (LocalSyncFS) FlushDir(_ context.Context, path string) error {
+	d, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	cerr := d.Close()
+	if err != nil && runtime.GOOS != "windows" {
+		return err
+	}
+	return cerr
 }
 
 func (LocalSyncFS) RenameFile(_ context.Context, sourcePath, destinationPath string) error {

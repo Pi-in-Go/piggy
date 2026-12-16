@@ -967,6 +967,39 @@ export function renderSettingsScreen(
       hdrRow.appendChild(refBtn);
     }
     card.appendChild(hdrRow);
+    if (typeof shell.selectProject === "function") {
+      const openForm = document.createElement("form");
+      openForm.className = "oc-open-project-form";
+      const pathInp = document.createElement("input");
+      pathInp.type = "text";
+      pathInp.className = "oc-select";
+      pathInp.placeholder = "Open project folder path...";
+      pathInp.setAttribute("aria-label", "Project folder path");
+      pathInp.setAttribute("data-opencode-open-project-input", "1");
+      const openPathBtn = document.createElement("button");
+      openPathBtn.type = "submit";
+      openPathBtn.className = "oc-btn-accent";
+      openPathBtn.setAttribute("data-opencode-open-project-btn", "1");
+      openPathBtn.textContent = "Open folder";
+      openForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const target = pathInp.value.trim();
+        if (!target) return;
+        try {
+          await shell.selectProject(target);
+          pathInp.value = "";
+          if (typeof shell.listProjects === "function") {
+            const projectsList = await shell.listProjects();
+            store.set({ projectsList });
+          }
+          store.toast(`Opened ${target}`, "success");
+        } catch (err) {
+          store.toast(err instanceof Error ? err.message : String(err), "danger");
+        }
+      };
+      openForm.append(pathInp, openPathBtn);
+      card.appendChild(openForm);
+    }
     const projects = ui.projectsList || [];
     if (projects.length === 0) {
       const empty = document.createElement("div");

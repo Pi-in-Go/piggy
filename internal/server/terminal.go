@@ -53,6 +53,7 @@ type terminalSession struct {
 	mu     sync.Mutex
 	ws     *websocket.Conn
 	closed bool
+	cells  *cellStream
 }
 type terminalManager struct {
 	mu        sync.Mutex
@@ -77,7 +78,9 @@ func (m *terminalManager) list() []TerminalInfo {
 	defer m.mu.Unlock()
 	out := make([]TerminalInfo, 0, len(m.sessions))
 	for _, ts := range m.sessions {
+		ts.mu.Lock()
 		out = append(out, ts.info)
+		ts.mu.Unlock()
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].CreatedAt < out[j].CreatedAt || (out[i].CreatedAt == out[j].CreatedAt && out[i].ID < out[j].ID)
@@ -352,6 +355,10 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 		if req.Rows <= 0 {
 			req.Rows = 24
 		}
+		if req.Cols > 1000 || req.Rows > 500 {
+			writeJSONError(w, http.StatusBadRequest, "invalid terminal dimensions")
+			return
+		}
 
 		cwd, err := s.resolveTerminalCWD(req.CWD)
 		if err != nil {
@@ -436,6 +443,7 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
+		info := ts.info
 		s.terminals.sessions[id] = ts
 		s.terminals.mu.Unlock()
 
@@ -451,7 +459,7 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 		wsPath := fmt.Sprintf("/api/terminals/%s/ws?ticket=%s", id, ticket)
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"id":       id,
-			"terminal": ts.info,
+			"terminal": info,
 			"ticket":   ticket,
 			"wsUrl":    wsPath,
 		})
@@ -512,14 +520,10 @@ func (s *Server) handleTerminalSubroute(w http.ResponseWriter, r *http.Request) 
 			writeJSONError(w, http.StatusNotFound, fmt.Sprintf("terminal %q not found", id))
 			return
 		}
-		if err := ts.pty.Resize(req.Cols, req.Rows); err != nil {
+		if err := ts.resize(req.Cols, req.Rows); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		ts.mu.Lock()
-		ts.info.Cols = req.Cols
-		ts.info.Rows = req.Rows
-		ts.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cols": req.Cols, "rows": req.Rows})
 		return
 	}
@@ -593,10 +597,15 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	ts.ws = conn
+	if r.URL.Query().Get("format") == "cells" {
+		ts.cells = newCellStream(ts, conn)
+	}
 	ts.mu.Unlock()
-	defer func() {
-		s.terminals.closeByID(id)
-	}()
+	defer s.terminals.closeByID(id)
+	if ts.cells != nil {
+		ts.cells.run()
+		return
+	}
 
 	var writeMu sync.Mutex
 	// Pump PTY stdout -> WebSocket binary frames.
@@ -636,12 +645,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request, id str
 				Rows int    `json:"rows"`
 			}
 			if json.Unmarshal(data, &ctrl) == nil && ctrl.Type == "resize" {
-				if err := ts.pty.Resize(ctrl.Cols, ctrl.Rows); err == nil {
-					ts.mu.Lock()
-					ts.info.Cols = ctrl.Cols
-					ts.info.Rows = ctrl.Rows
-					ts.mu.Unlock()
-				}
+				_ = ts.resize(ctrl.Cols, ctrl.Rows)
 				continue
 			}
 		}

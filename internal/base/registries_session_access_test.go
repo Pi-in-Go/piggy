@@ -3,13 +3,13 @@ package base
 import (
 	"context"
 	"errors"
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/link"
-	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/link"
+	chordhttp "github.com/Pi-in-Go/PiG/chord/nextnode/http"
 	"slices"
 	"strings"
 	"testing"
@@ -279,7 +279,7 @@ func TestSessionAccessRouteAndWorkerAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	// Define a worker remote contract with grantable methods ("doLook", "doSend", "doStop").
+	// Define a worker remote contract with ticks ("look", "send", "stop") giving methods ("doLook", "doSend", "doStop").
 	chatContract, err := contracts.Remote("test.chat", contracts.RemoteDeclaration{
 		Version: 1,
 		Params:  contracts.Params{},
@@ -288,9 +288,14 @@ func TestSessionAccessRouteAndWorkerAdmission(t *testing.T) {
 		},
 		Admission: &contracts.Schema{},
 		Methods: []contracts.RemoteMethodEntry{
-			contracts.Meth("doLook", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
-			contracts.Meth("doSend", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
-			contracts.Meth("doStop", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
+			contracts.Meth("doLook", contracts.NewMethod(contracts.Nul())),
+			contracts.Meth("doSend", contracts.NewMethod(contracts.Nul())),
+			contracts.Meth("doStop", contracts.NewMethod(contracts.Nul())),
+		},
+		Ticks: []contracts.TickEntry{
+			contracts.Tick("look", contracts.TickDeclaration{Gives: []string{"doLook"}}),
+			contracts.Tick("send", contracts.TickDeclaration{Gives: []string{"doSend"}}),
+			contracts.Tick("stop", contracts.TickDeclaration{Gives: []string{"doStop"}}),
 		},
 	})
 	if err != nil {
@@ -304,9 +309,14 @@ func TestSessionAccessRouteAndWorkerAdmission(t *testing.T) {
 			},
 			Admission: &emptyObj,
 			Methods: []contracts.RemoteMethodEntry{
-				contracts.Meth("doLook", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
-				contracts.Meth("doSend", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
-				contracts.Meth("doStop", contracts.NewGrantable(contracts.NewMethod(contracts.Nul()))),
+				contracts.Meth("doLook", contracts.NewMethod(contracts.Nul())),
+				contracts.Meth("doSend", contracts.NewMethod(contracts.Nul())),
+				contracts.Meth("doStop", contracts.NewMethod(contracts.Nul())),
+			},
+			Ticks: []contracts.TickEntry{
+				contracts.Tick("look", contracts.TickDeclaration{Gives: []string{"doLook"}}),
+				contracts.Tick("send", contracts.TickDeclaration{Gives: []string{"doSend"}}),
+				contracts.Tick("stop", contracts.TickDeclaration{Gives: []string{"doStop"}}),
 			},
 		})
 		if err != nil {
@@ -473,10 +483,10 @@ func TestSessionAccessRouteAndWorkerAdmission(t *testing.T) {
 		t.Fatal("expected Ann denied while SessionAccess answer is null")
 	}
 
-	// 2. Grant Ann ["doLook", "doSend", "extra"] -> receives intersection ["doLook", "doSend"].
+	// 2. Grant Ann ["look", "send", "extra"] -> receives intersection ["look", "send"] expanding to ["doLook", "doSend"].
 	setAnnAnswer(EncodeSessionAccessAnswer(&SessionAccessAnswer{
 		AgentThing: "a1",
-		Ticks:      []string{"doLook", "doSend", "extra"},
+		Ticks:      []string{"look", "send", "extra"},
 	}))
 	_, err = workerHost.Root(func(rc host.Ctx) (any, error) {
 		ref, err := rc.Get(chatContract, delta.NewJsonObject(0), host.GetOptions{})

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
 	"github.com/google/uuid"
 )
 
@@ -94,40 +94,72 @@ func (w *World) RenamePerson(caller Caller, personID, name string) error {
 	return w.reloadLiveLocked()
 }
 
-// MakeThing implements Workspace.makeThing (and server-level make).
-func (w *World) MakeThing(caller Caller, workspace, kindName, name string, input any, without Without, fixed bool) (string, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
+func (w *World) validateMakeThingLocked(caller Caller, workspace, kindName, name string) (*KindInfo, error) {
 	// Permission before structure.
 	if caller.Kind != "server" {
 		ans := w.answersLocked(workspace, caller)[workspace]
 		if ans == nil || !MayMake(ans.Makes, kindName) {
-			return "", Denied("things: may not make this kind here", Message(MsgMayNotMake))
+			return nil, Denied("things: may not make this kind here", Message(MsgMayNotMake))
 		}
 	}
 	if w.workspaces[workspace] == nil {
-		return "", InvalidArgs("things: no such workspace", Message(MsgNotHere))
+		return nil, InvalidArgs("things: no such workspace", Message(MsgNotHere))
 	}
 	info := w.kinds[kindName]
 	if info == nil {
-		return "", InvalidArgs("things: no such kind " + kindName)
+		return nil, InvalidArgs("things: no such kind " + kindName)
 	}
 	if len(name) < 1 || len(name) > 200 {
-		return "", InvalidArgs("things: name must be 1..200 chars")
+		return nil, InvalidArgs("things: name must be 1..200 chars")
 	}
 	if info.Stacking == StackingNearest {
 		for _, lk := range w.links[workspace] {
 			if lk.Kind == kindName {
-				return "", InvalidArgs("things: nearest-stacking kind already linked here", Message(MsgOneHere))
+				return nil, InvalidArgs("things: nearest-stacking kind already linked here", Message(MsgOneHere))
 			}
 		}
 	}
+	return info, nil
+}
+
+// MakeThing implements Workspace.makeThing (and server-level make).
+func (w *World) MakeThing(caller Caller, workspace, kindName, name string, input any, without Without, fixed bool) (string, error) {
+	w.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			w.mu.Unlock()
+		}
+	}()
+
+	info, err := w.validateMakeThingLocked(caller, workspace, kindName, name)
+	if err != nil {
+		return "", err
+	}
 
 	thingID := uuid.NewString()
-	// Run making hook outside transaction (two-phase make).
-	if h := w.hooks[kindName]; h != nil && h.Making != nil {
-		if err := h.Making(thingID, workspace, input); err != nil {
+	var makingFn func(thingID string, workspace string, input any) error
+	if h := w.hooks[kindName]; h != nil {
+		makingFn = h.Making
+	}
+
+	// Two-phase make: release w.mu across external h.Making so hook callbacks
+	// into World cannot deadlock, then re-acquire and re-validate before committing.
+	if makingFn != nil {
+		w.mu.Unlock()
+		locked = false
+		makingErr := makingFn(thingID, workspace, input)
+		w.mu.Lock()
+		locked = true
+		if makingErr != nil {
+			w.pendingJobs = append(w.pendingJobs, JobRecord{
+				Kind:    JobRetire,
+				Payload: map[string]any{"thing": thingID, "kind": kindName},
+			})
+			return "", makingErr
+		}
+		info, err = w.validateMakeThingLocked(caller, workspace, kindName, name)
+		if err != nil {
 			w.pendingJobs = append(w.pendingJobs, JobRecord{
 				Kind:    JobRetire,
 				Payload: map[string]any{"thing": thingID, "kind": kindName},
@@ -146,7 +178,7 @@ func (w *World) MakeThing(caller Caller, workspace, kindName, name string, input
 		ver = int64(info.Contract.Version)
 	}
 
-	err := w.db.Transaction(func(tx sqlite.SqliteExecutor) error {
+	err = w.db.Transaction(func(tx sqlite.SqliteExecutor) error {
 		if err := tx.Run(
 			`INSERT INTO "p4.things.things" ("thing","kind","name","view","madeBy","madeByKey","madeAt","linkCount","fixed","touchedAt","attention","summary","summaryVersion","archivedAt") VALUES (?,?,?,?,?,?,?,1,?,?,?,'null',0,0)`,
 			thingID, kindName, name, NoView, string(srcJSON), srcKey, now, boolToInt(fixed), now, string(AttentionNone),
@@ -177,6 +209,12 @@ func (w *World) MakeThing(caller Caller, workspace, kindName, name string, input
 		return nil
 	})
 	if err != nil {
+		if makingFn != nil {
+			w.pendingJobs = append(w.pendingJobs, JobRecord{
+				Kind:    JobRetire,
+				Payload: map[string]any{"thing": thingID, "kind": kindName},
+			})
+		}
 		return "", err
 	}
 	if err := w.reloadLiveLocked(); err != nil {
@@ -740,16 +778,25 @@ func (w *World) MakeGroupDirect(name string, managedBy ManagedBy, outside bool) 
 	return groupID, nil
 }
 
+// requireGroupManagerLocked verifies groupID exists and caller manages it at write time
+// (ERNDL-1724: single manager guard shared across Group member & invite mutations).
+func (w *World) requireGroupManagerLocked(groupID string, caller Caller) (*GroupRow, error) {
+	g := w.groups[groupID]
+	if g == nil {
+		return nil, InvalidArgs("things: no such group")
+	}
+	if !w.managesGroupLocked(g, caller) {
+		return nil, Denied("things: group not managed by caller", Message(MsgGroupNotManaged))
+	}
+	return g, nil
+}
+
 // AddGroupMember implements Group.addMember.
 func (w *World) AddGroupMember(caller Caller, groupID, personID string, source Source) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	g := w.groups[groupID]
-	if g == nil {
-		return InvalidArgs("things: no such group")
-	}
-	if !w.managesGroupLocked(g, caller) {
-		return Denied("things: group not managed by caller", Message(MsgGroupNotManaged))
+	if _, err := w.requireGroupManagerLocked(groupID, caller); err != nil {
+		return err
 	}
 	if w.persons[personID] == nil {
 		return InvalidArgs("things: no such person")
@@ -773,12 +820,8 @@ func (w *World) AddGroupMember(caller Caller, groupID, personID string, source S
 func (w *World) RemoveGroupMember(caller Caller, groupID, personID string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	g := w.groups[groupID]
-	if g == nil {
-		return InvalidArgs("things: no such group")
-	}
-	if !w.managesGroupLocked(g, caller) {
-		return Denied("things: group not managed by caller", Message(MsgGroupNotManaged))
+	if _, err := w.requireGroupManagerLocked(groupID, caller); err != nil {
+		return err
 	}
 	if err := w.db.Transaction(func(tx sqlite.SqliteExecutor) error {
 		for sk, row := range w.groupMembers[groupID][personID] {
@@ -1306,12 +1349,9 @@ func (w *World) CreateInvite(caller Caller, args InviteArgs) (string, error) {
 		}
 	}
 	if args.Group != NoGroup {
-		g := w.groups[args.Group]
-		if g == nil {
-			return "", InvalidArgs("things: no such group")
-		}
-		if !w.managesGroupLocked(g, caller) {
-			return "", Denied("things: group not managed by caller", Message(MsgGroupNotManaged))
+		g, err := w.requireGroupManagerLocked(args.Group, caller)
+		if err != nil {
+			return "", err
 		}
 		if g.ManagedBy.Kind == "workspace" && !w.isOnWorkspacePathLocked(args.Workspace, g.ManagedBy.Workspace) {
 			return "", InvalidArgs("things: group outside subtree", Message(MsgGroupOutsideSubtree))

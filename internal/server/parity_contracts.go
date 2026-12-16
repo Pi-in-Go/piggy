@@ -38,7 +38,51 @@ func (s *Server) handleThingsManaged(w http.ResponseWriter, r *http.Request) {
 			writeThingsError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, snap)
+		limit := 0
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if n, convErr := strconv.Atoi(raw); convErr == nil && n > 0 && n <= 200 {
+				limit = n
+			}
+		}
+		if limit == 0 {
+			writeJSON(w, http.StatusOK, snap)
+			return
+		}
+		hereOffset, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("hereOffset")))
+		if hereOffset < 0 {
+			hereOffset = 0
+		}
+		aboveOffset, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("aboveOffset")))
+		if aboveOffset < 0 {
+			aboveOffset = 0
+		}
+		sliceRows := func(rows []runtime.ManagedThingRow, off int) ([]runtime.ManagedThingRow, bool, int) {
+			if off >= len(rows) {
+				return []runtime.ManagedThingRow{}, false, len(rows)
+			}
+			end := off + limit
+			moreAfter := end < len(rows)
+			if end > len(rows) {
+				end = len(rows)
+			}
+			return rows[off:end], moreAfter, end
+		}
+		herePage, hereMore, hereNext := sliceRows(snap.Here, hereOffset)
+		abovePage, aboveMore, aboveNext := sliceRows(snap.Above, aboveOffset)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"workspace":       snap.Workspace,
+			"name":            snap.Name,
+			"showsThings":     snap.ShowsThings,
+			"canHide":         snap.CanHide,
+			"canManage":       snap.CanManage,
+			"canAdd":          snap.CanAdd,
+			"here":            herePage,
+			"above":           abovePage,
+			"hereMoreAfter":   hereMore,
+			"hereNextOffset":  hereNext,
+			"aboveMoreAfter":  aboveMore,
+			"aboveNextOffset": aboveNext,
+		})
 	case http.MethodPatch:
 		var req struct {
 			Workspace   string `json:"workspace"`

@@ -117,7 +117,23 @@ func SeedBuiltinPlugins(root string) error {
 // 1. @piggy/chrome (upstream apps/p4/plugins/chrome)
 // ---------------------------------------------------------------------------
 
-const p4ChromeWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4ChromeWebTS = `import { defineFacet, registerTranslations, registerView, getShell } from "@piggy/app/v1/web";
+
+registerTranslations({
+	namespace: "p4.chrome",
+	locale: "en",
+	messages: {
+		"chrome.home": "Home",
+		"chrome.coding": "Coding",
+		"chrome.admin": "Admin",
+		"chrome.me": "Your page",
+		"chrome.signOut": "Sign out",
+		"chrome.signedInAs": "Signed in as",
+		"chrome.places": "Places",
+		"chrome.view": "View",
+		"chrome.settings": "Settings",
+	},
+});
 
 const THEME_KEY = "piggy.theme";
 
@@ -472,10 +488,53 @@ export default defineFacet(() => {
 				shell.setRoute("me");
 			};
 
+			const accountMenuWrap = document.createElement("div");
+			accountMenuWrap.className = "pg-account-menu";
+			const accountBtn = document.createElement("button");
+			accountBtn.type = "button";
+			accountBtn.className = "pg-ops-btn";
+			accountBtn.dataset.accountMenu = "";
+			accountBtn.setAttribute("aria-haspopup", "menu");
+			accountBtn.setAttribute("aria-expanded", "false");
+			accountBtn.textContent = "Account ▾";
+			const accountPop = document.createElement("div");
+			accountPop.className = "pg-account-popover";
+			accountPop.dataset.accountPopover = "";
+			accountPop.hidden = true;
+			const accountHead = document.createElement("div");
+			accountHead.className = "pg-account-head";
+			accountHead.textContent = "Signed in as owner";
+			const accountMeLink = document.createElement("button");
+			accountMeLink.type = "button";
+			accountMeLink.className = "pg-ops-btn";
+			accountMeLink.textContent = "Your page";
+			accountMeLink.onclick = () => {
+				accountPop.hidden = true;
+				accountBtn.setAttribute("aria-expanded", "false");
+				shell.setRoute("me");
+			};
+			accountPop.append(accountHead, accountMeLink);
+			accountBtn.onclick = () => {
+				const open = !accountPop.hidden;
+				accountPop.hidden = open;
+				accountBtn.setAttribute("aria-expanded", open ? "false" : "true");
+			};
+			accountMenuWrap.append(accountBtn, accountPop);
+
+			void fetch("/api/me/sign-ins?limit=1")
+				.then((r) => (r.ok ? r.json() : null))
+				.then((data: any) => {
+					if (disposed || !data?.me?.name) return;
+					const nm = String(data.me.name);
+					accountBtn.textContent = nm + " ▾";
+					accountHead.textContent = "Signed in as " + nm;
+				})
+				.catch(() => {});
+
 			if (signOutBtn && signOutErrEl) {
-				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, meBtn, signOutBtn, signOutErrEl);
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, accountMenuWrap, meBtn, signOutBtn, signOutErrEl);
 			} else {
-				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, meBtn);
+				right.append(reloadBtn, connChip, themeBtn, inspectorBtn, accountMenuWrap, meBtn);
 			}
 			bar.append(left, right);
 			el.append(bar);
@@ -597,7 +656,22 @@ export default defineFacet(() => {
 // 2. @piggy/layout (upstream apps/p4/plugins/layout)
 // ---------------------------------------------------------------------------
 
-const p4LayoutWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4LayoutWebTS = `import { defineFacet, registerTranslations, registerView, getShell } from "@piggy/app/v1/web";
+
+registerTranslations({
+	namespace: "p4.layout",
+	locale: "en",
+	messages: {
+		"layout.splitRight": "Split →",
+		"layout.splitDown": "Split ↓",
+		"layout.closeTab": "Close tab",
+		"layout.closePane": "Close Pane",
+		"layout.resetLayout": "Reset Layout",
+		"layout.tabs": "Tabs",
+		"layout.moveHere": "Move here",
+		"layout.newPane": "New pane",
+	},
+});
 
 const GRID_KEY = "piggy.layout.grid";
 
@@ -843,7 +917,24 @@ export default defineFacet((host) => {
 });
 `
 
-const p4HomeWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4HomeWebTS = `import { defineFacet, registerTranslations, registerView, getShell } from "@piggy/app/v1/web";
+
+registerTranslations({
+	namespace: "p4.home",
+	locale: "en",
+	messages: {
+		"home.title": "Home",
+		"home.subtitle": "Choose a workspace or tool",
+		"home.coding": "Coding",
+		"home.sessions": "Sessions",
+		"home.admin": "Admin",
+		"home.providers": "Providers",
+		"home.backup": "Backup",
+		"home.notes": "Notes",
+		"home.plugins": "Plugins",
+		"home.me": "Your page",
+	},
+});
 
 interface AppTile {
 	id: string;
@@ -1256,7 +1347,89 @@ export default defineFacet((host) => {
 });
 `
 
-const p4SessionsWebTS = `import { createActionError, createNotAvailable, createRenameField, defineFacet, getShell, openSheetFrame, registerView } from "@piggy/app/v1/web";
+const p4SessionsWebTS = `import {
+	apiFetch,
+	createActionError,
+	createNotAvailable,
+	createRenameField,
+	createSessionMark,
+	defineFacet,
+	getShell,
+	openCodingSettingsScreen,
+	openSheetFrame,
+	registerMoveOption,
+	registerPluginTitle,
+	registerThingKindTitle,
+	registerThingMakeStep,
+	registerThingSettingsPart,
+	registerTranslations,
+	registerView,
+	registerWorkspaceKindTitle,
+	renderDefaultsMake,
+	renderDefaultsSettings,
+} from "@piggy/app/v1/web";
+
+registerPluginTitle("p4.sessions", "Sessions");
+registerThingKindTitle("p4.sessions.agent", "Agent");
+registerThingKindTitle("p4.sessions.defaults", "Session defaults");
+registerWorkspaceKindTitle("p4.sessions.session", "Session");
+registerThingSettingsPart("p4.sessions.defaults", renderDefaultsSettings);
+registerThingMakeStep("p4.sessions.defaults", renderDefaultsMake);
+registerTranslations({
+	namespace: "p4.sessions",
+	locale: "en",
+	messages: {
+		"sessions.plugin": "Sessions",
+		"sessions.agentTitle": "Agent",
+		"sessions.defaultsTitle": "Session defaults",
+		"sessions.defaultsNote": "What new sessions here start with.",
+		"sessions.sessionTitle": "Session",
+		"sessions.fixedLine": "Part of this session: it can't be removed or moved.",
+		"sessions.tickRead": "Read",
+		"sessions.tickSend": "Send",
+		"sessions.tickStop": "Stop",
+		"sessions.tickConfigure": "Configure",
+		"sessions.tickArchive": "Archive subagents",
+		"sessions.tickEdit": "Edit",
+		"sessions.noModel": "No model",
+		"sessions.folderRow": "Folder",
+		"sessions.whereItWorks": "Where it works",
+		"sessions.thisDevice": "This device",
+		"sessions.shared": "Shared with people here",
+		"sessions.notFullPath": "The folder must be a full path.",
+		"sessions.markFailed": "Failed",
+		"sessions.markUnread": "Unread",
+		"sessions.markWorking": "Working",
+		"sessions.save": "Save",
+		"sessions.followFolder": "Work in the new place's folder",
+	},
+});
+
+registerMoveOption({
+	plugin: "p4.sessions",
+	kinds: ["p4.sessions.session"],
+	async offer(args) {
+		try {
+			const qs = new URLSearchParams({ workspace: args.workspace, to: args.to });
+			const res = await apiFetch<any>("/api/things/workspaces/follow-folder?" + qs.toString());
+			const off = res?.offer;
+			if (!off || !off.offered) return undefined;
+			return {
+				key: off.key || "followFolder",
+				label: off.label || "Work in the new place's folder",
+				byDefault: true,
+				async run() {
+					await apiFetch("/api/things/workspaces/follow-folder", {
+						method: "POST",
+						body: JSON.stringify({ workspace: args.workspace, to: args.to }),
+					});
+				},
+			};
+		} catch {
+			return undefined;
+		}
+	},
+});
 
 interface SessionItem {
 	id: string;
@@ -1333,7 +1506,19 @@ export default defineFacet(() => {
 				}
 				window.dispatchEvent(new CustomEvent("piggy:session-clear"));
 			};
-			header.append(heading, newBtn);
+			const headActions = document.createElement("div");
+			headActions.className = "pg-coding-btn-row";
+			const defaultsBtn = document.createElement("button");
+			defaultsBtn.type = "button";
+			defaultsBtn.className = "pg-btn-secondary";
+			defaultsBtn.dataset.sessionsDefaultsTrigger = "";
+			defaultsBtn.textContent = "Defaults";
+			defaultsBtn.title = "Session defaults & level settings";
+			defaultsBtn.onclick = () => {
+				openCodingSettingsScreen("", defaultsBtn);
+			};
+			headActions.append(defaultsBtn, newBtn);
+			header.append(heading, headActions);
 
 			const searchWrap = document.createElement("div");
 			searchWrap.style.cssText =
@@ -1358,6 +1543,25 @@ export default defineFacet(() => {
 				: [];
 			let activeID = (sh && typeof sh.getState === "function" && sh.getState().activeSessionId) || "";
 			let activeDurableID = (sh && typeof sh.getState === "function" && sh.getState().activeDurableId) || "";
+			let shellStreaming = Boolean(sh && typeof sh.getState === "function" && sh.getState().streaming);
+			const liveRunStates = new Map<string, { working?: boolean; status?: string; error?: string }>();
+			const getSessionMarkInput = (sid: string, fallbackActive = false) => {
+				const act = activeSessions.find((x) => x.id === sid);
+				const live = liveRunStates.get(sid);
+				const isCurrent = Boolean(sid && ((activeDurableID && activeDurableID === sid) || (!activeDurableID && activeID === sid)));
+				const working = Boolean((live && live.working) || (act && act.status === "working") || (shellStreaming && isCurrent));
+				const failed = Boolean((live && live.status === "error") || (act && act.status === "failed"));
+				const error = live?.error || "";
+				const unread = Boolean(act && act.status === "unread");
+				return {
+					working,
+					failed,
+					error,
+					unread,
+					active: fallbackActive || Boolean(act && act.status === "active"),
+					status: live?.status || act?.status,
+				};
+			};
 			const collapsedGroups = new Set<string>();
 			interface CodingProjectItem {
 				id: string;
@@ -1562,12 +1766,18 @@ export default defineFacet(() => {
 					newSessBtn.className = "pg-btn-primary";
 					newSessBtn.dataset.codingNewSession = "";
 					newSessBtn.textContent = "New session";
+					const settingsBtn = document.createElement("button");
+					settingsBtn.type = "button";
+					settingsBtn.className = "pg-btn-secondary";
+					settingsBtn.dataset.codingProjectSettings = live.id;
+					settingsBtn.textContent = "Settings";
+					settingsBtn.onclick = () => openCodingSettingsScreen(live.id, settingsBtn, () => { void loadCodingProjects(); });
 					const archiveBtn = document.createElement("button");
 					archiveBtn.type = "button";
 					archiveBtn.className = "pg-btn-danger";
 					archiveBtn.textContent = "Archive";
 					const errBox = createActionError();
-					actions.append(newSessBtn, archiveBtn);
+					actions.append(newSessBtn, settingsBtn, archiveBtn);
 					wrap.append(folderEl, rename.el, actions, errBox.el);
 					const sheet = openSheetFrame({ title: live.name, children: wrap, triggerEl, onClose: () => {} });
 					newSessBtn.onclick = async () => {
@@ -1764,13 +1974,11 @@ export default defineFacet(() => {
 							"width:100%;display:flex;align-items:center;gap:6px;text-align:left;padding:5px 8px;margin-bottom:2px;" +
 							"border:0;border-radius:7px;cursor:pointer;background:" + (isSel ? "var(--accent-soft)" : "transparent") + ";" +
 							"color:var(--text);font-size:12.5px;" + (a.status === "unread" ? "font-weight:700;" : "font-weight:500;");
-						const dot = document.createElement("span");
-						dot.style.cssText = "width:6px;height:6px;border-radius:999px;flex-shrink:0;background:" +
-							(a.status === "failed" ? "var(--err)" : "var(--accent)") + ";";
+						const mark = createSessionMark(getSessionMarkInput(a.id, true));
 						const label = document.createElement("span");
 						label.textContent = a.title || ("Durable " + a.id.slice(0, 8));
 						label.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
-						aBtn.append(dot, label);
+						aBtn.append(mark.el, label);
 						aBtn.onclick = () => {
 							const found = durableConvs.find((d) => d.id === a.id) || { id: a.id, title: a.title, entryCount: 1, updatedAt: String(a.touchedAt) };
 							void openDurable(found);
@@ -1912,6 +2120,9 @@ export default defineFacet(() => {
 						row.style.cssText =
 							"flex:1;min-width:0;display:flex;align-items:center;gap:5px;text-align:left;" +
 							"padding:2px;border:0;background:transparent;color:inherit;cursor:pointer;overflow:hidden;";
+
+						const mark = createSessionMark(getSessionMarkInput(c.id, Boolean(c.active || isActive)));
+						row.append(mark.el);
 
 						if (c.pinned) {
 							const pinMark = document.createElement("span");
@@ -2110,12 +2321,13 @@ export default defineFacet(() => {
 						"font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;flex-shrink:0;" +
 						"border:1px solid " + badgeMeta.color + ";color:" + badgeMeta.color + ";";
 
+					const mark = createSessionMark(getSessionMarkInput(s.id, isActive));
 					for (const ext of sidebarExts()) {
 						if (typeof ext.decorateRow === "function") {
 							try { ext.decorateRow(row, { id: s.id, kind: "session" }, () => renderList()); } catch {}
 						}
 					}
-					row.append(titleSpan, badge);
+					row.append(mark.el, titleSpan, badge);
 					const selectRow = () => {
 						activeID = s.id;
 						renderList();
@@ -2392,6 +2604,7 @@ export default defineFacet(() => {
 					const nextId = st?.activeSessionId || "";
 					const nextDurId = st?.activeDurableId || "";
 					const nextDurList = Array.isArray(st?.durableConversations) ? st.durableConversations : null;
+					const nextStreaming = Boolean(st?.streaming);
 					let changed = false;
 					if (nextId !== activeID) {
 						activeID = nextId;
@@ -2399,6 +2612,10 @@ export default defineFacet(() => {
 					}
 					if (nextDurId !== activeDurableID) {
 						activeDurableID = nextDurId;
+						changed = true;
+					}
+					if (nextStreaming !== shellStreaming) {
+						shellStreaming = nextStreaming;
 						changed = true;
 					}
 					if (nextDurList && nextDurList !== durableConvs) {
@@ -2410,6 +2627,21 @@ export default defineFacet(() => {
 					}
 				})
 				: undefined;
+			const onSessionRunState = (ev: Event) => {
+				const detail = (ev as CustomEvent).detail || {};
+				const sid = typeof detail.sessionId === "string" ? detail.sessionId : "";
+				if (!sid) return;
+				liveRunStates.set(sid, {
+					working: Boolean(detail.working),
+					status: typeof detail.status === "string" ? detail.status : undefined,
+					error: typeof detail.error === "string" ? detail.error : undefined,
+				});
+				renderList();
+				if (!detail.working) {
+					void loadActiveSessions();
+				}
+			};
+			window.addEventListener("piggy:session-run-state", onSessionRunState);
 			const onDurableUpdated = () => {
 				void loadDurable();
 				void loadActiveSessions();
@@ -2426,6 +2658,7 @@ export default defineFacet(() => {
 					try { if (typeof h.dispose === "function") h.dispose(); } catch {}
 				}
 				if (typeof unsub === "function") unsub();
+				window.removeEventListener("piggy:session-run-state", onSessionRunState);
 				window.removeEventListener("piggy:durable-updated", onDurableUpdated);
 				window.removeEventListener("piggy:workspace-changed", onWorkspaceChanged);
 				window.removeEventListener("piggy:registry-changed", onSidebarRegistry);
@@ -2462,7 +2695,45 @@ export default defineFacet((host) => {
 });
 `
 
-const p4CodingWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4CodingWebTS = `import {
+	createFilePreview,
+	defineFacet,
+	getShell,
+	openCodingSettingsScreen,
+	PANE_OPENS,
+	registerPluginTitle,
+	registerTranslations,
+	registerView,
+	registerWorkspaceKindTitle,
+} from "@piggy/app/v1/web";
+
+registerPluginTitle("p4.coding", "Coding");
+registerWorkspaceKindTitle("p4.coding.coding", "Coding");
+registerWorkspaceKindTitle("p4.coding.project", "Project");
+registerTranslations({
+	namespace: "p4.coding",
+	locale: "en",
+	messages: {
+		"coding.plugin": "Coding",
+		"coding.codingTitle": "Coding",
+		"coding.projectTitle": "Project",
+		"coding.settings": "Settings",
+		"coding.allSettings": "All settings",
+		"coding.appliesHere": "Applies here",
+		"coding.here": "Here",
+		"coding.modelProviders": "Model providers",
+		"coding.fromAbove": "From above",
+		"coding.overrideHere": "Override here",
+		"coding.useInherited": "Use inherited",
+		"coding.notAvailable": "Not available",
+		"coding.noCoding": "No Coding workspace here.",
+		"coding.nothingFromAbove": "Nothing comes down from above.",
+		"coding.nothingHere": "Nothing else here.",
+		"coding.noProviders": "No model provider reaches here.",
+		"coding.addProvider": "Add a model provider",
+		"coding.add": "Add",
+	},
+});
 
 type TabID = string;
 
@@ -2483,6 +2754,14 @@ export default defineFacet(() => {
 			const body = document.createElement("div");
 			body.style.cssText = "flex:1;overflow-y:auto;padding:10px;font-size:12.5px;";
 
+			const settingsTabBtn = document.createElement("button");
+			settingsTabBtn.type = "button";
+			settingsTabBtn.className = "pg-btn-secondary";
+			settingsTabBtn.dataset.codingSettingsBtn = "";
+			settingsTabBtn.textContent = "⚙ Settings";
+			settingsTabBtn.title = "Open Coding level settings";
+			settingsTabBtn.onclick = () => openCodingSettingsScreen("", settingsTabBtn);
+			tabBar.append(settingsTabBtn);
 			el.append(tabBar, body);
 
 			const coreTabs: Array<{ id: TabID; label: string }> = [
@@ -2527,6 +2806,7 @@ export default defineFacet(() => {
 				for (const t of allTabs) {
 					const btn = document.createElement("button");
 					btn.type = "button";
+					btn.setAttribute(PANE_OPENS, t.id);
 					btn.textContent = t.label;
 					btn.style.cssText =
 						"flex:1;padding:5px 6px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;" +
@@ -2582,24 +2862,23 @@ export default defineFacet(() => {
 				const list = document.createElement("div");
 				list.style.cssText = "display:flex;flex-direction:column;gap:2px;margin-bottom:10px;";
 
-				const previewHeader = document.createElement("div");
-				previewHeader.style.cssText =
-					"display:none;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--accent);" +
-					"margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+				const previewWrap = document.createElement("div");
+				let activePreviewDispose: (() => void) | null = null;
 
-				const preview = document.createElement("pre");
-				preview.style.cssText =
-					"display:none;background:var(--bg);border:1px solid var(--border);border-radius:8px;" +
-					"padding:8px;overflow:auto;max-height:320px;font-family:var(--mono);font-size:11.5px;margin:0;";
-
-				const openFilePreview = async (filePath: string) => {
-					const fq = "?path=" + encodeURIComponent(filePath) + (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
-					const fp = await fetchJSON("/api/workspace/file" + fq);
-					if (disposed) return;
-					previewHeader.style.display = "block";
-					previewHeader.textContent = filePath;
-					preview.style.display = "block";
-					preview.textContent = fp?.binary ? "[binary file]" : String(fp?.content || "");
+				const openFilePreview = (filePath: string) => {
+					if (activePreviewDispose) {
+						try { activePreviewDispose(); } catch {}
+						activePreviewDispose = null;
+					}
+					previewWrap.innerHTML = "";
+					const handle = createFilePreview({
+						path: filePath,
+						cwd: cwd || undefined,
+						place: "pane",
+						onOpen: (p) => { openFilePreview(p); },
+					});
+					activePreviewDispose = handle.dispose;
+					previewWrap.append(handle.el);
 				};
 
 				const files: any[] = Array.isArray(data?.files) ? data.files : [];
@@ -2627,7 +2906,7 @@ export default defineFacet(() => {
 							"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 						if (!f.isDir) {
 							row.onclick = () => {
-								void openFilePreview(String(f.path));
+								openFilePreview(String(f.path));
 							};
 						}
 						list.append(row);
@@ -2639,7 +2918,7 @@ export default defineFacet(() => {
 				};
 
 				renderFileList("");
-				body.append(searchInput, list, previewHeader, preview);
+				body.append(searchInput, list, previewWrap);
 			};
 
 			let lastRolloutSteps: string[] = [];
@@ -2924,14 +3203,45 @@ export default defineFacet((host) => {
 // 8. @piggy/transcript (upstream apps/p4/plugins/transcript)
 // ---------------------------------------------------------------------------
 
-const p4TranscriptWebTS = `import { ConversationTranscriptModel, createActionError, createRenameField, createTranscriptImageGrid, defineFacet, getShell, KeptHeights, markConversationRead, openSheetFrame, registerView, RowCache, RowEstimator, senderOf, ShownTracker, SOMEONE_SENDER, TRANSCRIPT_MESSAGES, VirtualLayout } from "@piggy/app/v1/web";
+const p4TranscriptWebTS = `import { buildComposerMentionSuggestions, classifyPreviewFile, ConversationTranscriptModel, createActionError, createFileLink, createFilePreview, createRenameField, createSearchableModelPicker, createTranscriptImageGrid, defineFacet, getShell, KeptHeights, markConversationRead, openSheetFrame, rewriteProviderAuthError, registerView, RowCache, RowEstimator, senderOf, ShownTracker, SOMEONE_SENDER, TRANSCRIPT_MESSAGES, VirtualLayout } from "@piggy/app/v1/web";
+
+interface ToolDiagnosticItem {
+	severity?: string;
+	code?: string;
+	message: string;
+}
+
+interface ToolImageItem {
+	url?: string;
+	ref?: string;
+	mimeType: string;
+	filename?: string;
+	width?: number | null;
+	height?: number | null;
+}
+
+interface NestedCallItem {
+	id?: number | string;
+	toolCall?: string;
+	name: string;
+	args?: string;
+	status?: string;
+	durationMs?: number;
+	error?: string;
+	output?: string;
+}
 
 interface ToolCallItem {
 	id: string;
 	name: string;
 	args: string;
 	result: string;
-	status: "running" | "ok" | "err";
+	status: "running" | "pending" | "parked" | "ok" | "err" | "interrupted" | "cancelled";
+	durationMs?: number;
+	details?: Record<string, any>;
+	diagnostics?: ToolDiagnosticItem[];
+	images?: ToolImageItem[];
+	calls?: NestedCallItem[];
 }
 
 interface TurnItem {
@@ -3165,11 +3475,11 @@ async function forkFromEntry(conversationId: string, entryId: string): Promise<v
 
 async function sendPromptSSE(prompt: string): Promise<void> {
 	const trimmed = prompt.trim();
-	if (!trimmed || transcriptState.streaming) return;
-
 	const sh = getShell();
 	const st = sh && typeof sh.getState === "function" ? sh.getState() : ({} as any);
+	if (!trimmed || transcriptState.streaming || (st && st.canSend === false)) return;
 	const durableConversationId = (st && st.activeDurableId) ? String(st.activeDurableId) : "";
+	const trackSessionId = durableConversationId || ((st && st.activeSessionId) ? String(st.activeSessionId) : "");
 
 	if (sh && typeof sh.getComposerExts === "function") {
 		for (const ext of sh.getComposerExts()) {
@@ -3216,6 +3526,9 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 	transcriptState.activeRunId = "";
 	if (sh && typeof sh.setState === "function") {
 		sh.setState({ streaming: true, activeRunId: null, activeRoute: "coding" });
+	}
+	if (trackSessionId) {
+		window.dispatchEvent(new CustomEvent("piggy:session-run-state", { detail: { sessionId: trackSessionId, working: true, status: "active" } }));
 	}
 	notifyTranscript();
 	try {
@@ -3313,9 +3626,13 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 					} else if (ev.type === "done" && ev.error === "cancelled") {
 						assistantTurn.stopped = true;
 					} else if (ev.type === "error" && ev.error) {
-						assistantTurn.error = String(ev.error);
+						const rawErr = String(ev.error);
+						const rw = rewriteProviderAuthError(harness || "provider", rawErr);
+						assistantTurn.error = rw.category !== "unknown" ? (rw.message + " " + rw.action) : rawErr;
 					} else if (ev.type === "run_failed" && (ev.error || ev.detail)) {
-						transcriptState.runFailure = String(ev.detail || ev.error);
+						const rawErr = String(ev.detail || ev.error);
+						const rw = rewriteProviderAuthError(harness || "provider", rawErr);
+						transcriptState.runFailure = rw.category !== "unknown" ? (rw.message + " " + rw.action) : rawErr;
 					}
 					notifyTranscript();
 				} catch {}
@@ -3329,6 +3646,17 @@ async function sendPromptSSE(prompt: string): Promise<void> {
 		transcriptState.queued = [];
 		if (sh && typeof sh.setState === "function") {
 			sh.setState({ streaming: false, activeRunId: null });
+		}
+		if (trackSessionId) {
+			const errTxt = assistantTurn.error || transcriptState.runFailure || "";
+			window.dispatchEvent(new CustomEvent("piggy:session-run-state", {
+				detail: {
+					sessionId: trackSessionId,
+					working: false,
+					status: errTxt ? "error" : "idle",
+					error: errTxt,
+				},
+			}));
 		}
 		notifyTranscript();
 		if (!assistantTurn.error && durableConversationId && sh && typeof sh.selectDurableConversation === "function") {
@@ -3424,6 +3752,10 @@ function formatCallWords(tc: ToolCallItem): string {
 	return tc.name;
 }
 
+function callFailedStatus(status: string): boolean {
+	return status === "err" || status === "error" || status === "interrupted";
+}
+
 function callStatusWord(status: string): string {
 	switch (status) {
 		case "running":
@@ -3443,53 +3775,236 @@ function callStatusWord(status: string): string {
 	}
 }
 
-function renderUpstreamCallCard(tc: ToolCallItem): HTMLElement {
-	const statusAttr = tc.status === "err" ? "error" : (tc.status === "ok" ? "done" : tc.status);
-	const card = document.createElement("div");
-	card.className = "pg-call-card";
-	card.dataset.transcriptCall = tc.name;
-	card.dataset.status = statusAttr;
+function formatStepDuration(ms?: number): string {
+	if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return "";
+	if (ms < 1000) return Math.round(ms) + "ms";
+	return (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) + "s";
+}
 
-	const head = document.createElement("p");
-	head.className = "pg-call-head";
-	const words = document.createElement("span");
-	words.className = "pg-call-words";
-	words.textContent = formatCallWords(tc);
-	words.title = words.textContent;
-	const statusEl = document.createElement("span");
-	statusEl.className = "pg-call-status";
-	statusEl.textContent = callStatusWord(tc.status);
-	head.append(words, statusEl);
-	card.append(head);
+function stripHarnessDiagnostics(raw: string): string {
+	if (!raw) return "";
+	return raw.replace(/<harness>[\s\S]*?<\/harness>/gi, "").trimEnd();
+}
 
-	const detail = document.createElement("div");
-	detail.className = "pg-call-detail";
+function shownCallOutput(tc: ToolCallItem): string {
+	const own = stripHarnessDiagnostics(tc.result || "");
+	if (own !== "" || !callFailedStatus(tc.status)) return own;
+	const diags = Array.isArray(tc.diagnostics) ? tc.diagnostics : [];
+	return diags.filter((d) => d.severity === "error").map((d) => d.message).join("\n");
+}
 
+function fileBasename(p: string | undefined): string {
+	if (!p) return "";
+	const parts = p.split("/").filter(Boolean);
+	return parts.length > 0 ? parts[parts.length - 1] : p;
+}
+
+function firstNonEmptyLine(text: string): string | undefined {
+	for (const line of text.split("\n")) {
+		const t = line.trim();
+		if (t !== "") return t;
+	}
+	return undefined;
+}
+
+function lastNonEmptyLine(text: string): string | undefined {
+	const lines = text.split("\n");
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const t = lines[i].trim();
+		if (t !== "") return t;
+	}
+	return undefined;
+}
+
+const SEARCH_CMD_RE = /^\s*(rg|grep|egrep|fgrep|find|fd|ag|ack)(\s|$)/;
+const EXIT_CODE_RE = /Command exited with code (\d+)/;
+const KEPT_EXIT_RE = /^Command exited with code (\d+)$/;
+const TIMED_OUT_RE = /^Command timed out\b/m;
+const ABORTED_RE = /^Command aborted\b/m;
+const MODEL_HINT_RE = /\s*Use offset=\d+ to continue\.$/;
+const FULL_OUTPUT_PREFIX_RE = /^Full output:\s*/;
+const SCRIPT_HEADER_RE = /^Script (?:completed|failed)\nWall time [\d.]+ seconds\nOutput:(?:\n\n?|$)/;
+
+function bashFailureWord(tc: ToolCallItem): string | undefined {
+	if (!callFailedStatus(tc.status)) return undefined;
+	if (tc.status === "interrupted") return "Interrupted";
+	const diags = Array.isArray(tc.diagnostics) ? tc.diagnostics : [];
+	const exitDiag = diags.find((d) => d.code === "exit_code")?.message ?? "";
+	const kept = diags.length === 0 && tc.result ? stripHarnessDiagnostics(tc.result) : "";
+	const code = EXIT_CODE_RE.exec(exitDiag)?.[1] ?? KEPT_EXIT_RE.exec(kept)?.[1];
+	if (code !== undefined) return "exit " + code;
+	const errs = diags.filter((d) => d.severity === "error" && d.code !== "exit_code").map((d) => d.message).join("\n") || kept;
+	if (TIMED_OUT_RE.test(errs)) return "timed out";
+	if (ABORTED_RE.test(errs)) return "aborted";
+	return "Failed";
+}
+
+function fileFailureText(tc: ToolCallItem, filePath?: string): string | undefined {
+	if (!callFailedStatus(tc.status)) return undefined;
+	const diags = Array.isArray(tc.diagnostics) ? tc.diagnostics : [];
+	const lastErr = [...diags].reverse().find((d) => d.severity === "error")?.message?.trim();
+	const target = lastErr || stripHarnessDiagnostics(tc.result || "");
+	if (filePath && target) {
+		if (/^ENOENT:|\bError code: not_found\.$/.test(target)) return "No such file: " + filePath;
+		if (/^E(ACCES|PERM):|\bError code: permission_denied\.$/.test(target)) return "No permission: " + filePath;
+		if (/^EISDIR:|\bError code: is_directory\.$/.test(target)) return "A folder, not a file: " + filePath;
+	}
+	return firstNonEmptyLine(stripHarnessDiagnostics(tc.result || "")) ?? (lastErr ? firstNonEmptyLine(lastErr) : undefined);
+}
+
+function codingCardWords(tc: ToolCallItem): { title: string; description?: string; failureWord?: string } {
+	const lower = tc.name.toLowerCase();
 	const argsObj = parseToolArgs(tc.args);
-	const argsText = argsObj ? JSON.stringify(argsObj, null, 2) : (tc.args || "");
-	if (argsText) {
-		const argsCap = document.createElement("p");
-		argsCap.className = "pg-call-caption";
-		argsCap.textContent = "Arguments";
-		const argsPre = document.createElement("pre");
-		argsPre.className = "pg-call-snippet";
-		argsPre.textContent = argsText;
-		detail.append(argsCap, argsPre);
+	const running = tc.status === "running" || tc.status === "pending";
+	const failed = callFailedStatus(tc.status);
+	const out = shownCallOutput(tc);
+
+	if (lower === "bash" || lower === "shell" || lower === "sh" || lower === "exec" || lower === "run_command") {
+		const cmd = typeof argsObj?.command === "string" ? argsObj.command : "";
+		const shownCmd = running ? (firstNonEmptyLine(cmd) ?? "") : cmd;
+		const isSearch = SEARCH_CMD_RE.test(cmd);
+		const verb = running ? (isSearch ? "Searching" : "Running") : (isSearch ? "Searched" : "Ran");
+		const title = shownCmd ? verb + " " + shownCmd : verb;
+		const diags = Array.isArray(tc.diagnostics) ? tc.diagnostics : [];
+		const cmdErrs = failed ? diags.filter((d) => d.severity === "error" && d.code !== "exit_code").map((d) => d.message).join("\n") : "";
+		const desc = failed ? (firstNonEmptyLine(cmdErrs) ?? firstNonEmptyLine(out)) : lastNonEmptyLine(out);
+		return { title, description: desc, failureWord: bashFailureWord(tc) };
 	}
 
-	if (tc.result) {
-		const outCap = document.createElement("p");
-		outCap.className = "pg-call-caption";
-		outCap.textContent = "Output";
-		detail.append(outCap);
+	const filePath = typeof argsObj?.path === "string" && argsObj.path !== "" ? argsObj.path : undefined;
+	const base = fileBasename(filePath);
+	if (lower === "read" || lower === "read_file") {
+		const verb = running ? "Reading" : "Read";
+		const title = base ? verb + " " + base : verb;
+		const offset = typeof argsObj?.offset === "number" ? argsObj.offset : undefined;
+		const limit = typeof argsObj?.limit === "number" ? argsObj.limit : undefined;
+		const linesDesc = limit !== undefined
+			? "Lines " + (offset ?? 1) + "–" + ((offset ?? 1) + limit - 1)
+			: (offset !== undefined ? "From line " + offset : undefined);
+		const desc = fileFailureText(tc, filePath) ?? linesDesc ?? filePath;
+		return { title, description: desc, failureWord: tc.status === "interrupted" ? "Interrupted" : (failed ? "Failed" : undefined) };
+	}
+	if (lower === "write" || lower === "write_file") {
+		const verb = running ? "Writing" : "Wrote";
+		return {
+			title: base ? verb + " " + base : verb,
+			description: fileFailureText(tc, filePath) ?? filePath,
+			failureWord: tc.status === "interrupted" ? "Interrupted" : (failed ? "Failed" : undefined),
+		};
+	}
+	if (lower === "edit" || lower === "edit_file") {
+		const verb = running ? "Editing" : "Edited";
+		return {
+			title: base ? verb + " " + base : verb,
+			description: fileFailureText(tc, filePath) ?? filePath,
+			failureWord: tc.status === "interrupted" ? "Interrupted" : (failed ? "Failed" : undefined),
+		};
+	}
+	return {
+		title: formatCallWords(tc),
+		description: failed ? firstNonEmptyLine(out) : undefined,
+		failureWord: callStatusWord(tc.status) || undefined,
+	};
+}
 
-		const lines = tc.result.split("\n");
-		const isEditOrDiff = tc.name.toLowerCase() === "edit" || tc.name.toLowerCase() === "edit_file" ||
-			lines.some((l) => l.startsWith("@@") || l.startsWith("+++ ") || l.startsWith("--- "));
-		if (isEditOrDiff) {
-			const diffBox = document.createElement("div");
-			diffBox.className = "pg-call-diff";
-			for (const line of lines) {
+function editChangesText(tc: ToolCallItem): { code: string; language?: string } | null {
+	const detailsDiff = tc.status === "ok" && tc.details && typeof tc.details.diff === "string" && tc.details.diff !== ""
+		? tc.details.diff
+		: undefined;
+	if (detailsDiff !== undefined) return { code: detailsDiff, language: "diff" };
+	const argsObj = parseToolArgs(tc.args);
+	if (argsObj) {
+		const given = typeof argsObj.edits === "string"
+			? (() => { try { return JSON.parse(argsObj.edits); } catch { return undefined; } })()
+			: argsObj.edits;
+		const listed: any[] = Array.isArray(given) ? given : (given === undefined ? [] : [given]);
+		const pairs = [...listed, { oldText: argsObj.oldText, newText: argsObj.newText }].filter(
+			(e) => e && typeof e === "object" && typeof e.oldText === "string" && typeof e.newText === "string"
+		);
+		if (pairs.length > 0) {
+			const hunks = pairs.map((e) => {
+				const rem = String(e.oldText).split("\n").map((l) => "-" + l);
+				const add = String(e.newText).split("\n").map((l) => "+" + l);
+				return ["@@", ...rem, ...add].join("\n");
+			});
+			return { code: hunks.join("\n"), language: "diff" };
+		}
+		if (Object.keys(argsObj).length > 0) {
+			return { code: JSON.stringify(argsObj, null, 2), language: "json" };
+		}
+	}
+	if (tc.args) return { code: tc.args };
+	return null;
+}
+
+function createCodeBlockSection(opts: {
+	label: string;
+	code: string;
+	keep: "start" | "end";
+	language?: string;
+	error?: boolean;
+	prompt?: string;
+	copy?: string;
+}): HTMLElement {
+	const SHOWN = opts.keep === "end" ? 10 : 12;
+	const DRAWN = 4096;
+	const rawLines = opts.code === "" ? [] : (opts.code.endsWith("\n") ? opts.code.slice(0, -1) : opts.code).split("\n");
+	let open = false;
+
+	const sec = document.createElement("section");
+	sec.className = "pg-tools-code-section";
+	sec.dataset.toolsCode = opts.keep;
+	if (opts.error) sec.dataset.toolsCodeError = "";
+
+	const head = document.createElement("span");
+	head.className = "pg-tools-code-head";
+	const lbl = document.createElement("span");
+	lbl.className = "pg-tools-code-label";
+	lbl.textContent = opts.label;
+	const copyBtn = createToolCopyButton(() => opts.copy ?? opts.code, "Copy " + opts.label);
+	head.append(lbl, copyBtn);
+
+	const box = document.createElement("div");
+	box.className = "pg-tools-code-box";
+	if (opts.prompt !== undefined) {
+		const pEl = document.createElement("span");
+		pEl.className = "pg-tools-code-prompt";
+		pEl.dataset.toolsCodePrompt = "";
+		const sign = document.createElement("span");
+		sign.className = "pg-tools-code-prompt-sign";
+		sign.setAttribute("aria-hidden", "true");
+		sign.textContent = "$ ";
+		pEl.append(sign, document.createTextNode(opts.prompt));
+		box.append(pEl);
+	}
+
+	const linesEl = document.createElement("pre");
+	linesEl.className = "pg-tools-code-lines";
+	linesEl.dataset.toolsCodeLines = "";
+
+	const previewSlice = () => {
+		if (open) return { lines: rawLines, cut: false };
+		const taken = opts.keep === "start" ? rawLines.slice(0, SHOWN) : rawLines.slice(-SHOWN);
+		let left = DRAWN;
+		const kept: string[] = [];
+		let cut = taken.length < rawLines.length;
+		const order = opts.keep === "start" ? taken : [...taken].reverse();
+		for (const line of order) {
+			if (left <= 0) { cut = true; break; }
+			const part = line.length <= left ? line : (opts.keep === "start" ? line.slice(0, left) : line.slice(-left));
+			if (part.length < line.length) cut = true;
+			kept.push(part);
+			left -= part.length;
+		}
+		return { lines: opts.keep === "start" ? kept : kept.reverse(), cut };
+	};
+
+	const renderBody = (cut: boolean) => {
+		const cur = previewSlice();
+		linesEl.dataset.toolsCodeState = open ? "open" : (cut ? "cut" : "whole");
+		linesEl.innerHTML = "";
+		if (opts.language === "diff") {
+			for (const line of cur.lines) {
 				const row = document.createElement("div");
 				let cls = "pg-diff-line";
 				if (line.startsWith("+") && !line.startsWith("+++")) cls += " add";
@@ -3497,17 +4012,354 @@ function renderUpstreamCallCard(tc: ToolCallItem): HTMLElement {
 				else if (line.startsWith("@@")) cls += " hunk";
 				row.className = cls;
 				row.textContent = line || " ";
-				diffBox.append(row);
+				linesEl.append(row);
 			}
-			detail.append(diffBox);
 		} else {
-			const outPre = document.createElement("pre");
-			outPre.className = "pg-call-snippet";
-			outPre.textContent = tc.result;
-			detail.append(outPre);
+			linesEl.textContent = cur.lines.join("\n");
+		}
+	};
+
+	const initial = previewSlice();
+	renderBody(initial.cut);
+	box.append(linesEl);
+	sec.append(head, box);
+
+	if (initial.cut) {
+		const toggleBtn = document.createElement("button");
+		toggleBtn.type = "button";
+		toggleBtn.className = "pg-tools-code-toggle";
+		const syncToggle = () => {
+			toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+			if (open) {
+				toggleBtn.textContent = opts.keep === "end"
+					? ("Show the last " + SHOWN + " lines")
+					: ("Show the first " + SHOWN + " lines");
+			} else {
+				toggleBtn.textContent = rawLines.length === 1 ? "Show all" : ("Show all " + rawLines.length + " lines");
+			}
+		};
+		syncToggle();
+		toggleBtn.onclick = () => {
+			open = !open;
+			renderBody(initial.cut);
+			syncToggle();
+		};
+		sec.append(toggleBtn);
+	}
+	return sec;
+}
+
+function appendStepNotes(detail: HTMLElement, diagnostics?: ToolDiagnosticItem[]): void {
+	if (!Array.isArray(diagnostics)) return;
+	for (const d of diagnostics) {
+		if (d.severity === "warn" || (d.severity === "info" && d.code === "truncated")) {
+			const note = document.createElement("p");
+			note.className = "pg-step-note";
+			note.dataset.stepNote = "";
+			note.textContent = d.message.replace(MODEL_HINT_RE, "");
+			detail.append(note);
+		}
+	}
+}
+
+function appendStepEnd(head: HTMLElement, failureWord: string | undefined, status: string, durationMs?: number): void {
+	const durText = formatStepDuration(durationMs);
+	const isFailed = callFailedStatus(status);
+	const word = isFailed ? (failureWord || callStatusWord(status)) : (status === "cancelled" || status === "running" || status === "pending" || status === "parked" ? callStatusWord(status) : undefined);
+	if (!word && !durText) return;
+	const statusEl = document.createElement("span");
+	statusEl.className = "pg-call-status";
+	if (word) {
+		const wSpan = document.createElement("span");
+		if (isFailed) {
+			wSpan.className = "pg-step-failure";
+			wSpan.dataset.stepFailure = "";
+		} else {
+			wSpan.className = "pg-step-ended";
+			wSpan.dataset.stepEnded = "";
+		}
+		wSpan.textContent = word;
+		statusEl.append(wSpan);
+	}
+	if (durText) {
+		const tSpan = document.createElement("span");
+		tSpan.className = "pg-step-time";
+		tSpan.dataset.stepTime = "";
+		tSpan.textContent = (word ? " · " : "") + durText;
+		statusEl.append(tSpan);
+	}
+	head.append(statusEl);
+}
+
+function safeLoopbackForwardURL(raw: unknown): string | null {
+	if (typeof raw !== "string") return null;
+	const s = raw.trim();
+	if (!s) return null;
+	try {
+		const u = new URL(s);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+		const host = u.hostname.toLowerCase();
+		if (host !== "127.0.0.1" && host !== "::1" && host !== "[::1]" && host !== "localhost") return null;
+		return u.toString();
+	} catch {
+		return null;
+	}
+}
+
+function portsToolAction(lower: string): "open" | "list" | "close" | null {
+	if (lower === "pi__ports__forwards__open" || lower === "forward_port" || lower === "ports_open") return "open";
+	if (lower === "pi__ports__forwards__list" || lower === "list_port_forwards" || lower === "ports_list") return "list";
+	if (lower === "pi__ports__forwards__close" || lower === "close_port_forward" || lower === "ports_close") return "close";
+	return null;
+}
+
+function portsCardWords(tc: ToolCallItem, action: "open" | "list" | "close") {
+	const argsObj = parseToolArgs(tc.args);
+	const running = tc.status === "running" || tc.status === "pending";
+	const failed = callFailedStatus(tc.status);
+	const portNum = typeof argsObj?.port === "number" ? argsObj.port : (typeof argsObj?.localPort === "number" ? argsObj.localPort : undefined);
+	const portObj = portNum !== undefined ? ("port " + portNum) : "port";
+	let title = "";
+	if (action === "open") title = (running ? "Forwarding " : "Forwarded ") + portObj;
+	else if (action === "list") title = running ? "Listing port forwards" : "Listed port forwards";
+	else title = (running ? "Closing " : "Closed ") + portObj;
+	return {
+		title,
+		description: failed ? firstNonEmptyLine(shownCallOutput(tc)) : undefined,
+		failureWord: callStatusWord(tc.status) || undefined,
+	};
+}
+
+function renderPortsCardBody(tc: ToolCallItem, action: "open" | "list" | "close"): HTMLElement {
+	const argsObj = parseToolArgs(tc.args);
+	const portNum = typeof argsObj?.port === "number" ? argsObj.port : (typeof argsObj?.localPort === "number" ? argsObj.localPort : undefined);
+	const nameArg = typeof argsObj?.name === "string" ? argsObj.name.trim() : "";
+	const wrap = document.createElement("div");
+	wrap.className = "pg-ports-card";
+	wrap.dataset.portsCard = action === "list" ? "list" : String(portNum ?? "port");
+
+	if (action === "close") {
+		const line = document.createElement("div");
+		line.className = "pg-ports-line";
+		line.dataset.portsCardClosed = "";
+		const lbl = document.createElement("span");
+		lbl.className = "pg-ports-name";
+		lbl.textContent = (nameArg ? (nameArg + " · ") : "") + (portNum !== undefined ? ("Port " + portNum) : "Port");
+		const tag = document.createElement("span");
+		tag.className = "pg-ports-none";
+		tag.textContent = "Closed";
+		line.append(lbl, tag);
+		wrap.append(line);
+		return wrap;
+	}
+
+	let parsedOut: any = null;
+	try {
+		if (tc.result && tc.result.trim().startsWith("{")) parsedOut = JSON.parse(tc.result);
+	} catch {}
+	const rows: any[] = Array.isArray(parsedOut?.forwards)
+		? parsedOut.forwards
+		: (parsedOut?.forward ? [parsedOut.forward] : []);
+
+	if (rows.length === 0 && portNum !== undefined) {
+		rows.push({
+			id: typeof argsObj?.id === "string" ? argsObj.id : ("port-" + portNum),
+			name: nameArg,
+			localPort: portNum,
+			url: "http://127.0.0.1:" + portNum,
+		});
+	}
+
+	for (const fw of rows) {
+		const p = fw?.localPort ?? fw?.port ?? portNum;
+		const line = document.createElement("div");
+		line.className = "pg-ports-line";
+		line.dataset.portsCardForward = String(fw?.id || p || "forward");
+		const lbl = document.createElement("span");
+		lbl.className = "pg-ports-name";
+		lbl.textContent = (fw?.name ? (String(fw.name) + " · ") : "") + "Port " + String(p ?? "");
+		line.append(lbl);
+		const safeURL = safeLoopbackForwardURL(fw?.url);
+		if (safeURL) {
+			const openLink = document.createElement("a");
+			openLink.href = safeURL;
+			openLink.target = "_blank";
+			openLink.rel = "noopener noreferrer";
+			openLink.dataset.portsCardOpen = "";
+			openLink.textContent = "Open";
+			const copyBtn = createToolCopyButton(() => safeURL, "Copy link");
+			line.append(openLink, copyBtn);
+		} else {
+			const noAddr = document.createElement("span");
+			noAddr.className = "pg-ports-none";
+			noAddr.textContent = "No address";
+			line.append(noAddr);
+		}
+		wrap.append(line);
+	}
+	if (rows.length === 0) {
+		const empty = document.createElement("span");
+		empty.className = "pg-ports-none";
+		empty.textContent = "No ports forwarded.";
+		wrap.append(empty);
+	}
+	return wrap;
+}
+
+function renderUpstreamCallCard(tc: ToolCallItem, place: "run" | "script" = "run"): HTMLElement {
+	const lower = tc.name.toLowerCase();
+	const isBuiltinCoding = ["bash", "shell", "sh", "exec", "run_command", "read", "read_file", "write", "write_file", "edit", "edit_file"].includes(lower);
+	const portsAct = portsToolAction(lower);
+	const statusAttr = tc.status === "err" ? "error" : (tc.status === "ok" ? "done" : tc.status);
+	const card = document.createElement("div");
+	card.className = "pg-call-card";
+	card.dataset.transcriptCall = tc.name;
+	card.dataset.status = statusAttr;
+
+	const meta = isBuiltinCoding
+		? codingCardWords(tc)
+		: portsAct !== null
+			? portsCardWords(tc, portsAct)
+			: {
+				title: formatCallWords(tc),
+				description: callFailedStatus(tc.status) ? firstNonEmptyLine(shownCallOutput(tc)) : undefined,
+				failureWord: callStatusWord(tc.status) || undefined,
+			};
+
+	const head = document.createElement("p");
+	head.className = "pg-call-head";
+	const words = document.createElement("span");
+	words.className = "pg-call-words";
+	words.textContent = meta.title;
+	words.title = meta.title;
+	head.append(words);
+	appendStepEnd(head, meta.failureWord, tc.status, tc.durationMs);
+	card.append(head);
+
+	const detail = document.createElement("div");
+	detail.className = "pg-call-detail";
+	if (meta.description) {
+		const desc = document.createElement("p");
+		desc.className = "pg-call-caption";
+		desc.textContent = meta.description;
+		detail.append(desc);
+	}
+
+	const argsObj = parseToolArgs(tc.args);
+	const failed = callFailedStatus(tc.status);
+	const outText = shownCallOutput(tc);
+	const images = Array.isArray(tc.images) ? tc.images : [];
+	const filePath = typeof argsObj?.path === "string" && argsObj.path !== "" ? argsObj.path : undefined;
+	const activeCwd = (() => {
+		try { return getShell().getState()?.cwd || undefined; } catch { return undefined; }
+	})();
+	if (filePath && (lower === "read" || lower === "read_file" || lower === "write" || lower === "write_file" || lower === "edit" || lower === "edit_file")) {
+		detail.append(createFileLink({ path: filePath, cwd: activeCwd, showDownload: true }));
+	}
+	let renderedOwnPart = false;
+	let hasShownOutput = outText !== "" || images.length > 0;
+
+	if (portsAct !== null) {
+		renderedOwnPart = true;
+		detail.append(renderPortsCardBody(tc, portsAct));
+		if (failed && outText) {
+			detail.append(createCodeBlockSection({ label: "Error", code: outText, keep: "start", error: true }));
+		}
+	} else if (lower === "bash" || lower === "shell" || lower === "sh" || lower === "exec" || lower === "run_command") {
+		renderedOwnPart = true;
+		const cmd = typeof argsObj?.command === "string" ? argsObj.command : "";
+		detail.append(createCodeBlockSection({
+			label: "Terminal",
+			code: outText,
+			keep: "end",
+			prompt: cmd,
+			error: failed,
+			copy: outText === "" ? "$ " + cmd : "$ " + cmd + "\n" + outText,
+		}));
+		const diags = Array.isArray(tc.diagnostics) ? tc.diagnostics : [];
+		const cmdErrors = failed ? diags.filter((d) => d.severity === "error" && d.code !== "exit_code").map((d) => d.message).join("\n") : "";
+		if (cmdErrors) {
+			const ce = document.createElement("p");
+			ce.className = "pg-tools-command-error";
+			ce.dataset.toolsCommandError = "";
+			ce.textContent = cmdErrors;
+			detail.append(ce);
+		}
+		const spilled = diags.find((d) => d.code === "full_output")?.message?.replace(FULL_OUTPUT_PREFIX_RE, "");
+		if (spilled) {
+			const sp = document.createElement("p");
+			sp.className = "pg-tools-command-spilled";
+			sp.dataset.toolsCommandSpilled = "";
+			sp.textContent = "The whole output is in " + spilled;
+			detail.append(sp);
+		}
+	} else if (lower === "write" || lower === "write_file") {
+		renderedOwnPart = true;
+		const content = typeof argsObj?.content === "string" ? argsObj.content : undefined;
+		if (content !== undefined) {
+			detail.append(createCodeBlockSection({ label: "Content", code: content, keep: "start" }));
+		}
+		if (failed && outText) {
+			detail.append(createCodeBlockSection({ label: "Error", code: outText, keep: "start", error: true }));
+		}
+	} else if (lower === "edit" || lower === "edit_file") {
+		renderedOwnPart = true;
+		const changes = editChangesText(tc);
+		if (changes) {
+			detail.append(createCodeBlockSection({ label: "Changes", code: changes.code, language: changes.language, keep: "start" }));
+		}
+		if (failed && outText) {
+			detail.append(createCodeBlockSection({ label: "Error", code: outText, keep: "start", error: true }));
+		}
+	} else if (lower === "read" || lower === "read_file") {
+		// ERNDL-1678: picture read's panel is the picture alone (never "No output.")
+		if (images.length > 0) {
+			const grid = createTranscriptImageGrid(images);
+			if (grid.el) detail.append(grid.el);
+		} else if (filePath && !failed) {
+			const pKind = classifyPreviewFile(filePath).kind;
+			if (pKind === "image" || pKind === "audio" || pKind === "video") {
+				const fp = createFilePreview({ path: filePath, cwd: activeCwd, place: "inline" });
+				detail.append(fp.el);
+				hasShownOutput = true;
+			}
+		}
+		if (outText && (images.length === 0 || failed)) {
+			detail.append(createCodeBlockSection({ label: failed ? "Error" : "Output", code: outText, keep: "start", error: failed }));
+		}
+	} else {
+		const argsText = argsObj ? JSON.stringify(argsObj, null, 2) : (tc.args || "");
+		if (argsText) {
+			detail.append(createCodeBlockSection({ label: "Arguments", code: argsText, keep: "start", language: argsObj ? "json" : undefined }));
+		}
+		if (images.length > 0) {
+			const grid = createTranscriptImageGrid(images);
+			if (grid.el) detail.append(grid.el);
+		}
+		if (outText && (images.length === 0 || failed)) {
+			detail.append(createCodeBlockSection({ label: failed ? "Error" : "Output", code: outText, keep: "start", error: failed }));
 		}
 	}
 
+	// ERNDL-1678 stepLines single status/note table:
+	if (tc.status === "parked") {
+		const st = document.createElement("p");
+		st.className = "pg-step-note";
+		st.textContent = "Waiting";
+		detail.append(st);
+	} else if ((tc.status === "running" || tc.status === "pending") && !renderedOwnPart && !hasShownOutput) {
+		const st = document.createElement("p");
+		st.className = "pg-step-note";
+		st.textContent = "Running…";
+		detail.append(st);
+	} else if (!renderedOwnPart && !hasShownOutput && tc.status !== "running" && tc.status !== "pending") {
+		const note = document.createElement("p");
+		note.className = "pg-step-note";
+		note.textContent = place === "script" ? "its output isn't kept" : "No output.";
+		detail.append(note);
+	}
+
+	appendStepNotes(detail, tc.diagnostics);
 	card.append(detail);
 	return card;
 }
@@ -3523,43 +4375,94 @@ function renderFileToolCard(tc: ToolCallItem): HTMLElement {
 function renderSearchToolCard(tc: ToolCallItem): HTMLElement {
 	return renderUpstreamCallCard(tc);
 }
+
 function renderCodemodeToolCard(tc: ToolCallItem): HTMLElement {
 	const card = document.createElement("div");
 	card.className = "pg-call-card";
 	card.dataset.transcriptCall = tc.name;
-	card.dataset.status = tc.status === "err" ? "error" : (tc.status === "running" ? "running" : "done");
+	card.dataset.status = tc.status === "err" ? "error" : (tc.status === "running" || tc.status === "pending" ? "running" : "done");
+
+	const parsed = parseToolArgs(tc.args);
+	const code = parsed && typeof parsed.code === "string" ? parsed.code : "";
+	const firstComment = code
+		? code.split("\n").map((l) => l.trim()).find((l) => l !== "")?.match(/^\/\/\s*(.+)$/)?.[1]
+		: undefined;
+	const rawOut = stripHarnessDiagnostics(tc.result || "");
+	const scriptErrIdx = rawOut.lastIndexOf("\nScript error:\n");
+	const scriptErrLine = scriptErrIdx !== -1 ? firstNonEmptyLine(rawOut.slice(scriptErrIdx + "\nScript error:\n".length)) : undefined;
+
 	const head = document.createElement("p");
 	head.className = "pg-call-head";
 	const words = document.createElement("span");
 	words.className = "pg-call-words";
-	words.textContent = tc.status === "running" ? "Running a script" : "Ran a script";
-	const status = document.createElement("span");
-	status.className = "pg-call-status";
-	status.textContent = tc.status === "running" ? "Running" : (tc.status === "err" ? "Failed" : "");
-	head.append(words, status);
+	words.textContent = (tc.status === "running" || tc.status === "pending") ? "Running a script" : "Ran a script";
+	head.append(words);
+	appendStepEnd(head, tc.status === "err" ? "Failed" : undefined, tc.status, tc.durationMs);
 	card.append(head);
+
 	const detail = document.createElement("div");
 	detail.className = "pg-call-detail";
 	detail.dataset.transcriptScript = "";
-	const parsed = parseToolArgs(tc.args);
-	const code = parsed && typeof parsed.code === "string" ? parsed.code : "";
-	if (code) {
-		const cap = document.createElement("p");
-		cap.className = "pg-call-caption";
-		cap.textContent = "Script";
-		const pre = document.createElement("pre");
-		pre.className = "pg-call-snippet";
-		pre.textContent = code;
-		detail.append(cap, pre);
+	const descText = (tc.status === "err" ? scriptErrLine : undefined) ?? firstComment;
+	if (descText) {
+		const desc = document.createElement("p");
+		desc.className = "pg-call-caption";
+		desc.textContent = descText;
+		detail.append(desc);
 	}
-	if (tc.result) {
-		const outCap = document.createElement("p");
-		outCap.className = "pg-call-caption";
-		outCap.textContent = "Output";
-		const outPre = document.createElement("pre");
-		outPre.className = "pg-call-snippet";
-		outPre.textContent = tc.result;
-		detail.append(outCap, outPre);
+	if (code) {
+		detail.append(createCodeBlockSection({ label: "Script", code, keep: "start", language: "javascript" }));
+	}
+
+	// ERNDL-1678: code mode nested calls each on one expandable line
+	const nestedCalls: NestedCallItem[] = Array.isArray(tc.calls)
+		? tc.calls
+		: (Array.isArray(tc.details?.calls) ? tc.details!.calls : []);
+	if (nestedCalls.length > 0) {
+		const failedCount = nestedCalls.filter((n) => n.status === "error" || n.status === "err").length;
+		const callsLabel = document.createElement("p");
+		callsLabel.className = "pg-call-caption";
+		callsLabel.dataset.transcriptScriptCalls = "";
+		callsLabel.textContent = (nestedCalls.length === 1 ? "1 call" : nestedCalls.length + " calls") +
+			(failedCount > 0 ? ", " + failedCount + " failed" : "");
+		detail.append(callsLabel);
+
+		const list = document.createElement("div");
+		list.className = "pg-nested-list";
+		for (const nc of nestedCalls) {
+			const nestedItem: ToolCallItem = {
+				id: String(nc.toolCall || nc.id || ""),
+				name: String(nc.name || "tool"),
+				args: String(nc.args || ""),
+				result: String(nc.error ?? nc.output ?? ""),
+				status: nc.status === "ok" || nc.status === "done"
+					? "ok"
+					: (nc.status === "error" || nc.status === "err" ? "err" : (nc.status === "cancelled" ? "cancelled" : (nc.status === "parked" ? "parked" : "running"))),
+				durationMs: nc.durationMs,
+			};
+			const det = document.createElement("details");
+			det.className = "pg-nested-step";
+			det.dataset.transcriptNested = nestedItem.name;
+			const sum = document.createElement("summary");
+			sum.className = "pg-nested-summary";
+			const nMeta = codingCardWords(nestedItem);
+			const nTitle = document.createElement("span");
+			nTitle.textContent = nMeta.title;
+			sum.append(nTitle);
+			appendStepEnd(sum, nMeta.failureWord, nestedItem.status, nestedItem.durationMs);
+			det.append(sum, renderUpstreamCallCard(nestedItem, "script"));
+			list.append(det);
+		}
+		detail.append(list);
+	}
+
+	const cleanedScriptOut = rawOut.replace(SCRIPT_HEADER_RE, "").trimEnd();
+	if (cleanedScriptOut) {
+		detail.append(createCodeBlockSection({ label: "Output", code: cleanedScriptOut, keep: "start", error: callFailedStatus(tc.status) }));
+	}
+	if (Array.isArray(tc.images) && tc.images.length > 0) {
+		const grid = createTranscriptImageGrid(tc.images);
+		if (grid.el) detail.append(grid.el);
 	}
 	card.append(detail);
 	return card;
@@ -4686,7 +5589,12 @@ export default defineFacet(() => {
 								result: String(t.result ?? t.output ?? ""),
 								status: t.status === "error" || t.status === "err"
 									? "err"
-									: (t.status === "pending" || t.status === "running" ? "running" : "ok"),
+									: (t.status === "interrupted" ? "interrupted" : (t.status === "cancelled" ? "cancelled" : (t.status === "parked" ? "parked" : (t.status === "pending" || t.status === "running" ? "running" : "ok")))),
+								durationMs: typeof t.durationMs === "number" ? t.durationMs : undefined,
+								details: t.details || t.metadata || undefined,
+								diagnostics: Array.isArray(t.diagnostics) ? t.diagnostics : undefined,
+								images: Array.isArray(t.images) ? t.images : undefined,
+								calls: Array.isArray(t.calls) ? t.calls : undefined,
 							}))
 							: [],
 						error: m.error ? String(m.error) : "",
@@ -5159,24 +6067,25 @@ export default defineFacet(() => {
 					}
 				}
 
-				// 2. Upstream @pi agent mention
+				// 2. @ mentions backed by /api/workspace/prompt-sources + workspaceFiles + @pi agent
 				const before = val.slice(0, cursor);
 				const atMatch = /(?:^|\s)@([^\s@]*)$/.exec(before);
 				if (atMatch) {
-					const prefix = (atMatch[1] || "").toLowerCase();
-					if ("pi".startsWith(prefix)) {
-						const start = cursor - (atMatch[1] || "").length - 1;
+					const query = atMatch[1] || "";
+					const start = cursor - query.length - 1;
+					const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+					const items = buildComposerMentionSuggestions(query, {
+						workspaceFiles: Array.isArray(st?.workspaceFiles) ? st.workspaceFiles : [],
+						promptSources: st?.promptSources,
+						skills: Array.isArray(st?.skills) ? st.skills : [],
+						start,
+						end: cursor,
+					});
+					if (items.length > 0) {
 						acOpen = true;
-						acHeader = "People & agents";
-						acItems = [{
-							kind: "mention",
-							label: "@pi",
-							detail: "agent",
-							insertText: "@pi ",
-							replaceStart: start,
-							replaceEnd: cursor,
-						}];
-						acIndex = 0;
+						acHeader = "Mentions & prompt sources";
+						acItems = items;
+						if (acIndex >= acItems.length) acIndex = 0;
 						acAtStart = start;
 						acAtEnd = cursor;
 						renderAcPopup();
@@ -5229,11 +6138,22 @@ export default defineFacet(() => {
 			modelLabel.textContent = "Model:";
 			modelLabel.style.cssText = "font-size:11.5px;color:var(--text-muted);font-weight:600;flex-shrink:0;";
 
-			const modelSelect = document.createElement("select");
-			modelSelect.title = "Select model";
-			modelSelect.style.cssText =
-				"background:var(--bg-elev);color:var(--text);border:1px solid var(--border);" +
-				"border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;max-width:300px;outline:none;";
+			const modelPicker = createSearchableModelPicker({
+				onSelect(val: string) {
+					if (sh && typeof sh.setModel === "function") {
+						sh.setModel(val);
+					} else {
+						try { localStorage.setItem("piggy.model", val); } catch {}
+						if (sh && typeof sh.setState === "function") {
+							sh.setState({ activeModel: val });
+						}
+					}
+				},
+				onReturnFocus() {
+					const isCoarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+					if (!isCoarse) textarea.focus();
+				},
+			});
 
 			const harnessWrap = document.createElement("div");
 			harnessWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;";
@@ -5262,7 +6182,11 @@ export default defineFacet(() => {
 
 			const syncThinking = (st: any) => {
 				const levels: string[] = Array.isArray(st?.thinkingLevels) ? st.thinkingLevels : [];
-				if (levels.length === 0) {
+				const modelsList = Array.isArray(st?.models) ? st.models : [];
+				const activeModel = typeof st?.activeModel === "string" ? st.activeModel : "";
+				const matched = activeModel ? modelsList.find((m: any) => m && (m.id === activeModel || m.model === activeModel)) : null;
+				const hideForNonReasoning = Boolean(matched && matched.thinking === false);
+				if (levels.length === 0 || hideForNonReasoning) {
 					thinkingWrap.style.display = "none";
 					thinkingSelect.innerHTML = "";
 					return;
@@ -5290,25 +6214,7 @@ export default defineFacet(() => {
 			const syncModels = (st: any) => {
 				const list = Array.isArray(st?.models) ? st.models : [];
 				const active = typeof st?.activeModel === "string" ? st.activeModel : "";
-				modelSelect.innerHTML = "";
-				const defOpt = document.createElement("option");
-				defOpt.value = "";
-				defOpt.textContent = "Default";
-				modelSelect.append(defOpt);
-				for (const m of list) {
-					if (!m || !m.id) continue;
-					const opt = document.createElement("option");
-					opt.value = String(m.id);
-					opt.textContent = String(m.id) + (m.context ? " (" + m.context + ")" : "");
-					modelSelect.append(opt);
-				}
-				if (active && !Array.from(modelSelect.options).some((o) => o.value === active)) {
-					const custom = document.createElement("option");
-					custom.value = active;
-					custom.textContent = active;
-					modelSelect.append(custom);
-				}
-				modelSelect.value = active;
+				modelPicker.sync(list, active);
 			};
 
 			const syncHarnesses = (st: any) => {
@@ -5335,18 +6241,6 @@ export default defineFacet(() => {
 					: "pig";
 			};
 
-			modelSelect.onchange = () => {
-				const val = modelSelect.value;
-				if (sh && typeof sh.setModel === "function") {
-					sh.setModel(val);
-				} else {
-					try { localStorage.setItem("piggy.model", val); } catch {}
-					if (sh && typeof sh.setState === "function") {
-						sh.setState({ activeModel: val });
-					}
-				}
-			};
-
 			harnessSelect.onchange = () => {
 				const val = harnessSelect.value || "pig";
 				if (sh && typeof sh.setHarness === "function") {
@@ -5357,13 +6251,15 @@ export default defineFacet(() => {
 				window.dispatchEvent(new CustomEvent("piggy:harness-change", { detail: { harness: val } }));
 			};
 
-			modelWrap.append(modelLabel, modelSelect);
+			modelWrap.append(modelLabel, modelPicker.el);
 			harnessWrap.append(harnessLabel, harnessSelect);
 			thinkingWrap.append(thinkingLabel, thinkingSelect);
 			pickers.append(modelWrap, harnessWrap, thinkingWrap);
 			toolbar.append(pickers);
 
 			const submit = () => {
+				const stGate = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				if (stGate && stGate.canSend === false) return;
 				const val = composeSubmitText();
 				if (!val) return;
 				if (transcriptState.streaming) {
@@ -5618,8 +6514,25 @@ export default defineFacet(() => {
 				}
 			};
 
+			const syncSendPermissionGate = (st: any) => {
+				const allowed = !(st && st.canSend === false);
+				wrap.hidden = !allowed;
+				textarea.disabled = !allowed;
+				if (!allowed) {
+					el.dataset.sendPermissionGate = "denied";
+					wrap.dataset.sendPermissionGate = "denied";
+					sendBtn.disabled = true;
+					closeAc();
+				} else {
+					delete el.dataset.sendPermissionGate;
+					delete wrap.dataset.sendPermissionGate;
+				}
+			};
+
 			const syncControls = () => {
 				const st = sh && typeof sh.getState === "function" ? sh.getState() : null;
+				syncSendPermissionGate(st);
+				if (st && st.canSend === false) return;
 				const isStreaming = Boolean(transcriptState.streaming || (st && st.streaming));
 				const empty = textarea.value.trim() === "" && chips.length === 0;
 				const showStop = isStreaming && empty;
@@ -5636,6 +6549,7 @@ export default defineFacet(() => {
 				syncHarnesses(st);
 				syncThinking(st);
 				syncApprovals(st);
+				syncSendPermissionGate(st);
 			}
 			const unsub = sh && typeof sh.subscribe === "function"
 				? sh.subscribe((st: any) => {
@@ -5643,6 +6557,7 @@ export default defineFacet(() => {
 					syncHarnesses(st);
 					syncThinking(st);
 					syncApprovals(st);
+					syncSendPermissionGate(st);
 					syncControls();
 					const nextKey = getDraftKey(st);
 					if (nextKey !== currentDraftKey) {
@@ -5666,6 +6581,7 @@ export default defineFacet(() => {
 			el.append(wrap);
 			return () => {
 				closeAc();
+				modelPicker.dispose();
 				window.removeEventListener("piggy:composer-quote", onComposerQuote);
 				if (draftTimer !== null) {
 					window.clearTimeout(draftTimer);

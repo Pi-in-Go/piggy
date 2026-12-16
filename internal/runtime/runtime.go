@@ -7,21 +7,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	chordhost "github.com/MichaelKinsy/PiG/chord/next/host"
-	nextsurfaces "github.com/MichaelKinsy/PiG/chord/next/surfaces"
-	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
-	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
-	nodesurfaces "github.com/MichaelKinsy/PiG/chord/nextnode/surfaces"
-	"github.com/MichaelKinsy/PiG/durable"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
-	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
-	durablenode "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	chordhost "github.com/Pi-in-Go/PiG/chord/next/host"
+	nextsurfaces "github.com/Pi-in-Go/PiG/chord/next/surfaces"
+	chordapp "github.com/Pi-in-Go/PiG/chord/nextnode/app"
+	chordhttp "github.com/Pi-in-Go/PiG/chord/nextnode/http"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/model"
+	nodesurfaces "github.com/Pi-in-Go/PiG/chord/nextnode/surfaces"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
+	durablesqlite "github.com/Pi-in-Go/PiG/durable/storage/sqlite"
+	durablenode "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
 	"github.com/Pi-in-Go/piggy/internal/backup"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/fleet"
@@ -99,7 +99,7 @@ export default defineFacet((host) => {
 // Options configures a Piggy self-hosting runtime instance.
 type Options struct {
 	Name         string // Instance name; defaults to "default".
-	DataDir      string // Explicit data directory override; otherwise <PIGGY_HOME|~/.pig/piggy>/<name>.
+	DataDir      string // Explicit data directory override; otherwise <PIGGY_HOME|~/.piggy>/<name>.
 	HomeDir      string // Override user home directory (for tests or isolated runs).
 	IsolatedRoot string // When non-empty (or PIGGY_ISOLATED_ROOT), roots every lookup under this directory.
 	CWD          string // Workspace working directory recorded in instance.json.
@@ -254,33 +254,40 @@ type Runtime struct {
 	lastApplyError string
 	failedPlugins  map[string]string
 
-	applyRecords    *base.ApplyRecords
-	pluginFailures  *base.PluginFailures
-	signInLinks     *base.SignInLinks
-	currentWorkers  *base.CurrentWorkers
-	serverRuntime   *base.ServerRuntime
-	serverSocket    base.HeldSocket
-	thingsWorld     *things.World
-	thingsRunner    *things.JobRunner
-	localRunner     *runner.LocalRunner
-	signInProviders *signin.ProviderRegistry
-	signInOwnerLink *signin.OwnerLink
-	signInCtrl      *signin.SignInsController
-	signInsClient   *signin.SignInsClient
-	extraFacets     []chordhost.HostFacet
-	sessionAccess   SessionAccessChecker
-	version         string
-	onStop          func()
-	port            int
-	pluginDigests   map[string]string
-	applyMu         sync.Mutex
-	projectMu       sync.Mutex
+	applyRecords     *base.ApplyRecords
+	pluginFailures   *base.PluginFailures
+	signInLinks      *base.SignInLinks
+	currentWorkers   *base.CurrentWorkers
+	serverRuntime    *base.ServerRuntime
+	serverSocket     base.HeldSocket
+	thingsWorld      *things.World
+	thingsRunner     *things.JobRunner
+	localRunner      *runner.LocalRunner
+	signInProviders  *signin.ProviderRegistry
+	signInOwnerLink  *signin.OwnerLink
+	signInCtrl       *signin.SignInsController
+	signInsClient    *signin.SignInsClient
+	notesService     *notes.Service
+	notesStoreRef    *chordhost.Reference
+	backupTargets    *backup.TargetRegistry
+	backupService    *backup.Service
+	backupStoreRef   *chordhost.Reference
+	backupCatchUpRef *chordhost.Reference
+	extraFacets      []chordhost.HostFacet
+	sessionAccess    SessionAccessChecker
+	version          string
+	onStop           func()
+	port             int
+	pluginDigests    map[string]string
+	applyMu          sync.Mutex
+	projectMu        sync.Mutex
+	defaultsMu       sync.Mutex
 
 	minimal bool
 	closed  bool
 }
 
-// BaseDir resolves the base piggy instances directory: $PIGGY_HOME or ~/.pig/piggy.
+// BaseDir resolves the base piggy instances directory: $PIGGY_HOME or ~/.piggy.
 func BaseDir(homeOverride string) (string, error) {
 	if env := strings.TrimSpace(os.Getenv("PIGGY_HOME")); env != "" && homeOverride == "" {
 		return filepath.Abs(env)
@@ -293,7 +300,7 @@ func BaseDir(homeOverride string) (string, error) {
 			return "", fmt.Errorf("resolve home directory: %w", err)
 		}
 	}
-	return filepath.Join(home, ".pig", "piggy"), nil
+	return filepath.Join(home, ".piggy"), nil
 }
 
 // InstanceDir resolves <dataDir> for instance name.
@@ -565,7 +572,24 @@ func seedBuiltinPluginIfEmpty(builtinDir string) error {
 	return nil
 }
 
+// runUnlocked runs fn on a fresh unlocked goroutine so Go coroutines inside
+// chord/next/host never run on an OS-thread-locked goroutine (e.g. desktop main thread).
+func runUnlocked(fn func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	<-done
+}
+
 func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles webBaseFiles) {
+	runUnlocked(func() {
+		r.startChordUnlocked(ctx, apiModulePath, webFiles)
+	})
+}
+
+func (r *Runtime) startChordUnlocked(ctx context.Context, apiModulePath string, webFiles webBaseFiles) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -651,6 +675,12 @@ func (r *Runtime) startChord(ctx context.Context, apiModulePath string, webFiles
 	r.pluginDigests = snapshotPluginDiskDigests(r.builtinPluginsDir, r.userPluginsDir)
 	if r.thingsWorld != nil && app.Host != nil {
 		sessions.BindWorldHooks(r.thingsWorld, app.Host)
+		r.bindNotesStore(startCtx, app.Host)
+		r.bindBackupService(startCtx, app.Host)
+		things.NewOneSeeding(r.thingsWorld, nil).All()
+		if r.thingsRunner != nil {
+			_ = r.thingsRunner.RunPending(startCtx)
+		}
 		if r.signInProviders != nil && r.signInOwnerLink != nil {
 			if flowRef, err := app.Host.Get(startCtx, signin.SignInFlow, delta.NewJsonObject(0), chordhost.GetOptions{}); err == nil {
 				flowClient := signin.NewFlowClient(flowRef)
@@ -1061,13 +1091,31 @@ func (r *Runtime) buildCoreFacets() []chordhost.HostFacet {
 			r.sessionAccess = sessAccess
 		}
 		facets = append(facets, sessFacets...)
+		backupTargets := backup.NewTargetRegistry()
+		localMachineHost := backup.LocalMachineHost(r.dataDir, r.isolatedRoot)
+		backupTargets.Register(backup.PluginName, backup.NewFolderTargetType(
+			func(_ context.Context, machine string) (*backup.MachineHost, error) {
+				if r.thingsWorld != nil {
+					if td := r.thingsWorld.OneThingID(sessions.ThisDeviceKindName); td != "" && machine == td {
+						return localMachineHost, nil
+					}
+				}
+				return nil, nil
+			},
+			func(_ context.Context) (backup.DeviceID, error) {
+				return backup.ReadOrCreateDeviceID(r.dataDir)
+			},
+		))
+		r.mu.Lock()
+		r.backupTargets = backupTargets
+		r.mu.Unlock()
 		facets = append(facets, chordhost.HostFacet{
 			Name: "p4.backup",
 			Facet: chordhost.DefineFacet(func(h chordhost.FacetHost, _ chordhost.FacetSelf) error {
 				if err := backup.ServeDevice(h, r.dataDir); err != nil {
 					return err
 				}
-				if err := backup.ServeBackupStore(h, backup.StoreOptions{}); err != nil {
+				if err := backup.ServeBackupStore(h, backup.StoreOptions{Targets: backupTargets}); err != nil {
 					return err
 				}
 				return backup.ServeCatchUp(h, nil, nil)
@@ -1161,19 +1209,26 @@ func (r *Runtime) handleServerSocketRequest(req any) (any, error) {
 		app := r.chordApp
 		r.mu.Unlock()
 		if app != nil && app.Host != nil {
-			regCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			regVal, err := app.Host.Registry(regCtx, base.EraseRegistry(base.ServerCommandsRegistry), chordhost.GetOptions{})
-			cancel()
-			if err == nil && regVal != nil {
-				if cmds, ok := regVal.Value().(map[string]base.ServerCommand); ok {
-					if cmd, found := cmds[name]; found && cmd.Run != nil {
-						val, err := cmd.Run(context.Background())
-						if err != nil {
-							return map[string]any{"kind": "failed", "error": err.Error()}, nil
-						}
-						return map[string]any{"kind": "answer", "value": val}, nil
+			var (
+				cmd   base.ServerCommand
+				found bool
+			)
+			runUnlocked(func() {
+				regCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				regVal, err := app.Host.Registry(regCtx, base.EraseRegistry(base.ServerCommandsRegistry), chordhost.GetOptions{})
+				if err == nil && regVal != nil {
+					if cmds, ok := regVal.Value().(map[string]base.ServerCommand); ok {
+						cmd, found = cmds[name]
 					}
 				}
+			})
+			if found && cmd.Run != nil {
+				val, err := cmd.Run(context.Background())
+				if err != nil {
+					return map[string]any{"kind": "failed", "error": err.Error()}, nil
+				}
+				return map[string]any{"kind": "answer", "value": val}, nil
 			}
 		}
 		// Built-in base fallback commands when control/sign-in plugins haven't contributed them yet.
@@ -1385,27 +1440,31 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 
 	var rollout plugins.RolloutResult
 	var err error
-	if len(changedOnDisk) > 0 && chordApp.Plugins.Component != nil {
-		marks := chordApp.Plugins.Component.Marks()
-		dirtySet := make(map[string]bool, len(marks.Dirty)+len(changedOnDisk))
-		for _, name := range marks.Dirty {
-			dirtySet[name] = true
-		}
-		allDirty := append([]string(nil), marks.Dirty...)
-		for _, name := range changedOnDisk {
-			if !dirtySet[name] {
+	runUnlocked(func() {
+		if len(changedOnDisk) > 0 && chordApp.Plugins.Component != nil {
+			marks := chordApp.Plugins.Component.Marks()
+			dirtySet := make(map[string]bool, len(marks.Dirty)+len(changedOnDisk))
+			for _, name := range marks.Dirty {
 				dirtySet[name] = true
-				allDirty = append(allDirty, name)
 			}
-		}
-		if len(allDirty) > len(marks.Dirty) {
-			rollout, err = applyExplicitPlugins(ctx, chordApp, allDirty)
+			allDirty := append([]string(nil), marks.Dirty...)
+			for _, name := range changedOnDisk {
+				if !dirtySet[name] {
+					dirtySet[name] = true
+					allDirty = append(allDirty, name)
+				}
+			}
+			if len(allDirty) > len(marks.Dirty) {
+				rollout, err = applyExplicitPlugins(ctx, chordApp, allDirty)
+			} else {
+				applied, aerr := chordApp.ApplyChanges(ctx)
+				rollout, err = applied.RolloutResult, aerr
+			}
 		} else {
-			rollout, err = chordApp.ApplyChanges(ctx)
+			applied, aerr := chordApp.ApplyChanges(ctx)
+			rollout, err = applied.RolloutResult, aerr
 		}
-	} else {
-		rollout, err = chordApp.ApplyChanges(ctx)
-	}
+	})
 	res.DurationMs = time.Since(start).Milliseconds()
 	failedMap := map[string]string{}
 	reloadedSet := map[string]bool{}
@@ -1456,7 +1515,12 @@ func (r *Runtime) Apply(ctx context.Context) (ApplyResult, error) {
 	}
 	sort.Strings(res.ReloadedPlugins)
 
-	marks := chordApp.Plugins.Component.Marks()
+	var marks plugins.PluginsState
+	runUnlocked(func() {
+		if chordApp.Plugins.Component != nil {
+			marks = chordApp.Plugins.Component.Marks()
+		}
+	})
 	if len(marks.Dirty) > 0 {
 		res.DirtyPlugins = append(res.DirtyPlugins, marks.Dirty...)
 		sort.Strings(res.DirtyPlugins)
@@ -1564,6 +1628,12 @@ func (r *Runtime) Close(ctx context.Context) error {
 	}
 	r.closed = true
 	chordApp := r.chordApp
+	notesRef := r.notesStoreRef
+	r.notesStoreRef = nil
+	bStoreRef := r.backupStoreRef
+	r.backupStoreRef = nil
+	bCURef := r.backupCatchUpRef
+	r.backupCatchUpRef = nil
 	durSess := r.durableSession
 	durStore := r.durableStorage
 	thingsW := r.thingsWorld
@@ -1574,15 +1644,30 @@ func (r *Runtime) Close(ctx context.Context) error {
 	r.mu.Unlock()
 	var errs []error
 
+	if notesRef != nil || bStoreRef != nil || bCURef != nil {
+		runUnlocked(func() {
+			if notesRef != nil {
+				notesRef.Release()
+			}
+			if bStoreRef != nil {
+				bStoreRef.Release()
+			}
+			if bCURef != nil {
+				bCURef.Release()
+			}
+		})
+	}
 	if chordApp != nil {
-		if err := chordApp.Close(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("close chord app: %w", err))
-		}
-		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		if err := chordApp.Wait(waitCtx); err != nil {
-			errs = append(errs, fmt.Errorf("wait chord app: %w", err))
-		}
-		cancel()
+		runUnlocked(func() {
+			if err := chordApp.Close(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("close chord app: %w", err))
+			}
+			waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			if err := chordApp.Wait(waitCtx); err != nil {
+				errs = append(errs, fmt.Errorf("wait chord app: %w", err))
+			}
+			cancel()
+		})
 	}
 
 	if durSess != nil {
@@ -1858,18 +1943,33 @@ func readWebScriptsSnapshot(chordApp *chordapp.App) *WebScriptsSnapshot {
 	if chordApp == nil || chordApp.Host == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	ref, err := chordApp.Host.Get(ctx, nextsurfaces.WebScripts, delta.NewJsonObject(0), chordhost.GetOptions{})
-	if err != nil {
+	var val delta.JsonValue
+	runUnlocked(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		ref, err := chordApp.Host.Get(ctx, nextsurfaces.WebScripts, delta.NewJsonObject(0), chordhost.GetOptions{})
+		if err != nil {
+			return
+		}
+		defer ref.Release()
+		mem := ref.Member("scripts")
+		if mem == nil {
+			return
+		}
+		v, err := mem.Value()
+		if err != nil {
+			return
+		}
+		val = v
+	})
+	if obj, ok := val.(*delta.JsonObject); !ok || obj == nil {
 		return nil
 	}
-	defer ref.Release()
-	val, err := ref.Member("set").Value()
-	if err != nil {
+	st := nextsurfaces.ScriptsStateOf(val)
+	if st.Kind != nextsurfaces.ScriptsStateBuilt {
 		return nil
 	}
-	set := nextsurfaces.ScriptSetOf(val)
+	set := st.Set
 	snap := &WebScriptsSnapshot{
 		Base:     set.Base,
 		Combined: set.Combined,
@@ -1938,21 +2038,21 @@ func applyExplicitPlugins(ctx context.Context, app *chordapp.App, names []string
 		nil,
 	)
 	if err != nil || res.Stopped != nil {
-		return res, err
+		return res.RolloutResult, err
 	}
 	if app.Web != nil {
 		surfRollout, serr := app.ApplyChanges(ctx)
 		if serr != nil {
-			return res, serr
+			return res.RolloutResult, serr
 		}
 		if surfRollout.Stopped != nil {
 			res.Stopped = surfRollout.Stopped
-			return res, nil
+			return res.RolloutResult, nil
 		}
 		// Replace the placeholder "web" step result with AppWeb's real published step result.
-		res = mergeRolloutSteps(res, surfRollout)
+		res.RolloutResult = mergeRolloutSteps(res.RolloutResult, surfRollout.RolloutResult)
 	}
-	return res, nil
+	return res.RolloutResult, nil
 }
 
 func mergeRolloutSteps(a, b plugins.RolloutResult) plugins.RolloutResult {

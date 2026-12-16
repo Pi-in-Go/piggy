@@ -3,7 +3,7 @@ package things
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // Message catalog ported from apps/p4/plugins/things/messages.ts:12-83.

@@ -569,6 +569,37 @@ function renderMessageItem(
 ): HTMLElement {
   const s = store.get();
 
+  // Direct local shell execution message (kind === "shell")
+  if (msg.kind === "shell") {
+    const card = document.createElement("div");
+    card.className = "hd-shell-card";
+    card.setAttribute("data-hermes-shell-card", "1");
+    const lines = (msg.content || "").split("\n");
+    const cmdLine = (lines[0] || "").replace(/^\$\s*/, "");
+    const outBody = lines.slice(1).join("\n");
+    const hdr = document.createElement("div");
+    hdr.className = "hd-shell-card-hdr";
+    hdr.innerHTML = `<span class="hd-shell-card-cmd">${ICONS.terminal(12)}<span>$ ${escapeHtml(cmdLine)}</span></span>`;
+    const copySh = document.createElement("button");
+    copySh.type = "button";
+    copySh.className = "hd-icon-btn";
+    copySh.title = "Copy shell output";
+    copySh.innerHTML = ICONS.copy(12);
+    copySh.onclick = () => {
+      navigator.clipboard?.writeText(msg.content || "").catch(() => {});
+      store.notify("Copied shell output");
+    };
+    hdr.appendChild(copySh);
+    card.appendChild(hdr);
+    if (outBody) {
+      const pre = document.createElement("pre");
+      pre.className = "hd-shell-card-out";
+      pre.textContent = outBody;
+      card.appendChild(pre);
+    }
+    return card;
+  }
+
   // System, error, retry, compaction, notice messages
   if (msg.role === "system" || msg.kind === "error" || msg.kind === "retry" || msg.kind === "compaction" || msg.kind === "notice") {
     const isErr = msg.kind === "error" || /error|failed|exception|rate.?limit/i.test(msg.content);
@@ -1025,6 +1056,9 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   // 3. Composer Input Surface
   const surface = document.createElement("div");
   surface.className = "hd-composer-surface";
+  if (s.composerShellMode) {
+    surface.setAttribute("data-shell-mode", "true");
+  }
 
   // Attachments, context snippets, and quote bar
   if (s.attachments.length > 0 || s.contextSnippets.length > 0 || s.quote) {
@@ -1204,7 +1238,11 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   const ta = document.createElement("textarea");
   ta.className = "hd-composer-textarea";
   ta.setAttribute("data-hermes-composer-input", "1");
-  ta.placeholder = shellState.streaming ? "Send follow-up" : "Ask anything";
+  ta.placeholder = s.composerShellMode
+    ? "Run shell command… (Esc to exit shell mode)"
+    : shellState.streaming
+      ? "Send follow-up"
+      : "Ask anything";
   ta.rows = 1;
   ta.value = s.draft;
   const autoResize = () => {
@@ -1220,6 +1258,22 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
     const curSnippets = curState.contextSnippets;
     const curQuote = curState.quote;
     if (!raw && curAtts.length === 0 && curSnippets.length === 0 && !curQuote) return;
+
+    if ((curState.composerShellMode || raw.startsWith("!")) && typeof shell.runShellCommand === "function") {
+      const cmd = raw.startsWith("!") ? raw.slice(1).trim() : raw;
+      if (!cmd) return;
+      const hist = raw ? [...curState.promptHistory, raw].slice(-40) : curState.promptHistory;
+      store.set({ draft: "", promptHistory: hist, historyIndex: -1 });
+      shell
+        .runShellCommand(cmd, { cwd: shellState.cwd || undefined })
+        .then((res) => {
+          if (res && typeof res.exitCode === "number" && res.exitCode !== 0) {
+            store.notify(`Shell exited with status ${res.exitCode}`, "warn");
+          }
+        })
+        .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+      return;
+    }
 
     const uploadedAtts = curAtts
       .filter((a) => a.kind === "uploaded")
@@ -1296,6 +1350,16 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
         return;
       }
     }
+    if (e.key === "!" && ta.value === "" && !store.get().composerShellMode && typeof shell.runShellCommand === "function") {
+      e.preventDefault();
+      store.set({ composerShellMode: true });
+      return;
+    }
+    if (e.key === "Escape" && store.get().composerShellMode) {
+      e.preventDefault();
+      store.set({ composerShellMode: false });
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submitCurrent();
@@ -1361,6 +1425,18 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
   // ReasoningPill (shown only when model known), Mic, Voice/Send
   const controls = document.createElement("div");
   controls.className = "hd-composer-controls";
+
+  if (typeof shell.runShellCommand === "function") {
+    const shPill = document.createElement("button");
+    shPill.type = "button";
+    shPill.className = s.composerShellMode ? "hd-btn hd-btn-primary" : "hd-pill-btn";
+    shPill.setAttribute("data-hermes-shell-toggle", "1");
+    shPill.setAttribute("aria-pressed", String(s.composerShellMode));
+    shPill.title = "Toggle local shell command mode (!)";
+    shPill.innerHTML = `${ICONS.terminal(11)}<span>Shell</span>`;
+    shPill.onclick = () => store.set({ composerShellMode: !store.get().composerShellMode });
+    controls.appendChild(shPill);
+  }
 
   const models = shellState.models || [];
   const activeModelObj = models.find((m) => m.id === shellState.activeModel);
@@ -1522,6 +1598,7 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
       { cmd: "/settings", desc: "Open settings" },
       { cmd: "/review", desc: "Open git review pane" },
       { cmd: "/compact", desc: "Compact active session" },
+      ...(typeof shell.runShellCommand === "function" ? [{ cmd: "/shell", desc: "Toggle local shell command mode (!)" }] : []),
     ].filter((c) => c.cmd.startsWith(draftTail.toLowerCase()));
     if (cmds.length > 0) {
       const pop = document.createElement("div");
@@ -1547,6 +1624,8 @@ function renderComposerDock(shell: PiggyShell, shellState: ShellState, store: He
               .compactSession(shellState.activeDurableId)
               .then(() => store.notify("Session compacted"))
               .catch((err) => store.notify(err instanceof Error ? err.message : String(err), "error"));
+          } else if (c.cmd === "/shell") {
+            store.set({ composerShellMode: !store.get().composerShellMode });
           }
         };
         pop.appendChild(b);

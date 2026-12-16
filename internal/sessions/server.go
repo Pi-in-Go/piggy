@@ -2,10 +2,11 @@ package sessions
 
 import (
 	"context"
+	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
@@ -52,6 +53,21 @@ func RegisterWorld(world *things.World, agentHooks, defaultsHooks *things.KindHo
 	world.RegisterMark(ReadAtMark)
 }
 
+const hookCallTimeout = 10 * time.Second
+
+// runUnlockedErr executes fn on a fresh unlocked goroutine so Chord host RPCs
+// invoked from OS-thread-locked goroutines never mismatch coroutine thread locks.
+func runUnlockedErr(fn func() error) error {
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err = fn()
+	}()
+	<-done
+	return err
+}
+
 // BindWorldHooks wires AgentKind and SessionDefaultsKind making/deleted hooks on
 // `world` to a live Chord host serving AgentStore and DefaultsStore.
 func BindWorldHooks(world *things.World, h host.Host) {
@@ -60,68 +76,80 @@ func BindWorldHooks(world *things.World, h host.Host) {
 	}
 	agentHooks := &things.KindHookSet{
 		Making: func(thingID string, workspace string, input any) error {
-			ctx := context.Background()
-			ref, err := h.Get(ctx, AgentStore, delta.NewJsonObject(0), host.GetOptions{})
-			if err != nil {
-				return err
-			}
-			defer ref.Release()
-			var modelVal delta.JsonValue
-			var locVal delta.JsonValue = StartLocation{Kind: "nowhere"}.toJSON()
-			if obj, ok := input.(*delta.JsonObject); ok && obj != nil {
-				modelVal = obj.Value("model")
-				if lv, exists := obj.Get("location"); exists && lv != nil {
-					locVal = lv
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				ref, err := h.Get(ctx, AgentStore, delta.NewJsonObject(0), host.GetOptions{})
+				if err != nil {
+					return err
 				}
-			}
-			_, err = ref.Call("insert", delta.JsonObjectOf(
-				"agentThing", thingID,
-				"session", workspace,
-				"model", modelVal,
-				"location", locVal,
-			), ctx)
-			return err
+				defer ref.Release()
+				var modelVal delta.JsonValue
+				var locVal delta.JsonValue = StartLocation{Kind: "nowhere"}.toJSON()
+				if obj, ok := input.(*delta.JsonObject); ok && obj != nil {
+					modelVal = obj.Value("model")
+					if lv, exists := obj.Get("location"); exists && lv != nil {
+						locVal = lv
+					}
+				}
+				_, err = ref.Call("insert", delta.JsonObjectOf(
+					"agentThing", thingID,
+					"session", workspace,
+					"model", modelVal,
+					"location", locVal,
+				), ctx)
+				return err
+			})
 		},
 		Deleted: func(thingID string) error {
-			ctx := context.Background()
-			ref, err := h.Get(ctx, AgentStore, delta.NewJsonObject(0), host.GetOptions{})
-			if err != nil {
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				ref, err := h.Get(ctx, AgentStore, delta.NewJsonObject(0), host.GetOptions{})
+				if err != nil {
+					return err
+				}
+				defer ref.Release()
+				_, err = ref.Call("remove", delta.JsonObjectOf("agentThing", thingID), ctx)
 				return err
-			}
-			defer ref.Release()
-			_, err = ref.Call("remove", delta.JsonObjectOf("agentThing", thingID), ctx)
-			return err
+			})
 		},
 	}
 	defaultsHooks := &things.KindHookSet{
 		Making: func(thingID string, _ string, input any) error {
-			ctx := context.Background()
-			ref, err := h.Get(ctx, DefaultsStore, delta.NewJsonObject(0), host.GetOptions{})
-			if err != nil {
-				return err
-			}
-			defer ref.Release()
-			var defVal delta.JsonValue = FirstDefaults.toJSON()
-			if obj, ok := input.(*delta.JsonObject); ok && obj != nil {
-				if dv, exists := obj.Get("defaults"); exists && dv != nil {
-					defVal = dv
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				ref, err := h.Get(ctx, DefaultsStore, delta.NewJsonObject(0), host.GetOptions{})
+				if err != nil {
+					return err
 				}
-			}
-			_, err = ref.Call("set", delta.JsonObjectOf(
-				"sessionDefaults", thingID,
-				"defaults", defVal,
-			), ctx)
-			return err
+				defer ref.Release()
+				var defVal delta.JsonValue = FirstDefaults.toJSON()
+				if obj, ok := input.(*delta.JsonObject); ok && obj != nil {
+					if dv, exists := obj.Get("defaults"); exists && dv != nil {
+						defVal = dv
+					}
+				}
+				_, err = ref.Call("set", delta.JsonObjectOf(
+					"sessionDefaults", thingID,
+					"defaults", defVal,
+				), ctx)
+				return err
+			})
 		},
 		Deleted: func(thingID string) error {
-			ctx := context.Background()
-			ref, err := h.Get(ctx, DefaultsStore, delta.NewJsonObject(0), host.GetOptions{})
-			if err != nil {
+			return runUnlockedErr(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), hookCallTimeout)
+				defer cancel()
+				ref, err := h.Get(ctx, DefaultsStore, delta.NewJsonObject(0), host.GetOptions{})
+				if err != nil {
+					return err
+				}
+				defer ref.Release()
+				_, err = ref.Call("remove", delta.JsonObjectOf("sessionDefaults", thingID), ctx)
 				return err
-			}
-			defer ref.Release()
-			_, err = ref.Call("remove", delta.JsonObjectOf("sessionDefaults", thingID), ctx)
-			return err
+			})
 		},
 	}
 	RegisterWorld(world, agentHooks, defaultsHooks)

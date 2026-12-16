@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // Default Pi constants (apps/p4/src/files.ts:19-22).
@@ -42,13 +43,16 @@ func IsPiName(name string) bool {
 	return piNameRegex.MatchString(name)
 }
 
-// PisRoot returns ~/.pi/p4 (or $HOME/.pi/p4 when HOME is set).
+// PisRoot returns $PIGGY_HOME (when set) or ~/.piggy (when HOME or user home is set).
 func PisRoot() (string, error) {
+	if env := strings.TrimSpace(os.Getenv("PIGGY_HOME")); env != "" {
+		return filepath.Abs(env)
+	}
 	home, err := userHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".pi", "p4"), nil
+	return filepath.Join(home, ".piggy"), nil
 }
 
 func userHomeDir() (string, error) {
@@ -74,7 +78,18 @@ func DataDirOf(choice PiChoice) (string, error) {
 	return filepath.Join(root, name), nil
 }
 
-// Pis lists every valid named Pi directory under ~/.pi/p4, sorted by name (apps/p4/src/files.ts:35).
+func isReservedRootDir(name string) bool {
+	switch name {
+	case "prompts", "skills", "uploads", "imports", "plugins", "extensions", "node_modules":
+		return true
+	default:
+		return false
+	}
+}
+
+// Pis lists every valid named Pi directory under PisRoot ($PIGGY_HOME or ~/.piggy),
+// sorted by name (apps/p4/src/files.ts:35). Shared machine resource directories
+// (prompts, skills, uploads, imports, plugins, extensions, node_modules) are ignored.
 func Pis() ([]PiEntry, error) {
 	root, err := PisRoot()
 	if err != nil {
@@ -89,7 +104,7 @@ func Pis() ([]PiEntry, error) {
 	}
 	var out []PiEntry
 	for _, entry := range entries {
-		if entry.IsDir() && IsPiName(entry.Name()) {
+		if entry.IsDir() && IsPiName(entry.Name()) && !isReservedRootDir(entry.Name()) {
 			out = append(out, PiEntry{
 				Name:    entry.Name(),
 				DataDir: filepath.Join(root, entry.Name()),

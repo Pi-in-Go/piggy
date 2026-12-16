@@ -26,8 +26,11 @@ import (
 	"time"
 )
 
-// Version is the Piggy server version.
-const Version = "0.2.0"
+// Version and Build are stamped into release binaries with Go's -X flag.
+var (
+	Version = "0.2.0"
+	Build   = "dev"
+)
 
 //go:embed static/index.html static/classic.css static/classic.js static/logo.png
 var staticFS embed.FS
@@ -629,6 +632,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok":           true,
 		"service":      "piggy",
 		"version":      Version,
+		"build":        Build,
 		"cwd":          s.currentCWD(),
 		"harnessCount": len(harnesses),
 		"activeRuns":   s.runner.ActiveCount(),

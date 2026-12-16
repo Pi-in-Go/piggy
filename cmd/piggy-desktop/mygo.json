@@ -1,0 +1,10 @@
+{
+  "name": "Piggy",
+  "identifier": "dev.piingo.piggy",
+  "license": "MIT",
+  "urlSchemes": ["piggy"],
+  "icon": "logo.png",
+  "android": {
+    "cleartextLocalhost": true
+  }
+}

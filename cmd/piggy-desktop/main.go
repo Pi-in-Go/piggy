@@ -145,6 +145,7 @@ func runDesktop(args []string) int {
 	}
 
 	rt, err := piggyrt.Start(context.Background(), piggyrt.Options{
+		Version:      server.Version,
 		Name:         cfg.Name,
 		DataDir:      cfg.DataDir,
 		HomeDir:      cfg.HomeDir,

@@ -553,10 +553,7 @@ func TestBaseRecords(t *testing.T) {
 			o.NewDeadline = dc.factory
 			o.ScanNode = func(sCtx context.Context, entry string, conds []string) (map[string]string, error) {
 				if entry == serverEntry {
-					select {
-					case scanBlocked <- struct{}{}:
-					default:
-					}
+					close(scanBlocked)
 					<-sCtx.Done()
 					return nil, sCtx.Err()
 				}

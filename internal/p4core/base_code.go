@@ -87,18 +87,9 @@ func (installedBases) Record()                  {}
 // (upstream INSTALLED_BASES): records nothing and always answers compared.
 var InstalledBases Bases = installedBases{}
 
-type scanKind int
-
-const (
-	scanScanning scanKind = iota
-	scanRecorded
-	scanFailed
-)
-
 type scanState struct {
-	kind scanKind
 	done chan struct{}
-	err  string
+	err  error // published by closing done, after reporting the failure
 }
 
 type pageBuildKind int
@@ -171,10 +162,25 @@ func (b *BaseRecords) Compared(ctx context.Context) (base.BaseComparison, error)
 	}
 
 	b.mu.Lock()
+	// Join one generation per base. Retry only failures that were already
+	// complete on entry, never this call's own (possibly very fast) scan.
 	pageCh := b.pageDone
+	bases := [...]base.ServerBase{base.BaseServer, base.BaseWorker}
 	if pageCh == nil {
 		pageCh = b.startLocked()
+	} else {
+		for _, sb := range bases {
+			st := b.scans[sb]
+			select {
+			case <-st.done:
+				if st.err != nil {
+					b.startScanLocked(sb, pageCh)
+				}
+			default:
+			}
+		}
 	}
+	scans := [...]*scanState{b.scans[base.BaseServer], b.scans[base.BaseWorker]}
 	b.mu.Unlock()
 
 	if err := waitChannelBounded(pageCh, b.own, ctx); err != nil {
@@ -187,15 +193,6 @@ func (b *BaseRecords) Compared(ctx context.Context) (base.BaseComparison, error)
 		return base.BaseComparison{}, pErr
 	}
 
-	// Retry any failed scans once before waiting.
-	b.mu.Lock()
-	for _, sb := range []base.ServerBase{base.BaseServer, base.BaseWorker} {
-		if st, ok := b.scans[sb]; ok && st.kind == scanFailed {
-			b.startScanLocked(sb, pageCh)
-		}
-	}
-	b.mu.Unlock()
-
 	failed := make([]base.BaseComparisonFailure, 0, 3)
 
 	b.mu.Lock()
@@ -207,24 +204,16 @@ func (b *BaseRecords) Compared(ctx context.Context) (base.BaseComparison, error)
 	}
 	b.mu.Unlock()
 
-	for _, sb := range []base.ServerBase{base.BaseServer, base.BaseWorker} {
-		b.mu.Lock()
-		st := b.scans[sb]
-		b.mu.Unlock()
-		if st != nil && st.kind == scanScanning {
-			if err := waitChannelBounded(st.done, b.own, ctx); err != nil {
-				return base.BaseComparison{}, err
-			}
+	for i, st := range scans {
+		if err := waitChannelBounded(st.done, b.own, ctx); err != nil {
+			return base.BaseComparison{}, err
 		}
-		b.mu.Lock()
-		now := b.scans[sb]
-		if now != nil && now.kind == scanFailed {
+		if st.err != nil {
 			failed = append(failed, base.BaseComparisonFailure{
-				Base:  sb,
-				Error: now.err,
+				Base:  bases[i],
+				Error: st.err.Error(),
 			})
 		}
-		b.mu.Unlock()
 	}
 
 	if len(failed) == 0 {
@@ -335,7 +324,7 @@ func (b *BaseRecords) startScanLocked(sb base.ServerBase, pageCh <-chan struct{}
 	}
 	conditions := nodesurfaces.ProcessConditions(execArgv, b.opts.NodeOptions)
 	done := make(chan struct{})
-	st := &scanState{kind: scanScanning, done: done}
+	st := &scanState{done: done}
 	b.scans[sb] = st
 
 	go func() {
@@ -357,20 +346,12 @@ func (b *BaseRecords) startScanLocked(sb base.ServerBase, pageCh <-chan struct{}
 				return
 			}
 			// Only attribute to deadline when the scan itself ended by its deadline.
-			var why string
-			var reportErr error
+			st.err = scanErr
 			if deadlineCtx.Err() != nil && b.own.Err() == nil {
-				why = lateMessage("the scan", b.deadline)
-				reportErr = errors.New(why)
-			} else {
-				why = scanErr.Error()
-				reportErr = scanErr
+				st.err = errors.New(lateMessage("the scan", b.deadline))
 			}
-			b.mu.Lock()
-			b.scans[sb] = &scanState{kind: scanFailed, err: why}
-			b.mu.Unlock()
 			if b.opts.Report != nil {
-				b.opts.Report(sb, reportErr)
+				b.opts.Report(sb, st.err)
 			}
 			return
 		}
@@ -384,17 +365,11 @@ func (b *BaseRecords) startScanLocked(sb base.ServerBase, pageCh <-chan struct{}
 			if b.own.Err() != nil {
 				return
 			}
-			b.mu.Lock()
-			b.scans[sb] = &scanState{kind: scanFailed, err: err.Error()}
-			b.mu.Unlock()
+			st.err = err
 			if b.opts.Report != nil {
 				b.opts.Report(sb, err)
 			}
-			return
 		}
-		b.mu.Lock()
-		b.scans[sb] = &scanState{kind: scanRecorded}
-		b.mu.Unlock()
 	}()
 }
 

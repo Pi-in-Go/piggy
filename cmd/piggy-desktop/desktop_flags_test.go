@@ -48,11 +48,12 @@ func TestParseDesktopConfig(t *testing.T) {
 	t.Run("legacy data-dir and env isolated root", func(t *testing.T) {
 		tmp := t.TempDir()
 		t.Setenv("PIGGY_ISOLATED_ROOT", tmp)
-		cfg, err := parseDesktopConfig([]string{"--data-dir", "/tmp/custom-dir"})
+		dir := filepath.Join(t.TempDir(), "custom-dir")
+		cfg, err := parseDesktopConfig([]string{"--data-dir", dir})
 		if err != nil {
 			t.Fatalf("parseDesktopConfig: %v", err)
 		}
-		if cfg.Name != "custom-dir" || cfg.DataDir != "/tmp/custom-dir" || !cfg.ExplicitDataDir || cfg.IsolatedRoot != filepath.Clean(tmp) {
+		if cfg.Name != "custom-dir" || cfg.DataDir != dir || !cfg.ExplicitDataDir || cfg.IsolatedRoot != filepath.Clean(tmp) {
 			t.Fatalf("unexpected cfg: %+v", cfg)
 		}
 		if shouldRequestSingleInstanceLock(cfg) {
@@ -61,11 +62,12 @@ func TestParseDesktopConfig(t *testing.T) {
 	})
 
 	t.Run("explicit dir skips single-instance lock even when named default", func(t *testing.T) {
-		cfg, err := parseDesktopConfig([]string{"--dir", "/tmp/default"})
+		dir := filepath.Join(t.TempDir(), "default")
+		cfg, err := parseDesktopConfig([]string{"--dir", dir})
 		if err != nil {
 			t.Fatalf("parseDesktopConfig: %v", err)
 		}
-		if !cfg.ExplicitDataDir || cfg.DataDir != "/tmp/default" {
+		if !cfg.ExplicitDataDir || cfg.DataDir != dir || cfg.Name != "default" {
 			t.Fatalf("unexpected cfg: %+v", cfg)
 		}
 		if shouldRequestSingleInstanceLock(cfg) {

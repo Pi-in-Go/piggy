@@ -521,8 +521,7 @@ export default defineFacet(() => {
 			};
 			accountMenuWrap.append(accountBtn, accountPop);
 
-			void fetch("/api/me/sign-ins?limit=1")
-				.then((r) => (r.ok ? r.json() : null))
+			void sh.apiFetch("/api/me/sign-ins?limit=1")
 				.then((data: any) => {
 					if (disposed || !data?.me?.name) return;
 					const nm = String(data.me.name);

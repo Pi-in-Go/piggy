@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/PiG/chord/next/data"
 	"github.com/Pi-in-Go/PiG/durable/env"
 	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
@@ -350,6 +351,37 @@ func (c *stubUploadClient) SendFile(_ context.Context, _ string, _ string, input
 		onProgress(input.Size)
 	}
 	return nil
+}
+
+func TestMachineFilePaths(t *testing.T) {
+	snap, err := contracts.SnapshotSchema(FilePathSchema, "files.path")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator, err := data.ValidatorFor(snap, t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"/", true}, {"/home/user/file", true},
+		{`C:\`, true}, {`C:\work dir\file.txt`, true}, {"d:/work/file.txt", true},
+		{"", false}, {"relative/path", false}, {`C:relative`, false}, {`1:\work`, false},
+		{`\work`, false}, {`\\server\share`, false}, {"//server/share", false},
+		{`\\?\C:\work`, false}, {`\\.\device`, false},
+		{"/tmp/\x00file", false}, {"C:\\work\x00file", false},
+		{"C:/" + strings.Repeat("a", 4093), true},
+		{"C:/" + strings.Repeat("a", 4094), false},
+	} {
+		if got := IsValidFilePath(tc.path); got != tc.want {
+			t.Errorf("IsValidFilePath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+		if err := data.Check(validator, tc.path, data.ReasonArgs, t.Context()); (err == nil) != tc.want {
+			t.Errorf("file path contract for %q: %v, want valid=%v", tc.path, err, tc.want)
+		}
+	}
 }
 
 func TestFilesServiceCore(t *testing.T) {

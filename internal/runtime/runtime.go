@@ -289,18 +289,10 @@ type Runtime struct {
 
 // BaseDir resolves the base piggy instances directory: $PIGGY_HOME or ~/.piggy.
 func BaseDir(homeOverride string) (string, error) {
-	if env := strings.TrimSpace(os.Getenv("PIGGY_HOME")); env != "" && homeOverride == "" {
-		return filepath.Abs(env)
+	if home := strings.TrimSpace(homeOverride); home != "" {
+		return filepath.Join(home, ".piggy"), nil
 	}
-	home := strings.TrimSpace(homeOverride)
-	if home == "" {
-		var err error
-		home, err = os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("resolve home directory: %w", err)
-		}
-	}
-	return filepath.Join(home, ".piggy"), nil
+	return base.PisRoot()
 }
 
 // InstanceDir resolves <dataDir> for instance name.

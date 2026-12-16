@@ -27,8 +27,8 @@ var (
 	// ArgumentSchema validates one stdio argument (no NUL bytes).
 	ArgumentSchema = contracts.Str(contracts.Max(4096), contracts.Pattern(`^[^\x00]*$`))
 
-	// FolderPathSchema validates a full POSIX folder path.
-	FolderPathSchema = contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(`^/`))
+	// FolderPathSchema validates a full folder path on the machine.
+	FolderPathSchema = base.MachinePathSchema
 
 	// McpTransportSchema validates how Pi reaches an MCP server ("http" or "stdio").
 	McpTransportSchema = contracts.Union([]contracts.Schema{

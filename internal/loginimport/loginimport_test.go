@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -631,12 +633,28 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(agentDir, "auth.json"), authBytes, 0o600); err != nil {
 		t.Fatalf("write auth.json: %v", err)
 	}
-	profile := filepath.Join(home, ".profile")
-	if err := os.WriteFile(profile, []byte("export ANTHROPIC_API_KEY=sk-ant-env-1234\n"), 0o600); err != nil {
-		t.Fatalf("write .profile: %v", err)
-	}
-
 	var mu sync.Mutex
+	var registryKey string
+	var registryChanged func()
+	setShellKey := func(key string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			mu.Lock()
+			registryKey = key
+			changed := registryChanged
+			mu.Unlock()
+			if changed != nil {
+				changed()
+			}
+			return
+		}
+		profile := filepath.Join(home, ".profile")
+		if err := os.WriteFile(profile, []byte("export ANTHROPIC_API_KEY="+key+"\n"), 0o600); err != nil {
+			t.Fatalf("write .profile: %v", err)
+		}
+	}
+	setShellKey("sk-ant-env-1234")
+
 	type heldRecord struct {
 		person     string
 		flow       string
@@ -646,9 +664,34 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 	heldRecords := map[string]heldRecord{}
 	attemptSeq := 0
 	var envVars []string
-	var keyChangedLogs []string
+	var followedKey string
+	waitForKey := func(key string) {
+		t.Helper()
+		waitUntil(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return followedKey == key
+		})
+	}
 
 	setup := func() shellenv.ShellSetup {
+		if runtime.GOOS == "windows" {
+			// Exercise the registry reader without querying or changing the user's registry.
+			return shellenv.ShellSetup{
+				Platform: "windows",
+				Home:     home,
+				Env:      map[string]string{"USERPROFILE": home},
+				Run: func(_ context.Context, file string, args []string, _ map[string]string, _ string) (shellenv.ShellOutput, error) {
+					if file != "reg" || !slices.Equal(args, []string{"query", `HKCU\Environment`}) {
+						return shellenv.ShellOutput{}, nil
+					}
+					mu.Lock()
+					key := registryKey
+					mu.Unlock()
+					return shellenv.ShellOutput{Stdout: []byte("    ANTHROPIC_API_KEY    REG_SZ    " + key + "\r\n")}, nil
+				},
+			}
+		}
 		return shellenv.ShellSetup{
 			Platform: "darwin",
 			Shell:    "/bin/sh",
@@ -673,6 +716,15 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 		shellFacet := host.DefineFacet(func(fh host.FacetHost, _ host.FacetSelf) error {
 			return shellenv.ServeShellEnv(fh, setup, func() shellenv.WatchDeps {
 				d := shellenv.SystemWatchDeps(setup())
+				if runtime.GOOS == "windows" {
+					d.WatchRegistry = func(handlers shellenv.RegistryHandlers) shellenv.RegistryWatch {
+						mu.Lock()
+						registryChanged = handlers.Line
+						mu.Unlock()
+						return fakeWatch{}
+					}
+					return d
+				}
 				origWatch := d.WatchFolder
 				d.WatchFolder = func(folder string, onEvent func(shellenv.FolderEvent)) shellenv.WatchStart {
 					res := origWatch(folder, onEvent)
@@ -703,9 +755,11 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 							"keyChanged": func(args delta.JsonValue, _ context.Context) (delta.JsonValue, error) {
 								obj, _ := args.(*delta.JsonObject)
 								v, _ := obj.Value("variable").(string)
-								mu.Lock()
-								keyChangedLogs = append(keyChangedLogs, "providers: "+v+" changed")
-								mu.Unlock()
+								if v == "ANTHROPIC_API_KEY" {
+									mu.Lock()
+									followedKey, _ = obj.Value("key").(string)
+									mu.Unlock()
+								}
 								return true, nil
 							},
 							"notFollowed": func(_ delta.JsonValue, _ context.Context) (delta.JsonValue, error) {
@@ -752,6 +806,8 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 	}
 
 	h := openHost(t)
+	closeHost := sync.OnceFunc(func() { _ = h.Close(ctx) })
+	defer closeHost()
 	ownerPrincipal := delta.JsonObjectOf("kind", "person", "person", "owner-1", "name", "Owner")
 	otherPrincipal := delta.JsonObjectOf("kind", "person", "person", "ann", "name", "Ann")
 	workerPrincipal := delta.JsonObjectOf("kind", "worker", "session", "s1")
@@ -767,25 +823,29 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 	}
 
 	// 2. Owner find returns redacted rows without subscription or secrets, hold works once.
-	var anthropicRow string
-	var openaiRow string
+	// Root runs on Chord's loop. Return failures to the test goroutine; Fatal would exit the loop.
 	_, err = h.Root(func(rc host.Ctx) (any, error) {
 		imp, err := rc.Get(LoginImport, delta.NewJsonObject(0), host.GetOptions{})
 		if err != nil {
-			t.Fatalf("Get LoginImport: %v", err)
+			return nil, fmt.Errorf("Get LoginImport: %w", err)
 		}
 		res, err := imp.Call("find", delta.NewJsonObject(0), rc)
 		if err != nil {
-			t.Fatalf("find: %v", err)
+			return nil, fmt.Errorf("find: %w", err)
 		}
-		raw, _ := json.Marshal(res)
-		if strings.Contains(string(raw), "sk-ant-env-1234") || strings.Contains(string(raw), "refresh-7777") {
-			t.Fatalf("secret leaked in find output: %s", string(raw))
+		raw, err := json.Marshal(res)
+		if err != nil {
+			return nil, fmt.Errorf("marshal find result: %w", err)
+		}
+		output := string(raw)
+		if strings.Contains(output, "sk-ant-env-1234") || strings.Contains(output, "sk-openai-5678") || strings.Contains(output, "refresh-7777") {
+			return nil, errors.New("secret leaked in find output")
 		}
 		arr, _ := res.([]any)
 		if len(arr) != 2 {
-			t.Fatalf("len(found) = %d, want 2 (%v)", len(arr), arr)
+			return nil, fmt.Errorf("len(found) = %d, want 2 (%v)", len(arr), arr)
 		}
+		var anthropicRow, openaiRow string
 		for _, item := range arr {
 			obj := item.(*delta.JsonObject)
 			pt, _ := obj.Value("providerType").(string)
@@ -799,21 +859,21 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 			}
 		}
 		if anthropicRow == "" || openaiRow == "" {
-			t.Fatalf("missing expected rows: %v", arr)
+			return nil, fmt.Errorf("missing expected rows: %v", arr)
 		}
 
 		heldRes, err := imp.Call("hold", delta.JsonObjectOf("rows", []any{anthropicRow, openaiRow}), rc)
 		if err != nil {
-			t.Fatalf("hold: %v", err)
+			return nil, fmt.Errorf("hold: %w", err)
 		}
 		heldArr := heldRes.([]any)
 		if len(heldArr) != 2 {
-			t.Fatalf("len(held) = %d", len(heldArr))
+			return nil, fmt.Errorf("len(held) = %d, want 2", len(heldArr))
 		}
 		h0 := heldArr[0].(*delta.JsonObject)
 		h1 := heldArr[1].(*delta.JsonObject)
 		if h0.Value("kind") != "held" || h1.Value("kind") != "held" {
-			t.Fatalf("held = %v", heldArr)
+			return nil, fmt.Errorf("held = %v", heldArr)
 		}
 
 		// Verify held records: anthropic has env source, openai has nil source (copy).
@@ -822,29 +882,32 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 		rec1 := heldRecords[h1.Value("attempt").(string)]
 		mu.Unlock()
 		if rec0.flow != "p4.providers.anthropic" || rec0.source == nil || rec0.source.Variable != "ANTHROPIC_API_KEY" {
-			t.Fatalf("rec0 = %+v", rec0)
+			return nil, fmt.Errorf("anthropic flow = %q, source = %+v", rec0.flow, rec0.source)
 		}
 		if rec1.flow != "p4.providers.openai" || rec1.source != nil {
-			t.Fatalf("rec1 = %+v", rec1)
+			return nil, fmt.Errorf("openai flow = %q, source = %+v", rec1.flow, rec1.source)
 		}
 
 		// Second hold on same rows refuses with reason "gone".
 		secondRes, err := imp.Call("hold", delta.JsonObjectOf("rows", []any{anthropicRow}), rc)
 		if err != nil {
-			t.Fatalf("second hold: %v", err)
+			return nil, fmt.Errorf("second hold: %w", err)
 		}
 		secondArr := secondRes.([]any)
+		if len(secondArr) != 1 {
+			return nil, fmt.Errorf("second hold = %v, want one refusal", secondArr)
+		}
 		s0 := secondArr[0].(*delta.JsonObject)
 		if s0.Value("kind") != "refused" || s0.Value("reason") != "gone" {
-			t.Fatalf("second hold = %v", s0)
+			return nil, fmt.Errorf("second hold = %v", s0)
 		}
 
-		// Mark variable login made -> refresh follows ANTHROPIC_API_KEY, startup file edit triggers keyChanged!
+		// Mark the variable login made so refresh starts following ANTHROPIC_API_KEY.
 		mu.Lock()
 		envVars = []string{"ANTHROPIC_API_KEY"}
 		mu.Unlock()
 		if _, err := imp.Call("made", delta.NewJsonObject(0), rc); err != nil {
-			t.Fatalf("made: %v", err)
+			return nil, fmt.Errorf("made: %w", err)
 		}
 		return nil, nil
 	}, ctx, host.RootOptions{Principal: ownerPrincipal})
@@ -852,19 +915,10 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 		t.Fatalf("owner Root: %v", err)
 	}
 
-	if err := os.WriteFile(profile, []byte("export ANTHROPIC_API_KEY=sk-ant-env-9999\n"), 0o600); err != nil {
-		t.Fatalf("update .profile: %v", err)
-	}
-	waitUntil(t, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, l := range keyChangedLogs {
-			if strings.HasSuffix(l, "providers: ANTHROPIC_API_KEY changed") {
-				return true
-			}
-		}
-		return false
-	})
+	// The initial notification means the watch is active; it must not count as the update.
+	waitForKey("sk-ant-env-1234")
+	setShellKey("sk-ant-env-9999")
+	waitForKey("sk-ant-env-9999")
 
 	// 3. After restart, previously found rows are gone (kept in memory only).
 	var foundRowBeforeRestart string
@@ -878,13 +932,16 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 			return nil, err
 		}
 		arr := res.([]any)
+		if len(arr) != 2 {
+			return nil, fmt.Errorf("len(found before restart) = %d, want 2", len(arr))
+		}
 		foundRowBeforeRestart = arr[0].(*delta.JsonObject).Value("row").(string)
 		return nil, nil
 	}, ctx, host.RootOptions{Principal: ownerPrincipal})
 	if err != nil {
 		t.Fatalf("find before restart: %v", err)
 	}
-	_ = h.Close(ctx)
+	closeHost()
 
 	h2 := openHost(t)
 	defer func() { _ = h2.Close(ctx) }()
@@ -898,8 +955,8 @@ func TestLoginImportServerEndToEnd(t *testing.T) {
 			return nil, err
 		}
 		arr := res.([]any)
-		if arr[0].(*delta.JsonObject).Value("kind") != "refused" || arr[0].(*delta.JsonObject).Value("reason") != "gone" {
-			t.Fatalf("after restart hold = %v", arr[0])
+		if len(arr) != 1 || arr[0].(*delta.JsonObject).Value("kind") != "refused" || arr[0].(*delta.JsonObject).Value("reason") != "gone" {
+			return nil, fmt.Errorf("after restart hold = %v, want one gone refusal", arr)
 		}
 		return nil, nil
 	}, ctx, host.RootOptions{Principal: ownerPrincipal})

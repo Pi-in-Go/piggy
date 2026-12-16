@@ -390,7 +390,7 @@ func TestFileSessionWorkerIntegration(t *testing.T) {
 
 	// Where at locA reports projA.
 	whereRes, err := fileWhereTool.Execute(ctx, map[string]any{}, toolAPI)
-	if err != nil || !strings.Contains(mustMarshalJSON(whereRes), projA) {
+	if err != nil || !whereRes.HasStructuredOutput || whereCWD(whereRes.StructuredOutput) != projA {
 		t.Fatalf("SharedName where = (%+v, %v), want %q", whereRes, err, projA)
 	}
 

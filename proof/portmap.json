@@ -13679,7 +13679,7 @@
         },
         {
           "file": "internal/base/app.go",
-          "symbol": "IsValidViewID"
+          "symbol": "machinePathPattern"
         },
         {
           "file": "internal/runtime/runtime.go",
@@ -13727,7 +13727,7 @@
         },
         {
           "file": "internal/base/app.go",
-          "symbol": "IsValidViewID"
+          "symbol": "machinePathPattern"
         },
         {
           "file": "internal/base/registries.go",
@@ -14600,7 +14600,7 @@
         },
         {
           "file": "internal/base/app.go",
-          "symbol": "IsValidViewID"
+          "symbol": "machinePathPattern"
         },
         {
           "file": "internal/runtime/runtime.go",

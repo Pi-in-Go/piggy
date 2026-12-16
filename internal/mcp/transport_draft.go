@@ -83,7 +83,7 @@ func CheckedTransport(draft TransportDraft) CheckedTransportResult {
 			return CheckedTransportResult{Kind: "missing", Key: "missingCommand"}
 		}
 		folder := strings.TrimSpace(draft.Folder)
-		if folder != "" && !strings.HasPrefix(folder, "/") {
+		if folder != "" && !base.IsValidFolderPath(folder) {
 			return CheckedTransportResult{Kind: "missing", Key: "badFolder"}
 		}
 		var fp *base.FolderPath

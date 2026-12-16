@@ -69,9 +69,16 @@ const (
 	ViewIDPattern             = `^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)*$`
 )
 
+// The target machine may use a different OS from the host. Accept POSIX
+// roots and Windows drive roots, but not UNC, device or drive-relative paths.
+const machinePathPattern = `^(/([^/\\\x00][^\x00]*)?|[A-Za-z]:[\\/][^\x00]*)$`
+
 var (
 	viewIDRegex     = regexp.MustCompile(ViewIDPattern)
-	folderPathRegex = regexp.MustCompile(`^/`)
+	folderPathRegex = regexp.MustCompile(machinePathPattern)
+
+	// MachinePathSchema validates an absolute file or folder path on the wire.
+	MachinePathSchema = contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(machinePathPattern))
 )
 
 // IsValidViewID reports whether s matches VIEW_ID_PATTERN and is 1..256 chars.
@@ -79,7 +86,7 @@ func IsValidViewID(s string) bool {
 	return len(s) >= 1 && len(s) <= 256 && viewIDRegex.MatchString(s)
 }
 
-// IsValidFolderPath reports whether s is a valid POSIX FolderPath (1..4096 chars, starts with /).
+// IsValidFolderPath reports whether s is an absolute machine path of 1..4096 bytes.
 func IsValidFolderPath(s string) bool {
 	return len(s) >= 1 && len(s) <= 4096 && folderPathRegex.MatchString(s)
 }

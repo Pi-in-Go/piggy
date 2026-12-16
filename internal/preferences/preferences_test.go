@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -471,14 +470,7 @@ func TestFileStoreAtomicPersistencePatchResetSubscribe(t *testing.T) {
 		t.Fatalf("patched = %+v", patched)
 	}
 
-	// Verify file permissions are private (0600) and survives reopen.
-	info, err := os.Stat(filepath.Join(dir, "person-leo.json"))
-	if err != nil {
-		t.Fatalf("stat file: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("file perm = %o, want 0600", info.Mode().Perm())
-	}
+	assertPrivatePreferenceFile(t, filepath.Join(dir, "person-leo.json"))
 
 	reopened := NewFileStore(dir)
 	loaded, err := reopened.GetDoc("person-leo")
@@ -498,6 +490,7 @@ func TestFileStoreAtomicPersistencePatchResetSubscribe(t *testing.T) {
 	if _, err := store.ResetDoc("person-leo"); err != nil {
 		t.Fatalf("ResetDoc: %v", err)
 	}
+	assertPrivatePreferenceFile(t, filepath.Join(dir, "person-leo.json"))
 	if len(docEvents) != 2 {
 		t.Fatalf("len(docEvents) = %d, want 2", len(docEvents))
 	}
@@ -538,6 +531,7 @@ func TestFileStoreAtomicPersistencePatchResetSubscribe(t *testing.T) {
 	if _, err := store.Set("person-leo", v1, 1, "compact"); err != nil {
 		t.Fatalf("Set v1: %v", err)
 	}
+	assertPrivatePreferenceFile(t, filepath.Join(dir, "person-leo.keys.json"))
 	// Read with v2 migrates "compact" -> 2 on read without rewriting v1 file.
 	gotV2, err := store.Get("person-leo", v2)
 	if err != nil {

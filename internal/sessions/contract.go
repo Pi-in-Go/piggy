@@ -21,7 +21,7 @@ var (
 	EpochMsSchema           = contracts.Int(contracts.Min(0))
 	ViewIDSchema            = contracts.Str(contracts.Min(1), contracts.Max(256), contracts.Pattern(base.ViewIDPattern))
 	ViewOrNullSchema        = contracts.Union([]contracts.Schema{ViewIDSchema, contracts.Nul()})
-	FolderPathSchema        = contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(`^/`))
+	FolderPathSchema        = base.MachinePathSchema
 
 	ThinkingLevelSchema = contracts.OneOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
 	ModelChoiceSchema   = contracts.Obj(

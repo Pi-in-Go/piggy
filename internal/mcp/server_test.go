@@ -263,6 +263,20 @@ func readToolNames(ref *host.Reference) []string {
 	return names
 }
 
+// The Chord call returns a delta object; the worker exposes decoded JSON.
+func whereCWD(result any) string {
+	switch obj := result.(type) {
+	case *delta.JsonObject:
+		content, _ := obj.Value("structuredContent").(*delta.JsonObject)
+		return jsonStr(content, "cwd")
+	case map[string]any:
+		content, _ := obj["structuredContent"].(map[string]any)
+		cwd, _ := content["cwd"].(string)
+		return cwd
+	}
+	return ""
+}
+
 // Ports apps/p4/plugins/mcp/test/server.test.ts.
 func TestServerHttpAndStdioLifecycleAndPermissions(t *testing.T) {
 	ctx := context.Background()
@@ -456,7 +470,7 @@ func TestServerHttpAndStdioLifecycleAndPermissions(t *testing.T) {
 			return nil, fmt.Errorf("%w: %s", err, readMemberStatusDebug(ref))
 		}
 		whereAns, err := ref.Call("call", delta.JsonObjectOf("tool", "where", "arguments", delta.NewJsonObject(0)), ctx)
-		if err != nil || !strings.Contains(mustMarshalJSON(whereAns), stdioCwd) {
+		if err != nil || whereCWD(whereAns) != stdioCwd {
 			return nil, fmt.Errorf("where output = (%v, %v), want %q", whereAns, err, stdioCwd)
 		}
 
@@ -472,7 +486,7 @@ func TestServerHttpAndStdioLifecycleAndPermissions(t *testing.T) {
 			return nil, fmt.Errorf("%w: %s", err, readMemberStatusDebug(fbRef))
 		}
 		fbWhere, err := fbRef.Call("call", delta.JsonObjectOf("tool", "where", "arguments", delta.NewJsonObject(0)), ctx)
-		if err != nil || !strings.Contains(mustMarshalJSON(fbWhere), fallbackCwd) {
+		if err != nil || whereCWD(fbWhere) != fallbackCwd {
 			return nil, fmt.Errorf("fallback where output = (%v, %v), want %q", fbWhere, err, fallbackCwd)
 		}
 

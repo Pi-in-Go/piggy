@@ -37,14 +37,18 @@ func TestContractSchemasAndInputSender(t *testing.T) {
 		}
 	}
 
-	if err := (Location{Machine: "m1", Folder: "/tmp"}).Validate(); err != nil {
-		t.Fatalf("valid location failed: %v", err)
+	for _, folder := range []base.FolderPath{"/tmp", `C:\work`, "d:/work"} {
+		if err := (Location{Machine: "m1", Folder: folder}).Validate(); err != nil {
+			t.Fatalf("valid location %q failed: %v", folder, err)
+		}
 	}
 	if err := (Location{Machine: "", Folder: "/tmp"}).Validate(); err == nil {
 		t.Fatal("expected empty machine to fail")
 	}
-	if err := (Location{Machine: "m1", Folder: "relative"}).Validate(); err == nil {
-		t.Fatal("expected non-POSIX folder to fail")
+	for _, folder := range []base.FolderPath{"relative", `C:relative`, `\work`} {
+		if err := (Location{Machine: "m1", Folder: folder}).Validate(); err == nil {
+			t.Fatalf("expected relative folder %q to fail", folder)
+		}
 	}
 
 	if len(THINKING_LEVELS) != 7 || THINKING_LEVELS[0] != ThinkingOff || THINKING_LEVELS[6] != ThinkingMax {

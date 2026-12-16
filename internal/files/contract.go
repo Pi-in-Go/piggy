@@ -48,8 +48,8 @@ const (
 	FilesUploadMax int64 = 2 * 1024 * 1024 * 1024 // 2 GiB
 )
 
-// FilePathSchema validates a full POSIX path on a machine (contract.ts:36).
-var FilePathSchema = contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(`^/`))
+// FilePathSchema validates a full path on a machine (contract.ts:36).
+var FilePathSchema = base.MachinePathSchema
 
 // FileNameSchema validates a single folder entry name at the schema level (contract.ts:42).
 // Use IsValidFileName for full validation including '.' and '..' rejection.
@@ -67,15 +67,9 @@ func IsValidFileName(name string) bool {
 	return !strings.ContainsAny(name, "/\\\x00")
 }
 
-// IsValidFilePath reports whether path is a valid FilePath (1..4096, starts with '/', no NUL).
+// IsValidFilePath reports whether path is a full machine path without NUL bytes.
 func IsValidFilePath(path string) bool {
-	if len(path) < 1 || len(path) > 4096 {
-		return false
-	}
-	if path[0] != '/' {
-		return false
-	}
-	return strings.IndexByte(path, 0) < 0
+	return base.IsValidFolderPath(path)
 }
 
 // FileEntryKind describes a folder entry's kind (contract.ts:45).
@@ -282,7 +276,7 @@ func mustFilesContract() *contracts.Contract {
 		},
 		Admission: &admission,
 		Methods: []contracts.RemoteMethodEntry{
-			contracts.Meth("home", contracts.NewMethod(contracts.Obj(), contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(`^/`)))),
+			contracts.Meth("home", contracts.NewMethod(contracts.Obj(), FilePathSchema)),
 			contracts.Meth("info", contracts.NewMethod(contracts.Obj(contracts.Prop("path", FilePathSchema)), fileEntrySchema)),
 			contracts.Meth("entries", contracts.NewMethod(contracts.Obj(
 				contracts.Prop("path", FilePathSchema),

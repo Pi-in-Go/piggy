@@ -119,30 +119,33 @@ func TestBaseCodeChanges(t *testing.T) {
 		}
 		entered := make(chan struct{})
 		release := make(chan struct{})
+		var first sync.Once
 		code := NewBaseCodeChanges(BaseCodeChangesOptions{
 			CodeOf: func(ctx context.Context, path string, b []byte) (string, error) {
-				select {
-				case entered <- struct{}{}:
-				default:
-				}
+				first.Do(func() { close(entered) })
 				<-release
 				return CodeOf(ctx, path, b)
 			},
 		})
 		var told atomic.Int32
-		done := make(chan struct{})
+		done := make(chan error, 1)
 		go func() {
-			_ = code.Record(ctx, map[string]string{file: BytesHash(data)}, func() { told.Add(1) })
-			close(done)
+			done <- code.Record(ctx, map[string]string{file: BytesHash(data)}, func() { told.Add(1) })
 		}()
-		<-entered
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("record returned before hashing: %v", err)
+		}
 		// Comparison answers immediately with file while record is in flight.
 		changed, err := code.Changed(ctx, []string{file})
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 		if err != nil || !slices.Equal(changed, []string{file}) {
 			t.Fatalf("expected file changed while hashing, got (%v, %v)", changed, err)
 		}
-		close(release)
-		<-done
 		if told.Load() != 1 {
 			t.Fatalf("expected onRecorded called once, got %d", told.Load())
 		}

@@ -550,7 +550,7 @@ func writeJSONViaTempAtomic(dir, filename string, v any) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	tmpFile, err := os.CreateTemp(dir, ".prefs-*.tmp")
+	tmpFile, err := createPrivatePreferenceTemp(dir)
 	if err != nil {
 		return err
 	}
@@ -561,10 +561,6 @@ func writeJSONViaTempAtomic(dir, filename string, v any) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		_ = tmpFile.Close()
-		return err
-	}
 	if _, err := tmpFile.Write(raw); err != nil {
 		_ = tmpFile.Close()
 		return err

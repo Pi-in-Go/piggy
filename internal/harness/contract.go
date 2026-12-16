@@ -72,7 +72,7 @@ func ConversationIDOf(key ConversationKey) (durable.ConversationId, error) {
 // MAIN_CONVERSATION is the session's main conversation: Durable's root (always 1) (apps/p4/plugins/harness/contract.ts:45).
 const MAIN_CONVERSATION ConversationKey = "1"
 
-// Location is where a conversation works: a machine and a full POSIX folder path (apps/p4/plugins/harness/contract.ts:51).
+// Location is where a conversation works: a machine and a full folder path (apps/p4/plugins/harness/contract.ts:51).
 type Location struct {
 	Machine MachineId       `json:"machine"`
 	Folder  base.FolderPath `json:"folder"`
@@ -81,10 +81,10 @@ type Location struct {
 // LocationSchema is the Chord schema for Location.
 var LocationSchema = contracts.Obj(
 	contracts.Prop("machine", contracts.Str(contracts.Min(1), contracts.Max(200))),
-	contracts.Prop("folder", contracts.Str(contracts.Min(1), contracts.Max(4096), contracts.Pattern(`^/`))),
+	contracts.Prop("folder", base.MachinePathSchema),
 )
 
-// Validate checks that Location has a non-empty Machine (1..200) and valid POSIX FolderPath.
+// Validate checks that Location has a non-empty Machine (1..200) and an absolute FolderPath.
 func (l Location) Validate() error {
 	if len(l.Machine) < 1 || len(l.Machine) > 200 {
 		return fmt.Errorf("harness: invalid location machine %q", l.Machine)

@@ -48,10 +48,12 @@ func TestTransportDraftCheckedAndRoundTrip(t *testing.T) {
 			t.Fatalf("got %+v", res)
 		}
 
-		badFolder := stdio
-		badFolder.Folder = "srv"
-		if r := CheckedTransport(badFolder); r.Kind != "missing" || r.Key != "badFolder" {
-			t.Fatalf("got %+v, want badFolder", r)
+		for _, folder := range []string{"srv", `C:srv`, `\\server\share`} {
+			badFolder := stdio
+			badFolder.Folder = folder
+			if r := CheckedTransport(badFolder); r.Kind != "missing" || r.Key != "badFolder" {
+				t.Fatalf("folder %q: got %+v, want badFolder", folder, r)
+			}
 		}
 
 		blankCmd := stdio
@@ -63,9 +65,11 @@ func TestTransportDraftCheckedAndRoundTrip(t *testing.T) {
 
 	t.Run("shows a transport as the text that gives it back", func(t *testing.T) {
 		srv := base.FolderPath("/srv")
+		win := base.FolderPath(`C:\MCP servers\project`)
 		transports := []McpTransport{
 			{Kind: "http", URL: "https://mcp.acme.dev/mcp"},
 			{Kind: "stdio", Command: "uvx", Args: []string{"mcp server", ""}, Folder: &srv},
+			{Kind: "stdio", Command: "node", Args: []string{}, Folder: &win},
 			{Kind: "stdio", Command: "node", Args: []string{}},
 		}
 		for _, tr := range transports {

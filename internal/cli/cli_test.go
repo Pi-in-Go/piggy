@@ -59,6 +59,8 @@ func shortHome(t *testing.T) string {
 		dir = realDir
 	}
 	t.Setenv("HOME", dir)
+	// Simulate a distinct Windows profile without consulting the real one.
+	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("PIGGY_HOME", "")
 	return dir
 }

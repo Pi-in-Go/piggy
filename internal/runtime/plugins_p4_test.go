@@ -281,7 +281,9 @@ func lookPathNode() (string, error) {
 }
 
 func runNodeScript(nodePath, script string) (string, error) {
-	cmd := exec.Command(nodePath, "-e", script)
+	// The generated entry can exceed Windows' CreateProcess command line.
+	cmd := exec.Command(nodePath, "-")
+	cmd.Stdin = strings.NewReader(script)
 	b, err := cmd.CombinedOutput()
 	return string(b), err
 }

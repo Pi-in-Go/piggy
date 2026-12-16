@@ -34,7 +34,7 @@ func mustDefineMessages() *surfaces.Messages {
 				"stdioLine":          "Pi starts the program on This device, as the account Pi runs as, and talks to it over its input and output.",
 				"missingUrl":         "Enter the server's address (http:// or https://).",
 				"missingCommand":     "Enter the command that starts the server.",
-				"badFolder":          "The folder is a full path, starting with /.",
+				"badFolder":          "Enter a full folder path, such as /work or C:\\work.",
 				"save":               "Save",
 				"reconnect":          "Reconnect",
 				"tools":              "Tools",

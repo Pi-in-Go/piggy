@@ -638,14 +638,16 @@ func TestObservedPlugins(t *testing.T) {
 		if err := os.WriteFile(file, []byte(initial), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// WatchBase may reach the first hash before Marks attaches. Keep
+		// that signal latched, including across later rehashes.
 		asked := make(chan struct{})
+		notify := sync.OnceFunc(func() { close(asked) })
 		release := make(chan struct{})
+		resume := sync.OnceFunc(func() { close(release) })
+		defer resume()
 		code := NewBaseCodeChanges(BaseCodeChangesOptions{
 			CodeOf: func(c context.Context, p string, b []byte) (string, error) {
-				select {
-				case asked <- struct{}{}:
-				default:
-				}
+				notify()
 				<-release
 				return CodeOf(c, p, b)
 			},
@@ -674,7 +676,11 @@ func TestObservedPlugins(t *testing.T) {
 		}
 		defer mDetach()
 
-		<-asked
+		select {
+		case <-asked:
+		case <-time.After(2 * time.Second):
+			t.Fatal("base hash did not start")
+		}
 		if err := os.WriteFile(file, []byte("// comment only\n"+initial), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -683,22 +689,26 @@ func TestObservedPlugins(t *testing.T) {
 		if err != nil || !slices.Equal(applied.RestartNeeded, []string{file}) {
 			t.Fatalf("expected file in RestartNeeded while hashing: (%+v, %v)", applied, err)
 		}
-		close(release)
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			marksMu.Lock()
-			empty := len(latest.Base) == 0 && code.Records() > 0
-			marksMu.Unlock()
-			if empty {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
 		marksMu.Lock()
-		gotBase := latest.Base
+		pending := latest.Base
 		marksMu.Unlock()
-		if len(gotBase) != 0 {
-			t.Fatalf("expected marks.base cleared once record hashed, got %v", gotBase)
+		if !slices.Equal(pending, []string{file}) {
+			t.Fatalf("expected pending marks.base while hashing, got %v", pending)
+		}
+		resume()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case <-marksUpdated:
+				marksMu.Lock()
+				cleared := len(latest.Base) == 0 && code.Records() > 0
+				marksMu.Unlock()
+				if cleared {
+					return
+				}
+			case <-deadline:
+				t.Fatal("marks.base not cleared after recording")
+			}
 		}
 	})
 }

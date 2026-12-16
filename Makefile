@@ -30,8 +30,8 @@ build-all:
 	done
 
 # Mobile only: MyGo links with Xcode or the Android NDK via cgo.
-.PHONY: ios-sim ios-ipa android-apk android-aab android-packages
-ios-sim ios-ipa:
+.PHONY: ios-sim ios-ipa android-apk android-aab android-packages android-apk-debug
+ios-sim ios-ipa android-apk-debug:
 	python3 automation/mobile/build.py $@
 
 # MyGo assembles both artifacts in one Gradle invocation.

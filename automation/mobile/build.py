@@ -67,7 +67,7 @@ def verify_android(apk, aab, signer, jarsigner, trust, alias, fingerprint):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("ios-sim", "ios-ipa", "android"))
+    parser.add_argument("target", choices=("ios-sim", "ios-ipa", "android", "android-apk-debug"))
     target = parser.parse_args().target
     version = required("MOBILE_VERSION")
     build = required("MOBILE_BUILD")
@@ -86,9 +86,14 @@ def main():
         root = Path(project)
         # Don't expose unverified release packages in dist.
         destination = out if target == "ios-sim" else root / "out"
-        if target == "android":
+        if target in ("android", "android-apk-debug"):
             platform = "android"
-            signing = android(config, build, scratch)
+            if target == "android":
+                signing = android(config, build, scratch)
+            else:
+                # No release credentials or release outputs in a PR build.
+                config["android"].pop("keystore", None)
+                config["android"].pop("keyAlias", None)
         else:
             platform = "ios/simulator" if target == "ios-sim" else "ios"
             sdk = "iphonesimulator" if target == "ios-sim" else "iphoneos"
@@ -116,8 +121,14 @@ def main():
             cwd=root,
             env={**os.environ, "GOWORK": "off", "CGO_ENABLED": "1"},
         )
-        if target == "android":
+        if platform == "android":
             apk = destination / f"android/piggy-{version}.apk"
+            if target == "android-apk-debug":
+                debug = out / "android-debug/piggy.apk"
+                debug.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(apk, debug)
+                print(debug)
+                return
             aab = apk.with_suffix(".aab")
             verify_android(apk, aab, *signing)
             artifacts = (apk, aab)

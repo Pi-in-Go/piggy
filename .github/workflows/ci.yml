@@ -11,6 +11,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mobile-ios-sim:
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: cmd/piggy-desktop/go.mod
+          cache: false
+      - name: Build and verify the iOS Simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          make ios-sim
+          app=dist/ios-simulator/Piggy.app
+          test -d "$app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = dev.piingo.piggy
+          exe="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          test -s "$exe"
+          test -x "$exe"
+          file "$exe" | grep 'Mach-O.*executable'
+          xcrun vtool -show-build "$exe" | grep -i 'platform IOSSIMULATOR'
+          shasum -a 256 "$exe"
+
+  mobile-android-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: cmd/piggy-desktop/go.mod
+          cache: false
+      - name: Build debug APK and enforce 16 KB ZIP and ELF alignment
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          make android-apk-debug
+          apk=dist/android-debug/piggy.apk
+          test -s "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          unzip -q "$apk" 'lib/*/*.so' -d "$RUNNER_TEMP/piggy-apk"
+          cd "$RUNNER_TEMP/piggy-apk"
+          for abi in arm64-v8a x86_64; do
+            test -s "lib/$abi/libmygoapp.so"
+          done
+          for lib in lib/*/*.so; do
+            echo "Checking $lib"
+            alignments=$(readelf -lW "$lib" | awk '$1 == "LOAD" {print $NF}')
+            test -n "$alignments"
+            for alignment in $alignments; do
+              echo "LOAD alignment: $alignment"
+              (( alignment >= 16384 ))
+            done
+          done
+          sha256sum "$GITHUB_WORKSPACE/$apk"
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

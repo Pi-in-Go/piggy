@@ -7,8 +7,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
 )
 
 // Admission & version fence (apps/p4/plugins/things/admission.ts),

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/state"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/state"
 )
 
 // ServerFacet builds a Go Chord Facet serving the 18 Things remote contracts and
@@ -197,7 +197,7 @@ func serveDefaultApp(h host.FacetHost, c *contracts.Contract, w *World) error {
 				if caller.Kind == "agent" {
 					return state.ConstantOf(host.Deny("things: default app is for persons only", Message(MsgNotGiven))), nil
 				}
-				return allowAll("setApp", "set"), nil
+				return allowAll("set"), nil
 			},
 		},
 	)
@@ -280,7 +280,7 @@ func servePerson(h host.FacetHost, c *contracts.Contract, w *World) error {
 					return state.ConstantOf(host.Deny(err.Error(), Message(MsgNotGiven))), nil
 				}
 				if caller.Kind == "person" && caller.Person == personID {
-					return allowAll("renamePerson", "rename"), nil
+					return allowAll("rename"), nil
 				}
 				return allowAll(), nil
 			},
@@ -329,7 +329,7 @@ func serveGroup(h host.FacetHost, c *contracts.Contract, w *World) error {
 					return state.ConstantOf(host.Deny("things: group not accessible", Message(MsgNotGiven))), nil
 				}
 				if access == "change" {
-					return allowAll("addMember", "removeMember", "change"), nil
+					return allowAll("change"), nil
 				}
 				return allowAll(), nil
 			},
@@ -338,11 +338,7 @@ func serveGroup(h host.FacetHost, c *contracts.Contract, w *World) error {
 }
 
 func serveWorkspace(h host.FacetHost, c *contracts.Contract, w *World, runner *JobRunner) error {
-	allMethods := []string{
-		"makes", "makeThing", "makeWorkspace", "linkThing", "unlinkThing", "moveThing",
-		"archiveWorkspace", "removeWorkspace", "moveWorkspace", "hideThing", "setShowsThings",
-		"renameThing", "setView", "renameWorkspace", "setWorkspaceView", "putIn", "takeOut",
-		"hideParty", "setShowsPeople", "makeGroup", "invite", "setTick", "putGuestsBack",
+	allTicks := []string{
 		TickPresent, TickMake, TickLink, TickHide, TickRename, TickManagePeople, TickManageTicks,
 	}
 	return h.Serve(
@@ -524,7 +520,7 @@ func serveWorkspace(h host.FacetHost, c *contracts.Contract, w *World, runner *J
 				if !w.OnPath(wsID, caller) {
 					return state.ConstantOf(host.Deny("things: workspace not available", Message(MsgNotGiven))), nil
 				}
-				return allowAll(allMethods...), nil
+				return allowAll(allTicks...), nil
 			},
 		},
 	)

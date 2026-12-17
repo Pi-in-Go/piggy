@@ -88,6 +88,9 @@ export interface HermesSkinState {
 
   // Chat & composer state
   draft: string;
+  composerShellMode: boolean;
+  connectProviderKey: string;
+  connectApiKey: string;
   draftUndoStack: string[];
   draftRedoStack: string[];
   transcriptRenderLimit: number;
@@ -165,6 +168,9 @@ export function createHermesStore(): HermesStore {
     showToolActivity: saved.showToolActivity ?? true,
     hideCodeDiffs: saved.hideCodeDiffs ?? false,
     draft: typeof saved.draft === "string" ? saved.draft : "",
+    composerShellMode: false,
+    connectProviderKey: "OPENAI_API_KEY",
+    connectApiKey: "",
     draftUndoStack: [],
     draftRedoStack: [],
     transcriptRenderLimit: 60,

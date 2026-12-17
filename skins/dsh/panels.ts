@@ -144,8 +144,44 @@ export function renderRightSidebar(
     mountTerminalTab(body, activeTab.id, shell, shellState.theme, shellState.cwd);
   } else if (activeTab.kind === "files") {
     const files = shellState.workspaceFiles || [];
+    const toolbar = document.createElement("div");
+    toolbar.className = "dsh-files-toolbar";
+    toolbar.setAttribute("data-dsh-files-toolbar", "true");
+    const countLabel = document.createElement("span");
+    countLabel.className = "dsh-muted-12";
+    countLabel.textContent = `${files.length} item${files.length === 1 ? "" : "s"}`;
+    toolbar.appendChild(countLabel);
+    if (typeof shell.createFile === "function") {
+      const newFileBtn = document.createElement("button");
+      newFileBtn.type = "button";
+      newFileBtn.className = "dsh-outline-btn dsh-pane-action-btn";
+      newFileBtn.setAttribute("data-dsh-file-create", "true");
+      newFileBtn.setAttribute("aria-label", "New file");
+      newFileBtn.textContent = "+ New file";
+      newFileBtn.onclick = () => {
+        const rel = window.prompt("New file relative path (e.g. notes.md):", "");
+        if (!rel || !rel.trim()) return;
+        const trimmed = rel.trim();
+        void shell
+          .createFile(trimmed, "")
+          .then((res) => {
+            store.showToast(`Created ${res.path}`);
+            void shell.selectFile(res.path);
+            store.openRightTab("preview", res.path.split("/").pop() || res.path, res.path);
+          })
+          .catch((err: unknown) => {
+            store.showToast(err instanceof Error ? err.message : "Failed to create file");
+          });
+      };
+      toolbar.appendChild(newFileBtn);
+    }
+    body.appendChild(toolbar);
+
     if (files.length === 0) {
-      body.innerHTML = `<div class="dsh-muted-13">No workspace files indexed yet.</div>`;
+      const empty = document.createElement("div");
+      empty.className = "dsh-muted-13";
+      empty.textContent = "No workspace files indexed yet.";
+      body.appendChild(empty);
     } else {
       for (const raw of files.slice(0, 120) as unknown[]) {
         const f =
@@ -156,6 +192,9 @@ export function renderRightSidebar(
               : raw && typeof raw === "object" && "name" in raw && typeof raw.name === "string"
                 ? raw.name
                 : String(raw);
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "dsh-file-row-wrap";
+
         const row = document.createElement("button");
         row.type = "button";
         row.className = "dsh-file-row";
@@ -164,7 +203,55 @@ export function renderRightSidebar(
           void shell.selectFile(f);
           store.openRightTab("preview", f.split("/").pop() || f, f);
         };
-        body.appendChild(row);
+        rowWrap.appendChild(row);
+
+        if (typeof shell.renameFile === "function" || typeof shell.deleteFile === "function") {
+          const rowActs = document.createElement("div");
+          rowActs.className = "dsh-file-row-actions";
+          if (typeof shell.renameFile === "function") {
+            const renBtn = document.createElement("button");
+            renBtn.type = "button";
+            renBtn.className = "dsh-icon-btn";
+            renBtn.setAttribute("data-dsh-file-rename", f);
+            renBtn.setAttribute("aria-label", `Rename ${f}`);
+            renBtn.title = "Rename file";
+            renBtn.innerHTML = svgIcon("edit", 13);
+            renBtn.onclick = (ev) => {
+              ev.stopPropagation();
+              const nextPath = window.prompt("Rename file to:", f);
+              if (!nextPath || !nextPath.trim() || nextPath.trim() === f) return;
+              void shell
+                .renameFile(f, nextPath.trim())
+                .then((res) => store.showToast(`Renamed to ${res.path}`))
+                .catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to rename file");
+                });
+            };
+            rowActs.appendChild(renBtn);
+          }
+          if (typeof shell.deleteFile === "function") {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "dsh-icon-btn dsh-danger-btn";
+            delBtn.setAttribute("data-dsh-file-delete", f);
+            delBtn.setAttribute("aria-label", `Delete ${f}`);
+            delBtn.title = "Delete file";
+            delBtn.innerHTML = svgIcon("trash", 13);
+            delBtn.onclick = (ev) => {
+              ev.stopPropagation();
+              if (!window.confirm(`Permanently delete "${f}"?`)) return;
+              void shell
+                .deleteFile(f)
+                .then(() => store.showToast(`Deleted ${f}`))
+                .catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to delete file");
+                });
+            };
+            rowActs.appendChild(delBtn);
+          }
+          rowWrap.appendChild(rowActs);
+        }
+        body.appendChild(rowWrap);
       }
     }
   } else if (activeTab.kind === "preview") {
@@ -180,6 +267,98 @@ export function renderRightSidebar(
     if (!diff.trim()) {
       body.innerHTML = `<div class="dsh-muted-13">Working tree clean — no uncommitted diffs.</div>`;
     } else {
+      const changedFiles = Array.from(
+        new Set(
+          diff
+            .split("\n")
+            .filter((l) => l.startsWith("diff --git "))
+            .map((l) => l.split(" b/")[1]?.trim() || "")
+            .filter(Boolean)
+        )
+      );
+      if (
+        typeof shell.gitStage === "function" ||
+        typeof shell.gitUnstage === "function" ||
+        typeof shell.gitDiscard === "function" ||
+        typeof shell.gitCommit === "function"
+      ) {
+        const bar = document.createElement("div");
+        bar.className = "dsh-changes-bar";
+        bar.setAttribute("data-dsh-changes-bar", "true");
+
+        const actRow = document.createElement("div");
+        actRow.className = "dsh-changes-actions";
+        const mkGitBtn = (label: string, onClick: () => Promise<unknown>, isDanger = false) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = isDanger ? "dsh-outline-btn dsh-danger-btn" : "dsh-outline-btn";
+          b.textContent = label;
+          b.onclick = () => {
+            void onClick()
+              .then(() => store.showToast(`Git: ${label}`))
+              .catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Git operation failed");
+              });
+          };
+          return b;
+        };
+        if (typeof shell.gitStage === "function") {
+          actRow.appendChild(mkGitBtn("Stage all", () => shell.gitStage(changedFiles.length > 0 ? changedFiles : ".")));
+        }
+        if (typeof shell.gitUnstage === "function") {
+          actRow.appendChild(mkGitBtn("Unstage all", () => shell.gitUnstage(changedFiles.length > 0 ? changedFiles : ".")));
+        }
+        if (typeof shell.gitDiscard === "function") {
+          actRow.appendChild(
+            mkGitBtn(
+              "Discard",
+              () => {
+                const targets = changedFiles.length > 0 ? changedFiles : ["."];
+                if (!window.confirm(`Discard uncommitted changes in ${targets.length} file(s)?`)) {
+                  return Promise.resolve();
+                }
+                return shell.gitDiscard(targets);
+              },
+              true
+            )
+          );
+        }
+        bar.appendChild(actRow);
+
+        if (typeof shell.gitCommit === "function") {
+          const commitRow = document.createElement("div");
+          commitRow.className = "dsh-changes-commit-row";
+          const commitInput = document.createElement("input");
+          commitInput.type = "text";
+          commitInput.className = "dsh-text-input";
+          commitInput.placeholder = "Commit message...";
+          commitInput.setAttribute("aria-label", "Commit message");
+          commitInput.value = ui.gitCommitMessage;
+          commitInput.oninput = () => store.set({ gitCommitMessage: commitInput.value });
+
+          const commitBtn = document.createElement("button");
+          commitBtn.type = "button";
+          commitBtn.className = "dsh-primary-btn";
+          commitBtn.textContent = "Commit";
+          commitBtn.onclick = () => {
+            const msg = commitInput.value.trim();
+            if (!msg) return;
+            void shell
+              .gitCommit(msg, { stageAll: true })
+              .then(() => {
+                store.set({ gitCommitMessage: "" });
+                store.showToast("Committed changes");
+              })
+              .catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Commit failed");
+              });
+          };
+          commitRow.append(commitInput, commitBtn);
+          bar.appendChild(commitRow);
+        }
+        body.appendChild(bar);
+      }
+
       const pre = document.createElement("pre");
       pre.className = "dsh-code-pre";
       pre.innerHTML = diff
@@ -211,6 +390,24 @@ export function renderPluginsPage(
   const head = document.createElement("div");
   head.className = "dsh-page-head";
   head.innerHTML = `<h1 class="dsh-page-title">Plugins</h1>`;
+  const headActions = document.createElement("div");
+  headActions.className = "dsh-changes-actions";
+  if (typeof shell.reloadServer === "function") {
+    const reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.className = "dsh-outline-btn";
+    reloadBtn.setAttribute("data-dsh-reload-server", "true");
+    reloadBtn.textContent = "Reload Server";
+    reloadBtn.onclick = () => {
+      void shell
+        .reloadServer()
+        .then(() => store.showToast("Server reloaded"))
+        .catch((err: unknown) => {
+          store.showToast(err instanceof Error ? err.message : "Failed to reload server");
+        });
+    };
+    headActions.appendChild(reloadBtn);
+  }
   const applyBtn = document.createElement("button");
   applyBtn.type = "button";
   applyBtn.className = "dsh-outline-btn";
@@ -219,7 +416,8 @@ export function renderPluginsPage(
     void shell.applyPlugins();
     store.showToast("Applying plugins...");
   };
-  head.appendChild(applyBtn);
+  headActions.appendChild(applyBtn);
+  head.appendChild(headActions);
   inner.appendChild(head);
 
   const grid = document.createElement("div");
@@ -479,6 +677,61 @@ export function renderSettingsModal(
     interGroup.appendChild(interCard);
     options.appendChild(interGroup);
   } else if (ui.settingsSection === "models") {
+    if (typeof shell.connectProvider === "function") {
+      const connCard = document.createElement("div");
+      connCard.className = "dsh-settings-card";
+      connCard.setAttribute("data-dsh-connect-provider", "true");
+      const connForm = document.createElement("form");
+      connForm.className = "dsh-connect-form";
+
+      const keySel = document.createElement("select");
+      keySel.className = "dsh-select";
+      keySel.setAttribute("aria-label", "Provider secret key");
+      for (const k of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        opt.selected = ui.connectProviderKey === k;
+        keySel.appendChild(opt);
+      }
+      keySel.onchange = () => store.set({ connectProviderKey: keySel.value });
+
+      const apiInp = document.createElement("input");
+      apiInp.type = "password";
+      apiInp.className = "dsh-text-input";
+      apiInp.placeholder = "Paste provider API key...";
+      apiInp.setAttribute("aria-label", "Provider API key");
+      apiInp.value = ui.connectApiKey;
+      apiInp.oninput = () => store.set({ connectApiKey: apiInp.value });
+
+      const connBtn = document.createElement("button");
+      connBtn.type = "submit";
+      connBtn.className = "dsh-primary-btn";
+      connBtn.textContent = "Connect";
+
+      connForm.onsubmit = (ev) => {
+        ev.preventDefault();
+        const secretKey = keySel.value.trim();
+        const apiKey = apiInp.value.trim();
+        if (!secretKey || !apiKey) {
+          store.showToast("Secret key and API key are required");
+          return;
+        }
+        void shell
+          .connectProvider(secretKey, apiKey)
+          .then(() => {
+            store.set({ connectApiKey: "" });
+            store.showToast(`Connected ${secretKey}`);
+          })
+          .catch((err: unknown) => {
+            store.showToast(err instanceof Error ? err.message : "Failed to connect provider");
+          });
+      };
+      connForm.append(keySel, apiInp, connBtn);
+      connCard.appendChild(connForm);
+      options.appendChild(connCard);
+    }
+
     const card = document.createElement("div");
     card.className = "dsh-settings-card";
     const models = shellState.models || [];
@@ -488,7 +741,12 @@ export function renderSettingsModal(
       for (const m of models) {
         const row = document.createElement("div");
         row.className = "dsh-settings-row";
-        const ctxNote = m.context ? ` · ${m.context} context` : "";
+        const ctxNote =
+          typeof m.contextWindow === "number" && m.contextWindow > 0
+            ? ` · ${m.contextWindow.toLocaleString()} context`
+            : m.context
+              ? ` · ${m.context} context`
+              : "";
         row.innerHTML = `<div><div class="dsh-settings-row-title">${escapeHtml(m.id)}</div><div class="dsh-settings-row-desc">${escapeHtml((m.provider || "PiG") + ctxNote)}</div></div>`;
         const pick = document.createElement("button");
         pick.type = "button";
@@ -506,12 +764,30 @@ export function renderSettingsModal(
     const row = document.createElement("div");
     row.className = "dsh-settings-row";
     row.innerHTML = `<div><div class="dsh-settings-row-title">Loaded Plugins (${(shellState.loadedPlugins || []).length})</div><div class="dsh-settings-row-desc">Open the Plugins page to inspect or reload plugins</div></div>`;
+    const btnGroup = document.createElement("div");
+    btnGroup.className = "dsh-changes-actions";
+    if (typeof shell.reloadServer === "function") {
+      const reloadBtn = document.createElement("button");
+      reloadBtn.type = "button";
+      reloadBtn.className = "dsh-outline-btn";
+      reloadBtn.textContent = "Reload Server";
+      reloadBtn.onclick = () => {
+        void shell
+          .reloadServer()
+          .then(() => store.showToast("Server reloaded"))
+          .catch((err: unknown) => {
+            store.showToast(err instanceof Error ? err.message : "Failed to reload server");
+          });
+      };
+      btnGroup.appendChild(reloadBtn);
+    }
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "dsh-outline-btn";
     openBtn.textContent = "Open Plugins";
     openBtn.onclick = () => store.set({ settingsOpen: false, activeMainPanel: "plugins" });
-    row.appendChild(openBtn);
+    btnGroup.appendChild(openBtn);
+    row.appendChild(btnGroup);
     card.appendChild(row);
     options.appendChild(card);
   }

@@ -7,7 +7,12 @@ import path from "node:path";
 import net from "node:net";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
-const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chromeBin = process.env.CHROME_BIN || [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].find((p) => fs.existsSync(p)) || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 function pickLANAddress() {
   const ifaces = os.networkInterfaces();
@@ -334,6 +339,19 @@ try {
   if (afterStatus.afterSignOutFleetStatus !== 401 || afterStatus.storedToken !== null) {
     throw new Error("Unexpected sign-out result: " + JSON.stringify(afterStatus));
   }
+  // Step 9: Companion mode stays on the selected server. A CLI link's
+  // loopback origin is not a navigation destination on a phone.
+  const fresh = spawnSync(piggyBin, ["owner-link", "--isolated-root", isoRoot], { encoding: "utf8" });
+  if (fresh.status !== 0) throw new Error("Could not mint companion link");
+  const pasted = new URL(fresh.stdout.trim());
+  pasted.host = "127.0.0.1:1";
+  await waitUntil(() => cdp.evalJS(`Boolean(document.querySelector('#owner:not([hidden]) input'))`), "owner form");
+  await cdp.evalJS(`document.querySelector('#ownerLink').focus()`);
+  await cdp.send("Input.insertText", { text: pasted.href });
+  await cdp.evalJS(`document.querySelector('#owner button').click()`);
+  await waitUntil(() => cdp.evalJS(`location.origin === ${JSON.stringify(baseURL)} && location.pathname === '/' &&
+    !location.hash && Boolean(window.__piggyShell && localStorage.getItem('p4.sign-in'))`), "companion sign in");
+  console.log("STEP9_COMPANION_SIGNIN: ok");
   console.log("CONSOLE_ERRORS:", JSON.stringify(consoleErrors));
   console.log("FAILED_REQUESTS:", JSON.stringify(failedRequests));
   if (consoleErrors.length > 0 || failedRequests.length > 0) {

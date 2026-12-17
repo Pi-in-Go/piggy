@@ -5,14 +5,21 @@
   ],
   "license": "MIT",
   "licenseFile": "LICENSE",
+  "url": "https://github.com/earendil-works/pi",
+  "revision": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+  "commit": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+  "version": "1.10.0",
   "upstreams": [
     {
       "name": "earendil-works/pi (apps/p4)",
       "repo": "https://github.com/earendil-works/pi",
-      "version": "1.8.0",
+      "url": "https://github.com/earendil-works/pi",
+      "version": "1.10.0",
+      "revision": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+      "commit": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
       "path": "apps/p4",
       "license": "MIT",
-      "notes": "Native Go desktop and web GUI for PiG porting upstream apps/p4 (Chord, Durable, and built-in plugins) plus dynamic GUI skins."
+      "notes": "Native Go desktop and web GUI for PiG porting upstream apps/p4 (Chord, Durable, built-in plugins, ERNDL-1474 host-bridge v1, ERNDL-1670..1678 cards/picture-viewer, things-web HostedView/PageView/FoldedRows, SessionDefaults/BackupSettings/Notes) with official upstream mygo v1.0.0-beta.13, dynamic GUI skins (#27), and strict #30 CSP."
     }
   ]
 }

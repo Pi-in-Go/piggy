@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 )
 
 // MaxPauseMS is how long uploads may stay stopped/paused before pending outbox

@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/env"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
-	durablestorage "github.com/MichaelKinsy/PiG/durable/storage"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/env"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
+	durablestorage "github.com/Pi-in-Go/PiG/durable/storage"
 	"github.com/Pi-in-Go/piggy/internal/base"
 )
 
@@ -37,14 +37,18 @@ func TestContractSchemasAndInputSender(t *testing.T) {
 		}
 	}
 
-	if err := (Location{Machine: "m1", Folder: "/tmp"}).Validate(); err != nil {
-		t.Fatalf("valid location failed: %v", err)
+	for _, folder := range []base.FolderPath{"/tmp", `C:\work`, "d:/work"} {
+		if err := (Location{Machine: "m1", Folder: folder}).Validate(); err != nil {
+			t.Fatalf("valid location %q failed: %v", folder, err)
+		}
 	}
 	if err := (Location{Machine: "", Folder: "/tmp"}).Validate(); err == nil {
 		t.Fatal("expected empty machine to fail")
 	}
-	if err := (Location{Machine: "m1", Folder: "relative"}).Validate(); err == nil {
-		t.Fatal("expected non-POSIX folder to fail")
+	for _, folder := range []base.FolderPath{"relative", `C:relative`, `\work`} {
+		if err := (Location{Machine: "m1", Folder: folder}).Validate(); err == nil {
+			t.Fatalf("expected relative folder %q to fail", folder)
+		}
 	}
 
 	if len(THINKING_LEVELS) != 7 || THINKING_LEVELS[0] != ThinkingOff || THINKING_LEVELS[6] != ThinkingMax {
@@ -510,29 +514,34 @@ func TestParseNDJSONContextUsageStrict(t *testing.T) {
 
 func TestParseNDJSONTokenUsageNormalization(t *testing.T) {
 	cases := []struct {
-		name string
-		line string
-		want TokenUsage
+		name        string
+		line        string
+		want        TokenUsage
+		wantTotalIn int
 	}{
 		{
-			name: "PiG normalized (input is uncached)",
-			line: `{"type":"message_end","usage":{"input":200,"output":50,"cacheRead":800,"cacheWrite":100}}`,
-			want: TokenUsage{Input: 200, Output: 50, CacheRead: 800, CacheWrite: 100},
+			name:        "PiG normalized (input is uncached)",
+			line:        `{"type":"message_end","usage":{"input":200,"output":50,"cacheRead":800,"cacheWrite":100}}`,
+			want:        TokenUsage{Input: 200, Output: 50, CacheRead: 800, CacheWrite: 100},
+			wantTotalIn: 1100,
 		},
 		{
-			name: "Anthropic (input_tokens is uncached)",
-			line: `{"type":"message_end","usage":{"input_tokens":150,"output_tokens":40,"cache_read_input_tokens":600,"cache_creation_input_tokens":50}}`,
-			want: TokenUsage{Input: 150, Output: 40, CacheRead: 600, CacheWrite: 50},
+			name:        "Anthropic (input_tokens is uncached)",
+			line:        `{"type":"message_end","usage":{"input_tokens":150,"output_tokens":40,"cache_read_input_tokens":600,"cache_creation_input_tokens":50}}`,
+			want:        TokenUsage{Input: 150, Output: 40, CacheRead: 600, CacheWrite: 50},
+			wantTotalIn: 800,
 		},
 		{
-			name: "OpenAI (prompt_tokens includes cached_tokens -> subtracted to uncached input)",
-			line: `{"type":"message_end","usage":{"prompt_tokens":1000,"completion_tokens":60,"prompt_tokens_details":{"cached_tokens":750}}}`,
-			want: TokenUsage{Input: 250, Output: 60, CacheRead: 750},
+			name:        "OpenAI (prompt_tokens includes cached_tokens -> subtracted to uncached input)",
+			line:        `{"type":"message_end","usage":{"prompt_tokens":1000,"completion_tokens":60,"prompt_tokens_details":{"cached_tokens":750}}}`,
+			want:        TokenUsage{Input: 250, Output: 60, CacheRead: 750},
+			wantTotalIn: 1000,
 		},
 		{
-			name: "OpenAI without cached_tokens",
-			line: `{"type":"message_end","usage":{"prompt_tokens":400,"completion_tokens":30}}`,
-			want: TokenUsage{Input: 400, Output: 30},
+			name:        "OpenAI without cached_tokens",
+			line:        `{"type":"message_end","usage":{"prompt_tokens":400,"completion_tokens":30}}`,
+			want:        TokenUsage{Input: 400, Output: 30},
+			wantTotalIn: 400,
 		},
 	}
 	for _, tc := range cases {
@@ -541,9 +550,49 @@ func TestParseNDJSONTokenUsageNormalization(t *testing.T) {
 			if !ok || ev.Tokens == nil {
 				t.Fatalf("ParseNDJSONLine = (%+v, %v), want non-nil Tokens", ev, ok)
 			}
-			if *ev.Tokens != tc.want {
+			if ev.Tokens.Input != tc.want.Input || ev.Tokens.Output != tc.want.Output || ev.Tokens.CacheRead != tc.want.CacheRead || ev.Tokens.CacheWrite != tc.want.CacheWrite {
 				t.Fatalf("Tokens = %+v, want %+v", *ev.Tokens, tc.want)
 			}
+			if ev.Tokens.UncachedInput == nil || *ev.Tokens.UncachedInput != tc.want.Input {
+				t.Fatalf("UncachedInput = %v, want %d", ev.Tokens.UncachedInput, tc.want.Input)
+			}
+			if ev.Tokens.TotalPromptTokens == nil || *ev.Tokens.TotalPromptTokens != tc.wantTotalIn {
+				t.Fatalf("TotalPromptTokens = %v, want %d", ev.Tokens.TotalPromptTokens, tc.wantTotalIn)
+			}
 		})
+	}
+}
+
+func TestParseNDJSONShellBatch27Events(t *testing.T) {
+	// Compaction split.
+	if ev, ok := ParseNDJSONLine([]byte(`{"type":"compaction_queued","reason":"overflow"}`)); !ok || ev.Type != "compaction_queued" || ev.CompactionState != "queued" {
+		t.Fatalf("compaction_queued = (%+v, %v)", ev, ok)
+	}
+	if ev, ok := ParseNDJSONLine([]byte(`{"type":"compaction_start","reason":"threshold"}`)); !ok || ev.Type != "compaction_start" || ev.CompactionState != "running" {
+		t.Fatalf("compaction_start = (%+v, %v)", ev, ok)
+	}
+	if ev, ok := ParseNDJSONLine([]byte(`{"type":"compaction_end","result":{"summary":"kept recent 10 turns"}}`)); !ok || ev.Type != "compaction" || ev.CompactionState != "idle" || ev.Text != "kept recent 10 turns" {
+		t.Fatalf("compaction_end = (%+v, %v)", ev, ok)
+	}
+
+	// Todos projection from explicit event and TodoWrite tool call.
+	ev, ok := ParseNDJSONLine([]byte(`{"type":"todos_update","todos":[{"id":"1","content":"Run tests","status":"in_progress"}]}`))
+	if !ok || ev.Type != "todos_update" || len(ev.Todos) != 1 || ev.Todos[0].Status != "in_progress" {
+		t.Fatalf("todos_update = (%+v, %v)", ev, ok)
+	}
+	ev, ok = ParseNDJSONLine([]byte(`{"type":"tool_execution_start","toolCallId":"t1","toolName":"TodoWrite","args":{"todos":[{"content":"Ship batch","status":"completed"}]}}`))
+	if !ok || len(ev.Todos) != 1 || ev.Todos[0].Content != "Ship batch" || ev.Todos[0].Status != "completed" {
+		t.Fatalf("tool_execution_start TodoWrite = (%+v, %v)", ev, ok)
+	}
+
+	// decodeMs / tps explicit fields.
+	ev, ok = ParseNDJSONLine([]byte(`{"type":"message_end","decodeMs":500,"tps":42.5,"usage":{"input":10,"output":20}}`))
+	if !ok || ev.DecodeMs == nil || *ev.DecodeMs != 500 || ev.TPS == nil || *ev.TPS != 42.5 {
+		t.Fatalf("message_end decodeMs/tps = (%+v, %v)", ev, ok)
+	}
+
+	// SupportsFileArgs.
+	if !SupportsFileArgs("pig", "") || !SupportsFileArgs("pig-dsh", "") || !SupportsFileArgs("oh-my-pig", "") || SupportsFileArgs("claude", "/usr/bin/claude") {
+		t.Fatal("unexpected SupportsFileArgs result")
 	}
 }

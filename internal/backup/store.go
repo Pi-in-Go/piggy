@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/documents"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/documents"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
 	"github.com/google/uuid"
 )
 
@@ -21,7 +21,7 @@ import (
 var (
 	// SettingsDocument is persisted document `p4.backup.settings` ({enabled: bool}, initial false, checkpoint every write).
 	// Upstream: apps/p4/plugins/backup/store.ts:87-94.
-	SettingsDocument = mustDefineDocument(PluginID("settings"), documents.StateOptions{
+	SettingsDocument = mustDefineDocument(PluginID("settings"), documents.DocumentOptions{
 		Schema:         contracts.Obj(contracts.Prop("enabled", contracts.Bool())),
 		Version:        1,
 		Initial:        func() *delta.JsonObject { return delta.JsonObjectOf("enabled", false) },
@@ -31,7 +31,7 @@ var (
 
 	// CountsDocument is persisted document `p4.backup.counts` ({synced, retrying, paused, stopped}).
 	// Upstream: apps/p4/plugins/backup/store.ts:130-137.
-	CountsDocument = mustDefineDocument(PluginID("counts"), documents.StateOptions{
+	CountsDocument = mustDefineDocument(PluginID("counts"), documents.DocumentOptions{
 		Schema:  CountsSchema,
 		Version: 1,
 		Initial: func() *delta.JsonObject {
@@ -98,8 +98,8 @@ func mustDefineTable(name string, opts store.TableOptions) *store.TableDefinitio
 	return def
 }
 
-func mustDefineDocument(name string, opts documents.StateOptions) *documents.StateDefinition {
-	def, err := documents.DefineState(name, opts)
+func mustDefineDocument(name string, opts documents.DocumentOptions) *documents.DocumentDefinition {
+	def, err := documents.DefineDocument(name, opts)
 	if err != nil {
 		panic(fmt.Sprintf("backup: define document %s: %v", name, err))
 	}
@@ -129,8 +129,8 @@ func ServeBackupStore(h host.FacetHost, opts StoreOptions) error {
 		BackupStore,
 		host.LocalFactory(func(_ *delta.JsonObject, plain host.Self) (contracts.MembersImplementation, error) {
 			self := plain.(host.StoreSelf)
-			settingsDoc := self.State(SettingsDocument).(*documents.Singleton)
-			countsDoc := self.State(CountsDocument).(*documents.Singleton)
+			settingsDoc := self.Document(SettingsDocument).(*documents.Singleton)
+			countsDoc := self.Document(CountsDocument).(*documents.Singleton)
 			targetRows := self.Table(TargetTable)
 			sessionRows := self.Table(SessionsTable)
 

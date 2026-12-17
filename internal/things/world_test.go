@@ -1,10 +1,12 @@
 package things
 
 import (
+	"context"
 	"slices"
+	"sync"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 func openTestWorld(t *testing.T) (*World, *ThingKind, *ThingKind, int64) {
@@ -284,5 +286,94 @@ func TestDeclareRemoteContracts(t *testing.T) {
 	}
 	if rc.Workspace.Name != ContractWorkspace || rc.DefaultApp.Name != ContractDefaultApp || rc.MyMarks.Name != ContractMyMarks {
 		t.Fatalf("unexpected contract names: %+v", rc)
+	}
+}
+
+func TestMakeThingReleasesLockAroundMakingHookAndRevalidates(t *testing.T) {
+	w, err := OpenWorld(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	nearestKind, err := DefineThing("test.nearest", ThingDeclaration{
+		Version:  1,
+		Stacking: StackingNearest,
+		Makers:   MakersPeople,
+	})
+	if err != nil {
+		t.Fatalf("DefineThing: %v", err)
+	}
+
+	hookEntered := make(chan struct{}, 2)
+	releaseHook := make(chan struct{})
+	var retiredMu sync.Mutex
+	var retired []string
+	var callbackMu sync.Mutex
+	var callbackName string
+	w.RegisterKind(nearestKind, &KindHookSet{
+		Making: func(thingID, ws string, input any) error {
+			// Verify w.mu is not held by calling back into World.
+			if me, err := w.Me(PersonCaller(w.MachineOwner())); err == nil && me != nil {
+				callbackMu.Lock()
+				callbackName = me.Name
+				callbackMu.Unlock()
+			}
+			hookEntered <- struct{}{}
+			<-releaseHook
+			return nil
+		},
+		Deleted: func(thingID string) error {
+			retiredMu.Lock()
+			retired = append(retired, thingID)
+			retiredMu.Unlock()
+			return nil
+		},
+	})
+
+	owner := PersonCaller(w.MachineOwner())
+	pi := w.Pi()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	ids := make(chan string, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, err := w.MakeThing(owner, pi, nearestKind.Name, "Singleton", nil, Without{}, false)
+			if err != nil {
+				errs <- err
+				return
+			}
+			ids <- id
+		}()
+	}
+
+	<-hookEntered
+	<-hookEntered
+	close(releaseHook)
+	wg.Wait()
+	close(errs)
+	close(ids)
+
+	callbackMu.Lock()
+	gotName := callbackName
+	callbackMu.Unlock()
+	if gotName == "" {
+		t.Fatalf("expected Making hook callback into World.Me to succeed without deadlocking")
+	}
+	if len(ids) != 1 || len(errs) != 1 {
+		t.Fatalf("expected 1 success and 1 stacking error, got ids=%d errs=%d", len(ids), len(errs))
+	}
+	runner := NewJobRunner(w, nil)
+	if err := runner.RunPending(context.Background()); err != nil {
+		t.Fatalf("RunPending: %v", err)
+	}
+	retiredMu.Lock()
+	gotRetired := len(retired)
+	retiredMu.Unlock()
+	if gotRetired != 1 {
+		t.Fatalf("expected aborted concurrent MakeThing to enqueue JobRetire once, got %v", retired)
 	}
 }

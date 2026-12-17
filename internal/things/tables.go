@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/chord/sqlite"
-	sqlitenode "github.com/MichaelKinsy/PiG/chord/sqlite/node"
+	"github.com/Pi-in-Go/PiG/chord/sqlite"
+	sqlitenode "github.com/Pi-in-Go/PiG/chord/sqlite/node"
 )
 
 // All 18 SQLite tables and 3 column projections of apps/p4/plugins/things, with exact upstream

@@ -294,7 +294,7 @@ contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; te
 quote?: { messageId?: string; text: string };
 ```
 - `POST /api/attachments` (`multipart/form-data`, max 10 MiB, requires `Origin` or `Sec-Fetch-Site: same-origin` plus `guardMutation`) stores the file under `<dataDir>/attachments/` (cleaned on server start; refuses if no persistent data dir is configured). Unknown attachment IDs in `POST /api/chat/stream` are dropped.
-- **Note on image attachments:** Piggy invokes `pig` via CLI (`pig -p --mode json --no-stdin -- <prompt>`), which passes a plain text prompt argument only (no multimodal image payload channel). Uploaded attachments are passed as `[Attachment: <name> (<server-path>)]` file references, not inline images; image-vision rows remain blocked pending a PiG CLI multimodal stdin/file-image protocol.
+- **Note on image attachments:** For PiG harnesses (`pig`, `pig-*`, `oh-my-*-pig`), uploaded image attachments (`image/*`) are passed as `@<server-path>` positional `FileArgs` after `--` so PiG's `ProcessCLIFileArguments` loads them into multimodal vision content blocks, while `[Attachment: <name> (<server-path>)]` preserves file references for non-PiG harnesses and durable history.
 
 ### Workspace File Mutations, Git Worktrees & Projects
 ```ts
@@ -317,3 +317,22 @@ shell.connectProvider(secretKey: string, apiKey: string): Promise<void>; // POST
 shell.reloadServer(): Promise<any>;                                      // POST /api/plugins/apply (guardMutation) + refreshData
 ```
 - `POST /api/chat/shell` enforces `Content-Type: application/json`, `Origin`/`Sec-Fetch-Site: same-origin`, loopback-only execution unless `--allow-remote-terminal` is set, `resolveTerminalCWD` jail, `buildTerminalEnv()`, process-group kill on timeout (30 s default), 64 KiB output cap with `[output truncated]`, concurrency cap (4, excess returns `429`), and persists to the active durable conversation as a non-user `piggy.shell` entry.
+
+## 10. Streaming Telemetry, Todos, Compaction State & Management Routes (`#27`)
+
+### Stream Projections & Telemetry
+- `TokenUsage` includes optional `uncachedInput` and `totalPromptTokens`; `ChatMessage` includes measured `decodeMs` (from first output token to `message_end`) and `tps` (`output / (decodeMs/1000)`), and `ShellState.telemetry` surfaces `{ decodeMs, tps, cacheHitRate }`.
+- `ShellState.todos` projects `todos_update` events as well as `TodoWrite` / `todo_write` / `update_plan` tool calls.
+- `ShellState.compactionState` tracks `"queued" | "running" | "idle"` across `compaction_queued`, `compaction_start`, and `compaction` / `compaction_end` events.
+
+### Endpoints & Shell Helpers (all `AudienceOwner` + `guardMutation` on mutations)
+- **Remote invites:** `shell.createRemoteInvite(opts?)`, `shell.cancelRemoteInvite(id)`, `shell.listRemoteInvites(workspace?)` wrapping `/api/things/invites`.
+- **MCP & Skills:** `GET /api/mcp/servers` (secrets redacted), `POST /api/mcp/servers/:id/toggle`, `GET /api/skills` -> `shell.getMcpServers()`, `shell.listConnectors()`, `shell.toggleMcpServer()`, `shell.getSkills()`, `ShellState.{mcpServers, skills}`.
+- **Background runs & Logs:** `GET /api/runs`, `POST /api/chat/background`, `GET /api/logs`, `GET /api/logs/stream` -> `shell.listBackgroundJobs()`, `shell.backgroundRun()`, `shell.getLogs()`, `ShellState.backgroundJobs`.
+- **Preferences, Feedback, Schedules, Rewind, Resources, Config:**
+  - `GET/PUT /api/prefs` -> `shell.getNotificationPrefs()`, `shell.setNotificationPrefs()`
+  - `GET/POST /api/feedback` -> `shell.submitFeedback()`
+  - `GET/POST /api/schedules`, `DELETE /api/schedules/:id`, `POST /api/schedules/:id/run` -> `shell.listSchedules()`, `shell.saveSchedule()`, `shell.deleteSchedule()`, `shell.runScheduleNow()`
+  - `POST /api/durable/conversations/:id/rewind` -> `shell.editMessageRewind()`
+  - `GET /api/system/resources` -> `shell.getSystemResources()`, `ShellState.systemResources`
+  - `GET/PUT /api/config`, `POST /api/config/open` -> `shell.getConfigFile()`, `shell.openConfigFile()`, `shell.saveConfigFile()`

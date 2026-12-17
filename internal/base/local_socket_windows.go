@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/workers"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/workers"
 	"golang.org/x/sys/windows"
 )
 

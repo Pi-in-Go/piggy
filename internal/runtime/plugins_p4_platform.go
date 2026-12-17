@@ -496,7 +496,44 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ProvidersWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4ProvidersWebTS = `import {
+	defineFacet,
+	getShell,
+	registerInterfaceHeading,
+	registerTranslations,
+	registerView,
+	rewriteProviderAuthError,
+	t,
+} from "@piggy/app/v1/web";
+
+registerInterfaceHeading("p4.environments.model-provider", "Model providers");
+registerTranslations({
+	namespace: "p4.providers",
+	locale: "en",
+	messages: {
+		"providers.heading": "Model providers",
+		"providers.model": "Model",
+		"providers.chooseModel": "Choose a model",
+		"providers.loadingModels": "Loading models",
+		"providers.noneFound": "No models found.",
+		"providers.notAvailable": "Not available here",
+		"providers.noProviders": "No models here: a model provider in this workspace or above gives them",
+		"providers.noModels": "No models for this account.",
+		"providers.noModel": "No model",
+		"providers.thinking": "Thinking",
+		"providers.provider": "Provider",
+		"providers.status": "Status",
+		"providers.signedIn": "Signed in",
+		"providers.signInAgain": "Sign in again",
+		"providers.signingIn": "Signing in…",
+		"providers.noSignIn": "This provider has no sign-in here.",
+		"providers.tryAgain": "Try again",
+		"providers.cancel": "Cancel",
+		"providers.submit": "Save",
+		"providers.showSecret": "Show",
+		"providers.hideSecret": "Hide",
+	},
+});
 
 interface RoleSlot {
 	role: string;
@@ -704,7 +741,236 @@ export default defineFacet(() => {
 			fleetList.textContent = "Loading harness fleet...";
 			fleetList.style.cssText = "display:flex;flex-direction:column;gap:6px;color:var(--text-muted);";
 
-			wrap.append(header, defaultsCard, rolesCard, saveBar, fleetHeading, fleetList);
+			// Multi-step SignInForm guidance & API-key flow card (apps/p4/plugins/auth/sign-in-form.tsx, providers/sign-in-make.tsx).
+			const SIGNIN_PROVIDERS: ReadonlyArray<{ id: string; label: string; envVar: string; cliHint: string }> = [
+				{ id: "anthropic", label: "Anthropic", envVar: "ANTHROPIC_API_KEY", cliHint: "claude login or export ANTHROPIC_API_KEY" },
+				{ id: "openai", label: "OpenAI", envVar: "OPENAI_API_KEY", cliHint: "codex login or export OPENAI_API_KEY" },
+				{ id: "gemini", label: "Google Gemini", envVar: "GEMINI_API_KEY", cliHint: "gemini auth or export GEMINI_API_KEY" },
+				{ id: "openrouter", label: "OpenRouter", envVar: "OPENROUTER_API_KEY", cliHint: "export OPENROUTER_API_KEY" },
+				{ id: "deepseek", label: "DeepSeek", envVar: "DEEPSEEK_API_KEY", cliHint: "export DEEPSEEK_API_KEY" },
+				{ id: "xai", label: "xAI", envVar: "XAI_API_KEY", cliHint: "export XAI_API_KEY" },
+				{ id: "groq", label: "Groq", envVar: "GROQ_API_KEY", cliHint: "export GROQ_API_KEY" },
+				{ id: "mistral", label: "Mistral", envVar: "MISTRAL_API_KEY", cliHint: "export MISTRAL_API_KEY" },
+			];
+			const signInCard = document.createElement("div");
+			signInCard.className = "pg-signin-card";
+			signInCard.dataset.providersSignIn = SIGNIN_PROVIDERS[0].id;
+			const signInHead = document.createElement("div");
+			signInHead.className = "pg-ops-head";
+			const signInTitle = document.createElement("span");
+			signInTitle.className = "pg-ops-title";
+			signInTitle.textContent = "Provider Sign-In";
+			const signInStateBadge = document.createElement("span");
+			signInStateBadge.className = "pg-ops-badge";
+			signInStateBadge.textContent = "Ready";
+			signInHead.append(signInTitle, signInStateBadge);
+
+			const signInProvSel = document.createElement("select");
+			signInProvSel.className = "pg-ops-input";
+			signInProvSel.dataset.providersSignInProvider = "";
+			for (const sp of SIGNIN_PROVIDERS) {
+				const opt = document.createElement("option");
+				opt.value = sp.id;
+				opt.textContent = sp.label + " (" + sp.envVar + ")";
+				signInProvSel.append(opt);
+			}
+
+			const methodTabs = document.createElement("div");
+			methodTabs.className = "pg-signin-methods";
+			let signInMethod: "api_key" | "cli_oauth" = "api_key";
+			let signInAttemptState: "idle" | "working" | "done" | "ended" = "idle";
+			let signInMessage = "";
+			const apiKeyMethodBtn = document.createElement("button");
+			apiKeyMethodBtn.type = "button";
+			apiKeyMethodBtn.dataset.providersMethodItem = "api_key";
+			apiKeyMethodBtn.textContent = "API Key (Vault)";
+			const cliMethodBtn = document.createElement("button");
+			cliMethodBtn.type = "button";
+			cliMethodBtn.dataset.providersMethodItem = "cli_oauth";
+			cliMethodBtn.textContent = "CLI / OAuth Guidance";
+			methodTabs.append(apiKeyMethodBtn, cliMethodBtn);
+
+			const signInSteps = document.createElement("div");
+			signInSteps.className = "pg-signin-steps";
+			const signInStatus = document.createElement("div");
+			signInStatus.className = "pg-signin-status";
+			const signInKeyInput = document.createElement("input");
+			signInKeyInput.type = "password";
+			signInKeyInput.className = "pg-ops-input";
+			signInKeyInput.autocomplete = "new-password";
+			signInKeyInput.dataset.providersSecretInput = "";
+
+			const renderSignInForm = () => {
+				const chosen = SIGNIN_PROVIDERS.find((p) => p.id === signInProvSel.value) || SIGNIN_PROVIDERS[0];
+				signInCard.dataset.providersSignIn = chosen.id;
+				apiKeyMethodBtn.className = "pg-signin-method-btn" + (signInMethod === "api_key" ? " pg-signin-method-active" : "");
+				cliMethodBtn.className = "pg-signin-method-btn" + (signInMethod === "cli_oauth" ? " pg-signin-method-active" : "");
+				signInSteps.innerHTML = "";
+
+				const addStep = (num: number, content: HTMLElement | string) => {
+					const row = document.createElement("div");
+					row.className = "pg-signin-step";
+					const n = document.createElement("span");
+					n.className = "pg-signin-step-num";
+					n.textContent = String(num);
+					const body = document.createElement("div");
+					body.className = "pg-ops-row-main";
+					if (typeof content === "string") body.textContent = content;
+					else body.append(content);
+					row.append(n, body);
+					signInSteps.append(row);
+				};
+
+				if (signInMethod === "api_key") {
+					addStep(1, "Obtain an API key from " + chosen.label + " and store it encrypted in the AES-256-GCM vault under " + chosen.envVar + ".");
+					const promptBox = document.createElement("div");
+					promptBox.className = "pg-ops-list";
+					const promptLbl = document.createElement("span");
+					promptLbl.textContent = "Enter " + chosen.label + " API Key";
+					const inputRow = document.createElement("div");
+					inputRow.className = "pg-signin-input-row";
+					signInKeyInput.placeholder = "Paste " + chosen.envVar + " secret";
+					const showToggle = document.createElement("button");
+					showToggle.type = "button";
+					showToggle.className = "pg-ops-btn";
+					showToggle.dataset.providersSecretToggle = "";
+					showToggle.textContent = signInKeyInput.type === "password" ? "Show" : "Hide";
+					showToggle.onclick = () => {
+						signInKeyInput.type = signInKeyInput.type === "password" ? "text" : "password";
+						showToggle.textContent = signInKeyInput.type === "password" ? "Show" : "Hide";
+					};
+					inputRow.append(signInKeyInput, showToggle);
+					const submitKeyBtn = document.createElement("button");
+					submitKeyBtn.type = "button";
+					submitKeyBtn.className = "pg-ops-btn-primary";
+					submitKeyBtn.dataset.providersSignInSubmit = "";
+					submitKeyBtn.textContent = signInAttemptState === "working" ? "Signing in…" : "Save & Connect";
+					submitKeyBtn.disabled = signInAttemptState === "working";
+					submitKeyBtn.onclick = async () => {
+						const val = signInKeyInput.value.trim();
+						if (!val) {
+							signInAttemptState = "ended";
+							signInMessage = "API key is required.";
+							renderSignInForm();
+							return;
+						}
+						signInAttemptState = "working";
+						signInMessage = "Signing in…";
+						renderSignInForm();
+						try {
+							await apiJSON("/api/secrets", {
+								method: "POST",
+								body: JSON.stringify({ key: chosen.envVar, value: val }),
+							});
+							if (disposed) return;
+							signInKeyInput.value = "";
+							signInAttemptState = "done";
+							signInMessage = "Signed in · Stored " + chosen.envVar + " in encrypted vault.";
+							renderSignInForm();
+							void loadAll();
+						} catch (err) {
+							if (disposed) return;
+							const rw = rewriteProviderAuthError(chosen.label, String(err));
+							signInAttemptState = "ended";
+							signInMessage = rw.category !== "unknown" ? (rw.message + " " + rw.action) : String(err);
+							renderSignInForm();
+						}
+					};
+					promptBox.append(promptLbl, inputRow, submitKeyBtn);
+					addStep(2, promptBox);
+				} else {
+					addStep(1, "Authenticate via local CLI or shell environment: " + chosen.cliHint);
+					const checkBox = document.createElement("div");
+					checkBox.className = "pg-ops-row-actions";
+					const recheckBtn = document.createElement("button");
+					recheckBtn.type = "button";
+					recheckBtn.className = "pg-ops-btn-primary";
+					recheckBtn.textContent = "Re-check Environment & Models";
+					recheckBtn.onclick = async () => {
+						signInAttemptState = "working";
+						signInMessage = "Checking detected provider environment…";
+						renderSignInForm();
+						await loadAll();
+						if (!disposed) {
+							signInAttemptState = "done";
+							signInMessage = "Environment check refreshed for " + chosen.label + ".";
+							renderSignInForm();
+						}
+					};
+					checkBox.append(recheckBtn);
+					addStep(2, checkBox);
+				}
+
+				signInStateBadge.className = "pg-ops-badge " + (
+					signInAttemptState === "done"
+						? "pg-ops-badge-ok"
+						: signInAttemptState === "ended"
+							? "pg-ops-badge-err"
+							: signInAttemptState === "working"
+								? "pg-ops-badge-warn"
+								: ""
+				);
+				signInStateBadge.textContent =
+					signInAttemptState === "done"
+						? "Signed in"
+						: signInAttemptState === "working"
+							? "Signing in…"
+							: signInAttemptState === "ended"
+								? "Action needed"
+								: "Ready";
+				signInStatus.innerHTML = "";
+				if (signInMessage) {
+					const msgSpan = document.createElement("span");
+					msgSpan.textContent = signInMessage;
+					signInStatus.append(msgSpan);
+					if (signInAttemptState === "ended") {
+						const retryBtn = document.createElement("button");
+						retryBtn.type = "button";
+						retryBtn.className = "pg-ops-btn";
+						retryBtn.textContent = "Try again";
+						retryBtn.onclick = () => {
+							signInAttemptState = "idle";
+							signInMessage = "";
+							renderSignInForm();
+						};
+						signInStatus.append(" ", retryBtn);
+					}
+				}
+			};
+
+			apiKeyMethodBtn.onclick = () => {
+				signInMethod = "api_key";
+				signInAttemptState = "idle";
+				signInMessage = "";
+				renderSignInForm();
+			};
+			cliMethodBtn.onclick = () => {
+				signInMethod = "cli_oauth";
+				signInAttemptState = "idle";
+				signInMessage = "";
+				renderSignInForm();
+			};
+			signInProvSel.onchange = () => {
+				signInAttemptState = "idle";
+				signInMessage = "";
+				renderSignInForm();
+			};
+			signInCard.append(signInHead, signInProvSel, methodTabs, signInSteps, signInStatus);
+			renderSignInForm();
+
+			// Detected environment keys card (login-import / shell-env; booleans only, never secret values).
+			const detectedCard = document.createElement("div");
+			detectedCard.className = "pg-detected-card";
+			detectedCard.dataset.providersDetected = "";
+			const detectedHead = document.createElement("div");
+			detectedHead.textContent = t("detectedEnvTitle");
+			detectedHead.className = "pg-things-make-title";
+			const detectedList = document.createElement("div");
+			detectedList.className = "pg-detected-card";
+			detectedList.textContent = t("loading");
+			detectedCard.append(detectedHead, detectedList);
+
+			wrap.append(header, signInCard, defaultsCard, rolesCard, saveBar, detectedCard, fleetHeading, fleetList);
 			el.append(wrap);
 
 			let disposed = false;
@@ -768,12 +1034,56 @@ export default defineFacet(() => {
 
 			const loadAll = async () => {
 				setStatus("Loading providers...", "muted");
-				const [provRes, modelsRes, fleetRes] = await Promise.allSettled([
+				const [provRes, modelsRes, fleetRes, detectedRes] = await Promise.allSettled([
 					apiJSON("/api/providers"),
 					apiJSON("/api/models"),
 					apiJSON("/api/fleet"),
+					apiJSON("/api/providers/detected"),
 				]);
 				if (disposed) return;
+
+				detectedList.innerHTML = "";
+				if (detectedRes.status === "fulfilled" && Array.isArray(detectedRes.value?.providers)) {
+					for (const item of detectedRes.value.providers) {
+						const row = document.createElement("div");
+						row.className = "pg-detected-row";
+						row.dataset.detectedProvider = String(item.provider || "");
+						row.dataset.detectedEnv = String(item.envVar || "");
+						row.dataset.configured = item.configured ? "true" : "false";
+						const left = document.createElement("div");
+						const nameSpan = document.createElement("strong");
+						nameSpan.textContent = String(item.provider || "") + " ";
+						const envSpan = document.createElement("span");
+						envSpan.className = "pg-detected-env";
+						envSpan.textContent = String(item.envVar || "");
+						left.append(nameSpan, envSpan);
+						const rightActs = document.createElement("div");
+						rightActs.className = "pg-ops-row-actions";
+						const badge = document.createElement("span");
+						badge.className = "pg-detected-badge " + (item.configured ? "pg-detected-badge-on" : "pg-detected-badge-off");
+						badge.textContent = item.configured ? t("configured") : t("notConfigured");
+						const cfgBtn = document.createElement("button");
+						cfgBtn.type = "button";
+						cfgBtn.className = "pg-ops-btn";
+						cfgBtn.textContent = item.configured ? "Sign in again" : "Sign in";
+						cfgBtn.onclick = () => {
+							signInProvSel.value = String(item.provider || "anthropic");
+							signInMethod = "api_key";
+							signInAttemptState = "idle";
+							signInMessage = "";
+							renderSignInForm();
+							signInKeyInput.focus();
+						};
+						rightActs.append(badge, cfgBtn);
+						row.append(left, rightActs);
+						detectedList.append(row);
+					}
+				} else {
+					const note = document.createElement("div");
+					note.className = "pg-detected-env";
+					note.textContent = "Environment detection unavailable.";
+					detectedList.append(note);
+				}
 
 				let discoveredCount = 0;
 				if (modelsRes.status === "fulfilled" && modelsRes.value) {
@@ -876,7 +1186,8 @@ export default defineFacet(() => {
 					applyProvidersConfig(updated);
 					setStatus("Saved at " + new Date().toLocaleTimeString(), "ok");
 				} catch (err) {
-					setStatus("Save failed: " + String(err), "err");
+					const rw = rewriteProviderAuthError("provider", String(err));
+					setStatus(rw.category !== "unknown" ? (rw.message + " " + rw.action) : ("Save failed: " + String(err)), "err");
 				} finally {
 					if (!disposed) saveBtn.disabled = false;
 				}
@@ -918,7 +1229,19 @@ export default defineFacet((host) => {
 });
 `
 
-const p4SecretsWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4SecretsWebTS = `import { defineFacet, registerTranslations, registerView, rewriteProviderAuthError, getShell } from "@piggy/app/v1/web";
+
+registerTranslations({
+	namespace: "p4.secrets",
+	locale: "en",
+	messages: {
+		"secrets.itemMissing": "The saved value is no longer available.",
+		"secrets.keyMissing": "The saved value can no longer be unlocked.",
+		"secrets.accessDenied": "You do not have access to this saved value.",
+		"secrets.vaultFailed": "The saved value could not be accessed. Try again.",
+		"secrets.changed": "The saved value changed. Try again.",
+	},
+});
 
 interface SecretEntry {
 	key: string;
@@ -1126,7 +1449,8 @@ export default defineFacet(() => {
 								setStatus("Deleted " + item.key, "ok");
 								await loadSecrets();
 							} catch (err) {
-								setStatus("Delete failed: " + String(err), "err");
+								const rw = rewriteProviderAuthError(item.key, String(err));
+								setStatus(rw.category !== "unknown" ? (rw.message + " " + rw.action) : ("Delete failed: " + String(err)), "err");
 								if (!disposed) delBtn.disabled = false;
 							}
 						};
@@ -1178,7 +1502,8 @@ export default defineFacet(() => {
 					setStatus("Saved " + key, "ok");
 					await loadSecrets();
 				} catch (err) {
-					setStatus("Save failed: " + String(err), "err");
+					const rw = rewriteProviderAuthError(key, String(err));
+					setStatus(rw.category !== "unknown" ? (rw.message + " " + rw.action) : ("Save failed: " + String(err)), "err");
 				} finally {
 					if (!disposed) saveBtn.disabled = false;
 				}
@@ -1220,7 +1545,20 @@ export default defineFacet((host) => {
 });
 `
 
-const p4SignInWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4SignInWebTS = `import { defineFacet, registerTranslations, registerView, getShell } from "@piggy/app/v1/web";
+
+registerTranslations({
+	namespace: "p4.sign-in",
+	locale: "en",
+	messages: {
+		"signInVia.owner": "Owner link",
+		"signInVia.invite": "Invite link",
+		"signIn.signingIn": "Signing in…",
+		"signIn.linkUsed": "This link is used up or expired.",
+		"signIn.yourName": "Your name",
+		"signIn.join": "Join",
+	},
+});
 
 export default defineFacet(() => {
 	return registerView({

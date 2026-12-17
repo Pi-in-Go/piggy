@@ -2129,4 +2129,37 @@ export const OPENCODE_SKIN_CSS = `
     height: 58px;
   }
 }
+[data-skin="opencode.app"] .oc-session-fork-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+[data-skin="opencode.app"] .oc-session-fork-btn:hover {
+  color: var(--v2-text-text-base);
+  border-color: var(--v2-border-border-strong);
+}
+[data-skin="opencode.app"] .oc-chip-btn[data-active="true"] {
+  border-color: var(--v2-border-border-strong);
+  color: var(--v2-text-text-accent);
+}
+[data-skin="opencode.app"] .oc-open-project-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+}
+[data-skin="opencode.app"] .oc-open-project-form .oc-select {
+  flex: 1;
+  min-width: 0;
+}
 `;

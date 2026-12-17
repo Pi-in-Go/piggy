@@ -6,13 +6,13 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
-	"github.com/MichaelKinsy/PiG/chord/next/state"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/chord/next/state"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
@@ -247,7 +247,7 @@ func ServeBuiltInKind(
 			return host.Expose(state.NewConstant(host.Allow(delta.JsonObjectOf(
 				"caller", callerObj,
 				"name", mpt.Name,
-				"granted", []any{"authorize", "signInAgain", "use", "manage"},
+				"granted", []any{"use", "manage"},
 			)))), nil
 		}
 		var caller things.Caller
@@ -269,14 +269,10 @@ func ServeBuiltInKind(
 			}
 			return host.Expose(state.NewConstant(host.Deny(reason))), nil
 		}
-		granted := make([]any, 0, 4)
+		granted := make([]any, 0, 2)
 		for _, t := range dec.Admitted.Granted {
 			switch t {
-			case "use":
-				granted = append(granted, "use", "authorize")
-			case "manage":
-				granted = append(granted, "manage", "signInAgain")
-			case "authorize", "signInAgain":
+			case "use", "manage":
 				granted = append(granted, t)
 			}
 		}
@@ -601,7 +597,7 @@ func serveSessionModels(h host.FacetHost, opts ServerFacetOptions) error {
 			return host.Expose(state.NewConstant(host.Deny("providers: not let in on this session's agent", Message("notInSession")))), nil
 		}
 		if parsed.Kind == "server" || (parsed.Kind == "worker" && parsed.Session == session) {
-			return host.Expose(state.NewConstant(host.Allow(delta.JsonObjectOf("granted", []any{"definition", "list"})))), nil
+			return host.Expose(state.NewConstant(host.Allow(delta.JsonObjectOf("granted", []any{"worker"})))), nil
 		}
 		ref := self.Get(base.SessionAccess, delta.JsonObjectOf(
 			"session", string(session),

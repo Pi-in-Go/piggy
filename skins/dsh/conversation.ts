@@ -419,7 +419,10 @@ function renderComposer(
   store: DshStore,
   isHero: boolean
 ): HTMLElement {
-  const pending = shellState.pendingRequests || [];
+  const pending =
+    typeof shell.getPendingRequests === "function"
+      ? shell.getPendingRequests()
+      : shellState.pendingRequests || [];
   if (!isHero && pending.length > 0) {
     return renderTakeoverCard(pending[0], shell, store);
   }
@@ -435,11 +438,23 @@ function renderComposer(
   const card = document.createElement("div");
   card.className = "dsh-composer-card";
   card.setAttribute("data-dsh-rounded", "");
+  if (ui.composerShellMode) {
+    card.dataset.shellMode = "true";
+  }
   if (!hasWorkspace && isHero) {
     card.dataset.noWorkspace = "true";
     card.onclick = () => {
       const cwd = window.prompt("Choose workspace directory:", "");
-      if (cwd && cwd.trim()) shell.setState({ cwd: cwd.trim() });
+      if (cwd && cwd.trim()) {
+        const trimmed = cwd.trim();
+        if (typeof shell.selectProject === "function") {
+          void shell.selectProject(trimmed).catch((err: unknown) => {
+            store.showToast(err instanceof Error ? err.message : "Failed to switch workspace");
+          });
+        } else {
+          shell.setState({ cwd: trimmed });
+        }
+      }
     };
   }
 
@@ -504,6 +519,37 @@ function renderComposer(
           void shell.compactSession(shellState.activeDurableId!);
           store.set({ triggerMode: null });
           store.showToast("Compaction requested");
+        },
+      });
+    }
+    if (typeof shell.runShellCommand === "function") {
+      slashItems.push({
+        label: "/shell",
+        detail: "Toggle local shell command mode (!)",
+        run: () => {
+          store.set((prev) => ({ composerShellMode: !prev.composerShellMode, triggerMode: null }));
+        },
+      });
+    }
+    if (typeof shell.connectProvider === "function") {
+      slashItems.push({
+        label: "/connect",
+        detail: "Connect provider API key",
+        run: () => store.set({ settingsOpen: true, settingsSection: "models", triggerMode: null }),
+      });
+    }
+    if (typeof shell.reloadServer === "function") {
+      slashItems.push({
+        label: "/reload",
+        detail: "Reload server configuration",
+        run: () => {
+          store.set({ triggerMode: null });
+          void shell
+            .reloadServer()
+            .then(() => store.showToast("Server reloaded"))
+            .catch((err: unknown) => {
+              store.showToast(err instanceof Error ? err.message : "Failed to reload server");
+            });
         },
       });
     }
@@ -711,14 +757,39 @@ function renderComposer(
   ta.value = draftVal;
   ta.placeholder = !hasWorkspace
     ? "Choose a workspace to start"
-    : isHero
-      ? "Describe what you want to build, / commands, @ files"
-      : "Message or run a task, / commands, @ files";
+    : ui.composerShellMode
+      ? "Run local shell command... (Esc to exit shell mode)"
+      : isHero
+        ? "Describe what you want to build, / commands, @ files"
+        : "Message or run a task, / commands, @ files";
   ta.setAttribute("aria-label", "Message composer");
 
   const doSend = (complementary = false) => {
-    const text = ta.value.trim();
+    const raw = ta.value.trim();
     const curUi = store.get();
+    if ((curUi.composerShellMode || raw.startsWith("!")) && typeof shell.runShellCommand === "function") {
+      const cmd = raw.startsWith("!") ? raw.slice(1).trim() : raw;
+      if (!cmd) return;
+      store.set({
+        forceBlankHero: false,
+        drafts: { ...curUi.drafts, [draftKey]: "" },
+        promptHistory: raw ? [...curUi.promptHistory, raw] : curUi.promptHistory,
+        historyIndex: -1,
+        triggerMode: null,
+      });
+      void shell
+        .runShellCommand(cmd, { cwd: shellState.cwd || undefined })
+        .then((res) => {
+          if (res && typeof res.exitCode === "number" && res.exitCode !== 0) {
+            store.showToast(`Shell exited with status ${res.exitCode}`);
+          }
+        })
+        .catch((err: unknown) => {
+          store.showToast(err instanceof Error ? err.message : "Shell command failed");
+        });
+      return;
+    }
+    const text = raw;
     const readyAttachments = curUi.pendingAttachments
       .filter((a) => a.status === "ready")
       .map((a) => ({ id: a.id, name: a.name, path: a.path, mime: a.mime }));
@@ -777,7 +848,13 @@ function renderComposer(
   };
 
   ta.onkeydown = (ev) => {
-    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
+    if (ev.key === "!" && ta.value === "" && !ui.composerShellMode && typeof shell.runShellCommand === "function") {
+      ev.preventDefault();
+      store.set({ composerShellMode: true });
+    } else if (ev.key === "Escape" && ui.composerShellMode && !ui.triggerMode) {
+      ev.preventDefault();
+      store.set({ composerShellMode: false });
+    } else if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
       ev.preventDefault();
       doSend(true);
     } else if (ev.key === "Enter" && !ev.shiftKey) {
@@ -812,6 +889,21 @@ function renderComposer(
     store.set({ triggerMode: ui.triggerMode === "/" ? null : "/" });
   };
   leftTools.appendChild(addBtn);
+  if (typeof shell.runShellCommand === "function") {
+    const shToggle = document.createElement("button");
+    shToggle.type = "button";
+    shToggle.className = "dsh-mode-badge";
+    shToggle.dataset.active = ui.composerShellMode ? "true" : "false";
+    shToggle.setAttribute("data-dsh-shell-toggle", "true");
+    shToggle.setAttribute("aria-label", "Toggle shell mode");
+    shToggle.setAttribute("aria-pressed", String(ui.composerShellMode));
+    shToggle.innerHTML = `${svgIcon("terminal", 12)}<span>Shell</span>`;
+    shToggle.onclick = (ev) => {
+      ev.stopPropagation();
+      store.set({ composerShellMode: !ui.composerShellMode });
+    };
+    leftTools.appendChild(shToggle);
+  }
   toolbar.appendChild(leftTools);
 
   const rightTools = document.createElement("div");
@@ -1271,7 +1363,8 @@ export function renderConversation(
 ): void {
   const ui = store.get();
   const messages = shellState.messages || [];
-  const isBlank = ui.forceBlankHero || messages.length === 0;
+  const isLoading = Boolean(shellState.loadingSession);
+  const isBlank = !isLoading && (ui.forceBlankHero || messages.length === 0);
 
   // 1. 76px Header (or 44px blank header)
   const header = document.createElement("header");
@@ -1437,6 +1530,8 @@ export function renderConversation(
       menu.className = "dsh-menu dsh-ws-picker-menu";
       menu.setAttribute("role", "menu");
       for (const proj of ui.projects) {
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "dsh-ws-picker-row";
         const mi = document.createElement("button");
         mi.type = "button";
         mi.className = "dsh-menu-item";
@@ -1452,7 +1547,34 @@ export function renderConversation(
             shell.setState({ cwd: proj.path });
           }
         };
-        menu.appendChild(mi);
+        rowWrap.appendChild(mi);
+        if (typeof shell.removeProject === "function" && proj.path !== shellState.cwd) {
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "dsh-icon-btn dsh-danger-btn";
+          rmBtn.setAttribute("data-dsh-remove-project", proj.path);
+          rmBtn.setAttribute("aria-label", `Remove ${proj.name || proj.path}`);
+          rmBtn.title = "Remove recent project";
+          rmBtn.innerHTML = svgIcon("close", 12);
+          rmBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            void shell
+              .removeProject(proj.path)
+              .then(() =>
+                typeof shell.listProjects === "function"
+                  ? shell.listProjects().then((projects) => {
+                      if (Array.isArray(projects)) store.set({ projects });
+                    })
+                  : Promise.resolve()
+              )
+              .then(() => store.showToast(`Removed ${proj.name || basenameOf(proj.path)}`))
+              .catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Failed to remove project");
+              });
+          };
+          rowWrap.appendChild(rmBtn);
+        }
+        menu.appendChild(rowWrap);
       }
       const customBtn = document.createElement("button");
       customBtn.type = "button";
@@ -1505,10 +1627,26 @@ export function renderConversation(
       if (startedText) {
         asideHtml += `<div class="dsh-aside-row" data-dsh-session-started="true">${svgIcon("clock", 14)}<span>Started ${escapeHtml(startedText)}</span></div>`;
       }
-      if (shellState.parentSessionId) {
-        asideHtml += `<div class="dsh-aside-row" data-dsh-parent-session="true">${svgIcon("branch", 14)}<span>Forked from ${escapeHtml(shellState.parentSessionId.slice(0, 12))}</span></div>`;
-      }
       aside.innerHTML = asideHtml;
+      if (shellState.parentSessionId) {
+        const parentRow = document.createElement("div");
+        parentRow.className = "dsh-aside-row";
+        parentRow.setAttribute("data-dsh-parent-session", "true");
+        if (typeof shell.selectDurableConversation === "function") {
+          const parentBtn = document.createElement("button");
+          parentBtn.type = "button";
+          parentBtn.className = "dsh-aside-link-btn";
+          parentBtn.setAttribute("data-dsh-open-parent", "true");
+          parentBtn.innerHTML = `${svgIcon("branch", 14)}<span>Forked from ${escapeHtml(shellState.parentSessionId.slice(0, 12))}</span>`;
+          parentBtn.onclick = () => {
+            void shell.selectDurableConversation(shellState.parentSessionId!);
+          };
+          parentRow.appendChild(parentBtn);
+        } else {
+          parentRow.innerHTML = `${svgIcon("branch", 14)}<span>Forked from ${escapeHtml(shellState.parentSessionId.slice(0, 12))}</span>`;
+        }
+        aside.appendChild(parentRow);
+      }
       if (ui.worktrees.length > 0 || typeof shell.createWorktree === "function") {
         const wtHead = document.createElement("div");
         wtHead.className = "dsh-aside-title dsh-aside-subhead";
@@ -1529,6 +1667,30 @@ export function renderConversation(
               });
             };
             wtRow.appendChild(openWtBtn);
+          }
+          if (typeof shell.removeWorktree === "function" && wt.path !== shellState.cwd && !wt.bare) {
+            const rmWtBtn = document.createElement("button");
+            rmWtBtn.type = "button";
+            rmWtBtn.className = "dsh-aside-mini-btn dsh-danger-btn";
+            rmWtBtn.setAttribute("data-dsh-remove-worktree", wt.path);
+            rmWtBtn.textContent = "Remove";
+            rmWtBtn.onclick = () => {
+              if (!window.confirm(`Remove worktree "${wt.path}"?`)) return;
+              void shell
+                .removeWorktree(wt.path, { cwd: shellState.cwd || undefined })
+                .then(() =>
+                  typeof shell.listWorktrees === "function"
+                    ? shell.listWorktrees(shellState.cwd || undefined).then((worktrees) => {
+                        if (Array.isArray(worktrees)) store.set({ worktrees });
+                      })
+                    : Promise.resolve()
+                )
+                .then(() => store.showToast(`Removed worktree ${basenameOf(wt.path)}`))
+                .catch((err: unknown) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to remove worktree");
+                });
+            };
+            wtRow.appendChild(rmWtBtn);
           }
           aside.appendChild(wtRow);
         }
@@ -1558,7 +1720,45 @@ export function renderConversation(
     const col = document.createElement("div");
     col.className = "dsh-chat-column";
 
+    if (isLoading && messages.length === 0) {
+      const loadEl = document.createElement("div");
+      loadEl.className = "dsh-loading-state";
+      loadEl.setAttribute("data-dsh-loading-session", "true");
+      loadEl.textContent = "Loading session…";
+      col.appendChild(loadEl);
+    }
+
     for (const msg of messages) {
+      if (msg.kind === "shell") {
+        const shCard = document.createElement("div");
+        shCard.className = "dsh-shell-card";
+        shCard.setAttribute("data-dsh-shell-card", "true");
+        const lines = (msg.content || "").split("\n");
+        const cmdLine = (lines[0] || "").replace(/^\$\s*/, "");
+        const outBody = lines.slice(1).join("\n");
+        const shHead = document.createElement("div");
+        shHead.className = "dsh-shell-card-head";
+        shHead.innerHTML = `<span class="dsh-shell-card-cmd">${svgIcon("terminal", 14)}<span>$ ${escapeHtml(cmdLine)}</span></span>`;
+        const copyShBtn = document.createElement("button");
+        copyShBtn.type = "button";
+        copyShBtn.className = "dsh-tail-btn";
+        copyShBtn.setAttribute("aria-label", "Copy shell output");
+        copyShBtn.innerHTML = svgIcon("copy", 13);
+        copyShBtn.onclick = () => {
+          void navigator.clipboard?.writeText(msg.content || "");
+          store.showToast("Shell output copied");
+        };
+        shHead.appendChild(copyShBtn);
+        shCard.appendChild(shHead);
+        if (outBody) {
+          const outPre = document.createElement("pre");
+          outPre.className = "dsh-shell-card-out";
+          outPre.textContent = outBody;
+          shCard.appendChild(outPre);
+        }
+        col.appendChild(shCard);
+        continue;
+      }
       if (msg.kind === "error") {
         const errRow = document.createElement("div");
         errRow.className = "dsh-error-row";
@@ -1617,6 +1817,24 @@ export function renderConversation(
           store.showToast("Copied to clipboard");
         };
         meta.appendChild(copyBtn);
+        if (shellState.activeDurableId && msg.entryId && typeof shell.revertTurn === "function") {
+          const revBtn = document.createElement("button");
+          revBtn.type = "button";
+          revBtn.className = "dsh-tail-btn";
+          revBtn.setAttribute("data-dsh-revert-btn", "true");
+          revBtn.setAttribute("aria-label", "Revert to this turn");
+          revBtn.title = "Revert conversation to this turn";
+          revBtn.innerHTML = svgIcon("branch", 13);
+          revBtn.onclick = () => {
+            void shell
+              .revertTurn(shellState.activeDurableId!, msg.entryId!)
+              .then(() => store.showToast("Reverted to turn"))
+              .catch((err: unknown) => {
+                store.showToast(err instanceof Error ? err.message : "Failed to revert turn");
+              });
+          };
+          meta.appendChild(revBtn);
+        }
         uRow.appendChild(meta);
         col.appendChild(uRow);
       } else {
@@ -1701,6 +1919,24 @@ export function renderConversation(
           store.showToast("Response copied");
         };
         tail.appendChild(copyBtn);
+
+        if (msg.content && msg.content.trim()) {
+          const quoteBtn = document.createElement("button");
+          quoteBtn.type = "button";
+          quoteBtn.className = "dsh-tail-btn";
+          quoteBtn.setAttribute("data-dsh-quote-btn", "true");
+          quoteBtn.setAttribute("aria-label", "Quote in composer");
+          quoteBtn.title = "Quote selection or response into composer";
+          quoteBtn.innerHTML = svgIcon("share", 14);
+          quoteBtn.onclick = () => {
+            const sel = (window.getSelection()?.toString() || "").trim();
+            const snippet = sel || (msg.content || "").split("\n").slice(0, 4).join("\n").trim();
+            if (!snippet) return;
+            store.set({ pendingQuote: { messageId: msg.id || msg.entryId, text: snippet } });
+            store.showToast("Quoted into composer");
+          };
+          tail.appendChild(quoteBtn);
+        }
 
         if (shellState.activeDurableId && (msg.entryId || typeof shell.forkSession === "function")) {
           const forkBtn = document.createElement("button");

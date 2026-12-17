@@ -76,6 +76,8 @@ func Run(args []string, defaultDesktop func([]string) int) int {
 		return RunHarnesses()
 	case "sessions":
 		return RunSessions(args[1:])
+	case "eat", "migrate":
+		return RunEat(args[1:])
 	case "version", "--version", "-v":
 		fmt.Printf("piggy %s\n", server.Version)
 		return 0
@@ -108,6 +110,7 @@ Usage:
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
   piggy apply   [--pi default | --dir PATH]                                Build changed plugins and roll out
   piggy list                                                               List Pis on this machine
+  piggy eat     <p4|legacy|PATH> [--dry-run] [--yes]                       Import portable state from upstream ~/.pi/p4 or ~/.pig/piggy
   piggy harnesses                                                          List discovered pig-* harness binaries
   piggy sessions [--limit 40]                                              List discovered multi-harness sessions
   piggy --version                                                          Print piggy version
@@ -129,6 +132,7 @@ Usage:
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
   piggy apply   [--pi default | --dir PATH]                                Build changed plugins and roll out
   piggy list                                                               List Pis on this machine
+  piggy eat     <p4|legacy|PATH> [--dry-run] [--yes]                       Import portable state from upstream ~/.pi/p4 or ~/.pig/piggy
   piggy harnesses                                                          List discovered pig-* harness binaries
   piggy sessions [--limit 40]                                              List discovered multi-harness sessions
   piggy --version                                                          Print piggy version
@@ -182,14 +186,6 @@ func (t *targetFlags) resolve() (piName, dataDir string, err error) {
 	}
 	if pi == "" {
 		pi = base.DefaultPi
-	}
-	// Respect PIGGY_HOME when set (for Piggy tests/overrides), else ~/.pi/p4/<name>.
-	if envHome := strings.TrimSpace(os.Getenv("PIGGY_HOME")); envHome != "" {
-		abs, err := filepath.Abs(filepath.Join(envHome, pi))
-		if err != nil {
-			return "", "", err
-		}
-		return pi, abs, nil
 	}
 	d, err := base.DataDirOf(base.PiChoice{Pi: pi})
 	if err != nil {
@@ -759,7 +755,7 @@ func RunStatus(args []string) int {
 	return 0
 }
 
-// RunList lists all named Pis under ~/.pi/p4/ that have started at least once
+// RunList lists all named Pis under PisRoot ($PIGGY_HOME or ~/.piggy/) that have started at least once
 // (apps/p4/src/bin.ts:349).
 func RunList(args []string) int {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
@@ -785,7 +781,7 @@ func RunList(args []string) int {
 		}
 	}
 	if len(rows) == 0 {
-		fmt.Printf("no Pi yet: `p4` starts the default one (%s)\n", base.DefaultPi)
+		fmt.Printf("no Pi yet: `piggy` starts the default one (%s)\n", base.DefaultPi)
 		return 0
 	}
 

@@ -1,7 +1,7 @@
 package things
 
 import (
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // Chord contract names and registry names matching upstream apps/p4/plugins/things exactly.
@@ -84,13 +84,20 @@ type RemoteContracts struct {
 
 // DeclareRemoteContracts builds the Chord remote contract handles for the core Things contracts.
 func DeclareRemoteContracts() (*RemoteContracts, error) {
+	msgPtr := func(key MessageKey) *contracts.MessageData {
+		m := Message(key)
+		return &m
+	}
+
 	defaultApp, err := contracts.Remote(ContractDefaultApp, contracts.RemoteDeclaration{
 		Version:     1,
 		Params:      contracts.Params{},
 		HostAddress: serverHostAddress,
 		State:       []contracts.RemoteStateEntry{contracts.StateEntry("app", contracts.Union([]contracts.Schema{contracts.Str(), contracts.Nul()}))},
-		Methods:     []contracts.RemoteMethodEntry{contracts.Meth("setApp", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("app", contracts.Str())), contracts.Nul())))},
-		Flags:       []contracts.FlagEntry{contracts.Flag("set", Message(MsgTickSetHome))},
+		Methods:     []contracts.RemoteMethodEntry{contracts.Meth("setApp", contracts.NewMethod(contracts.Obj(contracts.Prop("app", contracts.Str())), contracts.Nul()))},
+		Ticks: []contracts.TickEntry{
+			contracts.Tick("set", contracts.TickDeclaration{Label: msgPtr(MsgTickSetHome), Gives: []string{"setApp"}}),
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -151,12 +158,14 @@ func DeclareRemoteContracts() (*RemoteContracts, error) {
 			)),
 		},
 		Methods: []contracts.RemoteMethodEntry{
-			contracts.Meth("renamePerson", contracts.NewGrantable(contracts.NewMethod(
+			contracts.Meth("renamePerson", contracts.NewMethod(
 				contracts.Obj(contracts.Prop("name", contracts.Str(contracts.Min(1), contracts.Max(200)))),
 				contracts.Nul(),
-			))),
+			)),
 		},
-		Flags: []contracts.FlagEntry{contracts.Flag("rename", Message(MsgTickRename))},
+		Ticks: []contracts.TickEntry{
+			contracts.Tick("rename", contracts.TickDeclaration{Label: msgPtr(MsgTickRename), Gives: []string{"renamePerson"}}),
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -173,10 +182,12 @@ func DeclareRemoteContracts() (*RemoteContracts, error) {
 			)),
 		},
 		Methods: []contracts.RemoteMethodEntry{
-			contracts.Meth("addMember", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("person", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("removeMember", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("person", contracts.Str())), contracts.Nul()))),
+			contracts.Meth("addMember", contracts.NewMethod(contracts.Obj(contracts.Prop("person", contracts.Str())), contracts.Nul())),
+			contracts.Meth("removeMember", contracts.NewMethod(contracts.Obj(contracts.Prop("person", contracts.Str())), contracts.Nul())),
 		},
-		Flags: []contracts.FlagEntry{contracts.Flag("change", Message(MsgTickChange))},
+		Ticks: []contracts.TickEntry{
+			contracts.Tick("change", contracts.TickDeclaration{Label: msgPtr(MsgTickChange), Gives: []string{"addMember", "removeMember"}}),
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -194,40 +205,40 @@ func DeclareRemoteContracts() (*RemoteContracts, error) {
 				contracts.Prop("kind", contracts.Str()),
 				contracts.Prop("parent", contracts.Str()),
 			)),
-			contracts.StateEntry("makes", contracts.NewGrantable(contracts.Arr(contracts.Str()))),
+			contracts.StateEntry("makes", contracts.Arr(contracts.Str())),
 		},
 		Methods: []contracts.RemoteMethodEntry{
-			contracts.Meth("makeThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("kind", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Obj(contracts.Prop("thing", contracts.Str()))))),
-			contracts.Meth("makeWorkspace", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("kind", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Obj(contracts.Prop("workspace", contracts.Str()))))),
-			contracts.Meth("linkThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("unlinkThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str())), contracts.Obj(contracts.Prop("kind", contracts.OneOf("removed", "deleted")))))),
-			contracts.Meth("moveThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("from", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("archiveWorkspace", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("archived", contracts.Bool())), contracts.Obj(contracts.Prop("archived", contracts.Bool()))))),
-			contracts.Meth("removeWorkspace", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("moveWorkspace", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("to", contracts.Str())), contracts.Obj(contracts.Prop("members", contracts.Int()), contracts.Prop("ticks", contracts.Int()), contracts.Prop("invites", contracts.Int()))))),
-			contracts.Meth("hideThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("shown", contracts.Bool())), contracts.Nul()))),
-			contracts.Meth("setShowsThings", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("shown", contracts.Bool())), contracts.Nul()))),
-			contracts.Meth("renameThing", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("setView", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("view", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("renameWorkspace", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("setWorkspaceView", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("view", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("putIn", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("takeOut", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("hideParty", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str()), contracts.Prop("shown", contracts.Bool())), contracts.Nul()))),
-			contracts.Meth("setShowsPeople", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("shown", contracts.Bool())), contracts.Nul()))),
-			contracts.Meth("makeGroup", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("name", contracts.Str())), contracts.Str()))),
-			contracts.Meth("invite", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("role", contracts.OneOf("member", "guest"))), contracts.Obj(contracts.Prop("url", contracts.Str()))))),
-			contracts.Meth("setTick", contracts.NewGrantable(contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("tick", contracts.Str())), contracts.Nul()))),
-			contracts.Meth("putGuestsBack", contracts.NewGrantable(contracts.NewMethod(contracts.Nul(), contracts.Nul()))),
+			contracts.Meth("makeThing", contracts.NewMethod(contracts.Obj(contracts.Prop("kind", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Obj(contracts.Prop("thing", contracts.Str())))),
+			contracts.Meth("makeWorkspace", contracts.NewMethod(contracts.Obj(contracts.Prop("kind", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Obj(contracts.Prop("workspace", contracts.Str())))),
+			contracts.Meth("linkThing", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str())), contracts.Nul())),
+			contracts.Meth("unlinkThing", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str())), contracts.Obj(contracts.Prop("kind", contracts.OneOf("removed", "deleted"))))),
+			contracts.Meth("moveThing", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("from", contracts.Str())), contracts.Nul())),
+			contracts.Meth("archiveWorkspace", contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("archived", contracts.Bool())), contracts.Obj(contracts.Prop("archived", contracts.Bool())))),
+			contracts.Meth("removeWorkspace", contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str())), contracts.Nul())),
+			contracts.Meth("moveWorkspace", contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("to", contracts.Str())), contracts.Obj(contracts.Prop("members", contracts.Int()), contracts.Prop("ticks", contracts.Int()), contracts.Prop("invites", contracts.Int())))),
+			contracts.Meth("hideThing", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("shown", contracts.Bool())), contracts.Nul())),
+			contracts.Meth("setShowsThings", contracts.NewMethod(contracts.Obj(contracts.Prop("shown", contracts.Bool())), contracts.Nul())),
+			contracts.Meth("renameThing", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Nul())),
+			contracts.Meth("setView", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("view", contracts.Str())), contracts.Nul())),
+			contracts.Meth("renameWorkspace", contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("name", contracts.Str())), contracts.Nul())),
+			contracts.Meth("setWorkspaceView", contracts.NewMethod(contracts.Obj(contracts.Prop("workspace", contracts.Str()), contracts.Prop("view", contracts.Str())), contracts.Nul())),
+			contracts.Meth("putIn", contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str())), contracts.Nul())),
+			contracts.Meth("takeOut", contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str())), contracts.Nul())),
+			contracts.Meth("hideParty", contracts.NewMethod(contracts.Obj(contracts.Prop("partyKey", contracts.Str()), contracts.Prop("shown", contracts.Bool())), contracts.Nul())),
+			contracts.Meth("setShowsPeople", contracts.NewMethod(contracts.Obj(contracts.Prop("shown", contracts.Bool())), contracts.Nul())),
+			contracts.Meth("makeGroup", contracts.NewMethod(contracts.Obj(contracts.Prop("name", contracts.Str())), contracts.Str())),
+			contracts.Meth("invite", contracts.NewMethod(contracts.Obj(contracts.Prop("role", contracts.OneOf("member", "guest"))), contracts.Obj(contracts.Prop("url", contracts.Str())))),
+			contracts.Meth("setTick", contracts.NewMethod(contracts.Obj(contracts.Prop("thing", contracts.Str()), contracts.Prop("tick", contracts.Str())), contracts.Nul())),
+			contracts.Meth("putGuestsBack", contracts.NewMethod(contracts.Nul(), contracts.Nul())),
 		},
-		Flags: []contracts.FlagEntry{
-			contracts.Flag(TickPresent, Message(MsgTickPresent)),
-			contracts.Flag(TickMake, Message(MsgTickMake)),
-			contracts.Flag(TickLink, Message(MsgTickLink)),
-			contracts.Flag(TickHide, Message(MsgTickHide)),
-			contracts.Flag(TickRename, Message(MsgTickRename)),
-			contracts.Flag(TickManagePeople, Message(MsgTickManagePeople)),
-			contracts.Flag(TickManageTicks, Message(MsgTickManageTicks)),
+		Ticks: []contracts.TickEntry{
+			contracts.Tick(TickPresent, contracts.TickDeclaration{Label: msgPtr(MsgTickPresent)}),
+			contracts.Tick(TickMake, contracts.TickDeclaration{Label: msgPtr(MsgTickMake), Gives: []string{"makes", "makeThing", "makeWorkspace"}}),
+			contracts.Tick(TickLink, contracts.TickDeclaration{Label: msgPtr(MsgTickLink), Gives: []string{"linkThing", "unlinkThing", "moveThing", "archiveWorkspace", "removeWorkspace", "moveWorkspace"}}),
+			contracts.Tick(TickHide, contracts.TickDeclaration{Label: msgPtr(MsgTickHide), Gives: []string{"hideThing", "setShowsThings"}}),
+			contracts.Tick(TickRename, contracts.TickDeclaration{Label: msgPtr(MsgTickRename), Gives: []string{"renameThing", "setView", "renameWorkspace", "setWorkspaceView"}}),
+			contracts.Tick(TickManagePeople, contracts.TickDeclaration{Label: msgPtr(MsgTickManagePeople), Gives: []string{"putIn", "takeOut", "hideParty", "setShowsPeople", "makeGroup", "invite"}}),
+			contracts.Tick(TickManageTicks, contracts.TickDeclaration{Label: msgPtr(MsgTickManageTicks), Gives: []string{"setTick", "putGuestsBack"}}),
 		},
 	})
 	if err != nil {

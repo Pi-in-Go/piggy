@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	nodesurfaces "github.com/MichaelKinsy/PiG/chord/nextnode/surfaces"
+	nodesurfaces "github.com/Pi-in-Go/PiG/chord/nextnode/surfaces"
 )
 
 type webBaseFiles struct {
@@ -719,6 +719,170 @@ html, body {
 .pg-diff-line.hunk {
   color: var(--diff-hunk-fg);
   font-weight: 600;
+}
+/* ERNDL-1670..1678 coding cards, CodeBlock, step notes, nested steps, ImageViewer */
+.pg-tools-code-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pg-tools-code-section[data-tools-code-error] .pg-tools-code-box {
+  border-left: 3px solid var(--err);
+}
+.pg-tools-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pg-tools-code-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pg-tools-code-box {
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.pg-tools-code-prompt {
+  display: block;
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--pg-font-mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pg-tools-code-prompt-sign {
+  color: var(--accent);
+  user-select: none;
+}
+.pg-tools-code-lines {
+  display: block;
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--pg-font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+.pg-tools-code-lines[data-tools-code-state="cut"] {
+  max-height: 215px;
+}
+.pg-tools-code-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.pg-tools-command-error {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--err);
+}
+.pg-tools-command-spilled,
+.pg-step-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pg-step-failure {
+  color: var(--err);
+  font-weight: 600;
+}
+.pg-step-time,
+.pg-step-ended {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.pg-nested-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.pg-nested-step {
+  border-radius: 6px;
+  background: var(--bg-panel);
+  padding: 4px 8px;
+}
+.pg-nested-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.pg-picture-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.84);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.pg-picture-viewer-popup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: min(94vw, 1080px);
+  max-height: 92dvh;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+.pg-picture-viewer-img {
+  max-width: 100%;
+  max-height: 76dvh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.pg-picture-viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.pg-picture-viewer-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-transcript-image-btn {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  cursor: zoom-in;
+  display: block;
 }
 .pg-composer-chips {
   display: flex;
@@ -1795,6 +1959,153 @@ html, body {
   color: var(--text);
   cursor: pointer;
 }
+.pg-model-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.pg-model-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 300px;
+  outline: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pg-model-picker-trigger:hover:not(:disabled) {
+  border-color: var(--border-strong, var(--accent));
+}
+.pg-model-picker-trigger[data-unavailable="true"] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.pg-model-picker-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 80;
+  width: min(360px, 90vw);
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+}
+.pg-model-picker-search {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  outline: none;
+}
+.pg-model-picker-list {
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-model-picker-group {
+  padding: 5px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.pg-model-picker-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.pg-model-picker-option[data-highlighted="true"],
+.pg-model-picker-option:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.pg-model-picker-empty {
+  padding: 12px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.pg-session-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  position: relative;
+}
+.pg-session-mark-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+.pg-session-mark[data-session-mark="active"] .pg-session-mark-dot,
+.pg-session-mark[data-session-mark="unread"] .pg-session-mark-dot {
+  background: var(--accent);
+}
+.pg-session-mark[data-session-mark="error"] .pg-session-mark-dot,
+.pg-session-mark[data-session-mark="failed"] .pg-session-mark-dot {
+  background: var(--err);
+}
+.pg-session-mark[data-session-mark="idle"] .pg-session-mark-dot {
+  background: var(--text-dim);
+  opacity: 0.45;
+}
+.pg-session-mark-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+}
+.pg-session-mark-pulse {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: pg-pulse 1.2s ease-in-out infinite;
+}
+.pg-session-mark-pulse:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.pg-session-mark-pulse:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pg-session-mark-pulse {
+    animation: none;
+    opacity: 0.7;
+  }
+}
 .pg-things-person-page,
 .pg-things-group-page {
   display: flex;
@@ -1913,6 +2224,649 @@ details[open] > .pg-things-fold-summary .pg-things-fold-chev {
   flex-wrap: wrap;
   min-height: 48px;
 }
+.pg-file-link-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.pg-file-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  word-break: break-all;
+}
+.pg-file-link:hover {
+  text-decoration: underline;
+}
+.pg-file-download {
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-file-download:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.pg-file-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  padding: 8px 10px;
+  margin-top: 6px;
+}
+.pg-file-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pg-file-preview-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.pg-file-preview-img {
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--bg);
+}
+.pg-file-preview-media {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 6px;
+}
+.pg-file-preview-text {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: auto;
+  max-height: 260px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pg-file-preview-err {
+  font-size: 12px;
+  color: var(--err);
+}
+.pg-too-old {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+}
+.pg-too-old-card {
+  max-width: 460px;
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pg-too-old-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+.pg-too-old-desc {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.pg-me-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.pg-me-pref-select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+.pg-detected-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.pg-detected-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-detected-env {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.pg-detected-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.pg-detected-badge-on {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--accent-soft);
+}
+.pg-detected-badge-off {
+  color: var(--text-muted);
+  background: var(--bg);
+}
+.pg-ops-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.pg-ops-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pg-ops-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.pg-ops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-ops-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-ops-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.pg-ops-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.pg-ops-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-ops-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pg-ops-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  outline: none;
+}
+.pg-ops-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.pg-ops-btn-primary {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pg-ops-btn-danger {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--err);
+  background: var(--bg);
+  color: var(--err);
+}
+.pg-ops-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+}
+.pg-ops-badge-ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.pg-ops-badge-warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.pg-ops-badge-err {
+  color: var(--err);
+  border-color: var(--err);
+}
+.pg-ops-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+.pg-ops-err {
+  font-size: 11.5px;
+  color: var(--err);
+}
+.pg-ports-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pg-ports-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.pg-ports-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.pg-ports-none {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.pg-signin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.pg-signin-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pg-signin-method-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+}
+.pg-signin-method-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.pg-signin-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-signin-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.pg-signin-step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.pg-signin-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-signin-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.pg-file-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.pg-file-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pg-defaults-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pg-defaults-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pg-defaults-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.pg-defaults-row-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pg-defaults-row-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pg-defaults-hint {
+  font-size: 11px;
+  color: var(--warn);
+}
+.pg-notes-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  height: 100%;
+  box-sizing: border-box;
+}
+.pg-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pg-notes-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+.pg-notes-nb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pg-notes-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-notes-textarea {
+  width: 100%;
+  min-height: 68px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.pg-notes-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-notes-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.pg-notes-row-editing {
+  flex-direction: column;
+  align-items: stretch;
+}
+.pg-notes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.pg-notes-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.pg-notes-written {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.pg-notes-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.pg-notes-faded {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pg-notes-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-backup-fold {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-backup-fold-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pg-coding-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pg-coding-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.pg-coding-section-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.pg-coding-applies-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.pg-coding-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pg-model-picker-read {
+  font-size: 12px;
+  color: var(--text);
+}
+.pg-account-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pg-account-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 210px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.pg-account-head {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding: 2px 4px;
+}
+.pg-admin-pane-split-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
 `
 
 const piggyWebAPITS = `// @piggy/app/v1/web — Browser Plugin API for Piggy Chord AppWeb.
@@ -1989,6 +2943,113 @@ export interface TokenUsage {
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  uncachedInput?: number;
+  totalPromptTokens?: number;
+}
+
+export interface TodoItem {
+  id?: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+  priority?: string;
+}
+
+export interface TelemetryStats {
+  decodeMs?: number;
+  tps?: number;
+  cacheHitRate?: number;
+}
+
+export interface MCPServerInfo {
+  id: string;
+  name: string;
+  scope: "global" | "project" | string;
+  transport: string;
+  command?: string;
+  url?: string;
+  enabled: boolean;
+  connected: boolean;
+  source?: string;
+}
+
+export interface SkillCatalogItem {
+  id: string;
+  name: string;
+  description?: string;
+  scope: "global" | "project" | string;
+  path: string;
+}
+
+export interface PromptAgentsFile {
+  name: string;
+  path: string;
+  source: string;
+  bytes: number;
+}
+
+export interface PromptSkillEntry {
+  name: string;
+  description: string;
+  path: string;
+  source: string;
+  disableModelInvocation?: boolean;
+}
+
+export interface PromptTemplateEntry {
+  name: string;
+  description?: string;
+  argumentHint?: string;
+  path: string;
+  source: string;
+}
+
+export interface PromptSourcesData {
+  cwd: string;
+  agentsFiles: PromptAgentsFile[];
+  skills: PromptSkillEntry[];
+  templates: PromptTemplateEntry[];
+  counts?: Record<string, number>;
+}
+
+export interface PersonalPreferences {
+  version: number;
+  theme: "system" | "light" | "dark";
+  density: "comfortable" | "compact";
+  locale?: "en" | "de" | "system";
+  notifications: {
+    desktop: boolean;
+    sound: boolean;
+    onComplete: boolean;
+    onApproval: boolean;
+    onError: boolean;
+  };
+  updatedAt?: string;
+}
+
+export interface BackgroundJobInfo {
+  id: string;
+  label: string;
+  kind: string;
+  harness?: string;
+  cwd?: string;
+  status: "running" | "done" | "failed" | "cancelled" | string;
+  backgrounded?: boolean;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface SystemResourcesInfo {
+  goos: string;
+  goarch: string;
+  numCPU: number;
+  goroutines: number;
+  memAllocBytes: number;
+  memSysBytes: number;
+  uptimeMs: number;
+  activeRuns: number;
+  activeTerminals: number;
+  diskFreeBytes?: number;
+  diskTotalBytes?: number;
 }
 
 export interface RetryInfo {
@@ -2063,6 +3124,8 @@ export interface ChatMessage {
   tokens?: TokenUsage;
   cost?: number;
   durationMs?: number;
+  decodeMs?: number;
+  tps?: number;
   retry?: RetryInfo;
   toolCalls?: ToolCallItem[];
 }
@@ -2077,6 +3140,13 @@ export interface ShellState {
   thinkingLevel?: string;
   contextUsage?: ContextUsage;
   sessionTokens?: TokenUsage;
+  telemetry?: TelemetryStats;
+  todos?: TodoItem[];
+  compactionState?: "queued" | "running" | "idle";
+  mcpServers?: MCPServerInfo[];
+  skills?: SkillCatalogItem[];
+  backgroundJobs?: BackgroundJobInfo[];
+  systemResources?: SystemResourcesInfo;
   cwd: string;
   harnesses: HarnessInfo[];
   sessions: SessionInfo[];
@@ -2105,6 +3175,9 @@ export interface ShellState {
   loadedPlugins: string[];
   activeSkin: string | null;
   missingHarness: string | null;
+  promptSources?: PromptSourcesData;
+  preferences?: PersonalPreferences;
+  canSend?: boolean;
 }
 export interface ViewContext {
   shell: PiggyShell;
@@ -2295,6 +3368,10 @@ export interface PiggyShell {
   setState(patch: Partial<ShellState> | ((prev: ShellState) => Partial<ShellState>)): void;
   subscribe(fn: (state: ShellState) => void): () => void;
   apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T>;
+  fetchResponse(path: string, opts?: RequestInit): Promise<Response>;
+  t(key: string, ...args: any[]): string;
+  getLocale(): string;
+  setLocale(locale: "en" | "de" | "system"): Promise<PersonalPreferences>;
   applyPlugins(): Promise<any>;
   refreshData(): Promise<void>;
   refreshDurableConversations(): Promise<DurableConversation[]>;
@@ -2322,6 +3399,31 @@ export interface PiggyShell {
   removeProject(path: string): Promise<void>;
   connectProvider(secretKey: string, apiKey: string): Promise<void>;
   reloadServer(): Promise<any>;
+  createRemoteInvite(opts?: { workspace?: string; role?: "member" | "guest"; uses?: "one" | "several"; note?: string; expiresMs?: number; group?: string }): Promise<{ invite: any; url: string }>;
+  cancelRemoteInvite(id: string): Promise<void>;
+  listRemoteInvites(workspace?: string): Promise<any[]>;
+  getMcpServers(cwd?: string): Promise<MCPServerInfo[]>;
+  listConnectors(cwd?: string): Promise<MCPServerInfo[]>;
+  toggleMcpServer(id: string, enabled: boolean, opts?: { scope?: string; cwd?: string }): Promise<MCPServerInfo[]>;
+  getSkills(cwd?: string): Promise<SkillCatalogItem[]>;
+  getPromptSources(cwd?: string): Promise<PromptSourcesData>;
+  getPreferences(): Promise<PersonalPreferences>;
+  updatePreferences(patch: Partial<{ version: number; theme: "system" | "light" | "dark"; density: "comfortable" | "compact"; locale: "en" | "de" | "system"; notifications: Partial<PersonalPreferences["notifications"]> }>): Promise<PersonalPreferences>;
+  listBackgroundJobs(): Promise<BackgroundJobInfo[]>;
+  backgroundRun(runId?: string): Promise<BackgroundJobInfo>;
+  getLogs(opts?: { limit?: number; level?: string }): Promise<Array<{ id: number; timestamp: string; level: string; source: string; message: string }>>;
+  getNotificationPrefs(): Promise<{ desktop: boolean; sound: boolean; onComplete: boolean; onApproval: boolean; onError: boolean; locale?: string }>;
+  setNotificationPrefs(prefs: Partial<{ desktop: boolean; sound: boolean; onComplete: boolean; onApproval: boolean; onError: boolean; locale: string }>): Promise<any>;
+  editMessageRewind(sessionId: string, entryId: string, text: string): Promise<DurableConversation | null>;
+  submitFeedback(messageId: string, rating: "up" | "down" | "like" | "dislike", comment?: string, conversationId?: string): Promise<any>;
+  listSchedules(): Promise<any[]>;
+  saveSchedule(task: { id?: string; name: string; cron?: string; prompt: string; cwd?: string; harness?: string; model?: string; enabled?: boolean }): Promise<any>;
+  deleteSchedule(id: string): Promise<void>;
+  runScheduleNow(id: string): Promise<{ runId: string; schedule: any }>;
+  getSystemResources(): Promise<SystemResourcesInfo>;
+  getConfigFile(): Promise<{ path: string; exists: boolean; content: string; parsed?: Record<string, any> }>;
+  openConfigFile(): Promise<{ path: string; exists: boolean; content: string }>;
+  saveConfigFile(content: string | Record<string, any>): Promise<{ path: string; exists: boolean; content: string }>;
   sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean; attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>; contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>; quote?: { messageId?: string; text: string } }): Promise<void>;
   steerRun(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
   stopRun(runId?: string): Promise<void>;
@@ -2443,6 +3545,8 @@ export function apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T> 
 export function applyPlugins(): Promise<any> {
   return getShell().applyPlugins();
 }
+
+export const PANE_OPENS = "data-pane-opens";
 
 // Shared Things UI Primitives (upstream apps/p4/plugins/things/: sheet-frame.tsx, not-available.tsx, rename-field.tsx, action-error.tsx)
 export interface ActionErrorHandle {
@@ -3211,17 +4315,23 @@ export function parsePiece<R>(shape: RouteShape<R> | undefined, piece: readonly 
 }
 
 // Upstream: apps/p4/plugins/coding/app-route.ts:14 (codingRoute).
-export const codingRouteShape: RouteShape<"main" | "settings"> = {
+export const codingRouteShape: RouteShape<"main" | "settings" | "plugins"> = {
   parse(piece) {
     if (piece.length === 0) return { value: "main", inner: [] };
     if (piece[0] === "~settings") {
       if (piece.length > 1) return undefined;
       return { value: "settings", inner: [] };
     }
+    if (piece[0] === "~plugins") {
+      if (piece.length > 1) return undefined;
+      return { value: "plugins", inner: [] };
+    }
     return { value: "main", inner: piece };
   },
   format(value) {
-    return value === "settings" ? ["~settings"] : [];
+    if (value === "settings") return ["~settings"];
+    if (value === "plugins") return ["~plugins"];
+    return [];
   },
 };
 
@@ -3327,6 +4437,63 @@ const _ifaceViewMap = new Map<string, HostedEntry[]>();
 const _personViewMap = new Map<string, HostedEntry>();
 const _groupViewMap = new Map<string, HostedEntry>();
 const _kindTitleMap = new Map<string, string>();
+const _workspaceKindTitleMap = new Map<string, string>();
+const _pluginTitleMap = new Map<string, string>();
+const _ifaceHeadingMap = new Map<string, string>();
+
+export interface ThingSettingsPartContext {
+  readonly workspace: string;
+  readonly thing: string;
+  readonly readOnly?: boolean;
+  readonly onChanged?: () => void;
+}
+export type ThingSettingsPartRenderer = (
+  container: HTMLElement,
+  ctx: ThingSettingsPartContext
+) => void | (() => void);
+const _thingSettingsPartMap = new Map<string, ThingSettingsPartRenderer>();
+
+export interface ThingMakeStepContext {
+  readonly workspace: string;
+  readonly overrides?: string;
+  readonly setInput: (input: any, ready: boolean) => void;
+}
+export type ThingMakeStepRenderer = (
+  container: HTMLElement,
+  ctx: ThingMakeStepContext
+) => void | (() => void);
+const _thingMakeStepMap = new Map<string, ThingMakeStepRenderer>();
+
+export function registerPluginTitle(plugin: string, title: string): void {
+  if (plugin && title) _pluginTitleMap.set(plugin, title);
+}
+export function registerThingKindTitle(kind: string, title: string): void {
+  if (kind && title) _kindTitleMap.set(kind, title);
+}
+export function registerWorkspaceKindTitle(kind: string, title: string): void {
+  if (kind && title) _workspaceKindTitleMap.set(kind, title);
+}
+export function registerInterfaceHeading(iface: string, title: string): void {
+  if (iface && title) _ifaceHeadingMap.set(iface, title);
+}
+export function registerThingSettingsPart(kind: string, render: ThingSettingsPartRenderer): void {
+  if (kind && render) _thingSettingsPartMap.set(kind, render);
+}
+export function registerThingMakeStep(kind: string, render: ThingMakeStepRenderer): void {
+  if (kind && render) _thingMakeStepMap.set(kind, render);
+}
+export function getThingSettingsPart(kind: string): ThingSettingsPartRenderer | undefined {
+  return _thingSettingsPartMap.get(kind);
+}
+export function getThingMakeStep(kind: string): ThingMakeStepRenderer | undefined {
+  return _thingMakeStepMap.get(kind);
+}
+export function getRegisteredPluginTitle(plugin: string): string | undefined {
+  return _pluginTitleMap.get(plugin);
+}
+export function getRegisteredInterfaceHeading(iface: string): string | undefined {
+  return _ifaceHeadingMap.get(iface);
+}
 
 export function registerWorkspaceView(spec: {
   view: string;
@@ -3383,7 +4550,7 @@ export function getRegisteredWorkspaceViews(): {
 
 // Upstream: apps/p4/plugins/things/names.ts:22-41 & party-label.ts:11-25.
 export function nameOfKind(kind: string): string {
-  return _kindTitleMap.get(kind) || (kind ? kind : "A thing");
+  return _kindTitleMap.get(kind) || _workspaceKindTitleMap.get(kind) || (kind ? kind : "A thing");
 }
 export function nameOfThing(kind: string, name: string | undefined | null): string {
   const clean = (name || "").trim();
@@ -3929,152 +5096,196 @@ export function openManageDialog(opts: {
   wrap.append(errHandle.el, body);
   let disposed = false;
 
+  let hereRowsAcc: any[] = [];
+  let aboveRowsAcc: any[] = [];
+  let hereNextOffset = 0;
+  let aboveNextOffset = 0;
+  let hereMoreAfter = false;
+  let aboveMoreAfter = false;
+  const PAGE_LIMIT = 25;
+
+  const fetchPage = async (hOff: number, aOff: number, append: boolean) => {
+    const params = new URLSearchParams();
+    if (opts.workspace) params.set("workspace", opts.workspace);
+    params.set("limit", String(PAGE_LIMIT));
+    if (hOff > 0) params.set("hereOffset", String(hOff));
+    if (aOff > 0) params.set("aboveOffset", String(aOff));
+    const snap = await apiFetch<any>("/api/things/managed?" + params.toString());
+    if (disposed) return null;
+    const hRows = Array.isArray(snap.here) ? snap.here : [];
+    const aRows = Array.isArray(snap.above) ? snap.above : [];
+    hereRowsAcc = append ? [...hereRowsAcc, ...hRows] : hRows;
+    aboveRowsAcc = append ? [...aboveRowsAcc, ...aRows] : aRows;
+    hereNextOffset = Number(snap.hereNextOffset ?? hereRowsAcc.length);
+    aboveNextOffset = Number(snap.aboveNextOffset ?? aboveRowsAcc.length);
+    hereMoreAfter = Boolean(snap.hereMoreAfter);
+    aboveMoreAfter = Boolean(snap.aboveMoreAfter);
+    return snap;
+  };
+
   const load = async () => {
     errHandle.clear();
     try {
-      const qs = opts.workspace ? "?workspace=" + encodeURIComponent(opts.workspace) : "";
-      const snap = await apiFetch<any>("/api/things/managed" + qs);
-      if (disposed) return;
-      body.innerHTML = "";
-      const head = document.createElement("div");
-      head.className = "pg-things-btn-row";
-      if (snap.canHide) {
-        const lbl = document.createElement("label");
-        lbl.className = "pg-things-check-row";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.dataset.thingsShowsThings = "";
-        cb.checked = Boolean(snap.showsThings);
-        cb.onchange = async () => {
-          cb.disabled = true;
-          errHandle.clear();
-          try {
-            await apiFetch("/api/things/managed", {
-              method: "PATCH",
-              body: JSON.stringify({ workspace: snap.workspace, showsThings: cb.checked }),
-            });
-            opts.onChanged?.();
-            await load();
-          } catch (e: any) {
-            cb.checked = !cb.checked;
-            errHandle.set(e?.message || "Failed to update.");
-            cb.disabled = false;
-          }
-        };
-        lbl.append(cb, "Show things from above");
-        head.append(lbl);
-      }
-      if (snap.canAdd) {
-        const addBtn = document.createElement("button");
-        addBtn.type = "button";
-        addBtn.className = "pg-btn-secondary";
-        addBtn.dataset.thingsAdd = "";
-        addBtn.textContent = "Add";
-        addBtn.onclick = () => openAddThingSheet({
-          workspace: snap.workspace,
-          workspaceName: snap.name,
-          triggerEl: addBtn,
-          onAdded: () => { opts.onChanged?.(); void load(); },
-        });
-        head.append(addBtn);
-      }
-      body.append(head);
-
-      const renderThingRow = (row: any): HTMLElement => {
-        const li = document.createElement("li");
-        li.className = "pg-things-row";
-        if (narrow) li.dataset.narrow = "";
-        li.dataset.thingsRow = row.id;
-        if (row.letIn === false) li.dataset.thingsBare = "";
-        if (row.hidden) li.dataset.thingsHidden = "";
-
-        const label = nameOfThing(row.kind, row.name);
-        const canOpen = row.letIn !== false;
-        const canShare = row.letIn === false && snap.canManage;
-        if (canOpen || canShare) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "pg-things-link-btn";
-          btn.dataset.thingsOpen = row.id;
-          btn.textContent = label;
-          btn.onclick = () => {
-            if (canShare) {
-              openManageDialog({ workspace: snap.workspace, part: "share", thing: row.id, triggerEl: btn });
-            } else {
-              openThingViaViewHost(snap.workspace, row.id, { kind: row.kind, view: row.view });
-            }
-          };
-          li.append(btn);
-        } else {
-          const span = document.createElement("span");
-          span.className = "pg-things-faded";
-          span.textContent = label;
-          li.append(span);
-        }
-        if (row.fixed) {
-          const lock = document.createElement("span");
-          lock.dataset.thingsFixed = row.id;
-          lock.setAttribute("aria-label", "Fixed");
-          lock.textContent = "🔒";
-          li.append(lock);
-        }
-        if (row.letIn === false) {
-          const tag = document.createElement("span");
-          tag.className = "pg-things-faded";
-          tag.textContent = "Not let in";
-          li.append(tag);
-        }
-        if (row.from) {
-          const from = document.createElement("span");
-          from.className = "pg-things-faded";
-          from.dataset.thingsFrom = "above";
-          from.textContent = "from " + row.from;
-          li.append(from);
-        }
-        if (!row.here && snap.canHide) {
-          const hideCb = document.createElement("input");
-          hideCb.type = "checkbox";
-          hideCb.dataset.thingsHide = row.id;
-          hideCb.setAttribute("aria-label", "Shown here");
-          hideCb.checked = !row.hidden;
-          hideCb.onchange = async () => {
-            hideCb.disabled = true;
+      const snap = await fetchPage(0, 0, false);
+      if (disposed || !snap) return;
+      const renderContent = () => {
+        body.innerHTML = "";
+        const head = document.createElement("div");
+        head.className = "pg-things-btn-row";
+        if (snap.canHide) {
+          const lbl = document.createElement("label");
+          lbl.className = "pg-things-check-row";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.dataset.thingsShowsThings = "";
+          cb.checked = Boolean(snap.showsThings);
+          cb.onchange = async () => {
+            cb.disabled = true;
+            errHandle.clear();
             try {
               await apiFetch("/api/things/managed", {
                 method: "PATCH",
-                body: JSON.stringify({ workspace: snap.workspace, thingId: row.id, shown: hideCb.checked }),
+                body: JSON.stringify({ workspace: snap.workspace, showsThings: cb.checked }),
               });
               opts.onChanged?.();
               await load();
             } catch (e: any) {
-              hideCb.checked = !hideCb.checked;
+              cb.checked = !cb.checked;
               errHandle.set(e?.message || "Failed to update.");
-              hideCb.disabled = false;
+              cb.disabled = false;
             }
           };
-          li.append(hideCb);
+          lbl.append(cb, "Show things from above");
+          head.append(lbl);
         }
-        return li;
+        if (snap.canAdd) {
+          const addBtn = document.createElement("button");
+          addBtn.type = "button";
+          addBtn.className = "pg-btn-secondary";
+          addBtn.dataset.thingsAdd = "";
+          addBtn.textContent = "Add";
+          addBtn.onclick = () => openAddThingSheet({
+            workspace: snap.workspace,
+            workspaceName: snap.name,
+            triggerEl: addBtn,
+            onAdded: () => { opts.onChanged?.(); void load(); },
+          });
+          head.append(addBtn);
+        }
+        body.append(head);
+
+        const renderThingRow = (row: any): HTMLElement => {
+          const li = document.createElement("li");
+          li.className = "pg-things-row";
+          if (narrow) li.dataset.narrow = "";
+          li.dataset.thingsRow = row.id;
+          if (row.letIn === false) li.dataset.thingsBare = "";
+          if (row.hidden) li.dataset.thingsHidden = "";
+
+          const label = nameOfThing(row.kind, row.name);
+          const canOpen = row.letIn !== false;
+          const canShare = row.letIn === false && snap.canManage;
+          if (canOpen || canShare) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pg-things-link-btn";
+            btn.dataset.thingsOpen = row.id;
+            btn.setAttribute(PANE_OPENS, canShare ? ("share:" + row.id) : ("thing:" + row.id));
+            btn.textContent = label;
+            btn.onclick = () => {
+              if (canShare) {
+                openManageDialog({ workspace: snap.workspace, part: "share", thing: row.id, triggerEl: btn });
+              } else {
+                openThingViaViewHost(snap.workspace, row.id, { kind: row.kind, view: row.view });
+              }
+            };
+            li.append(btn);
+          } else {
+            const span = document.createElement("span");
+            span.className = "pg-things-faded";
+            span.textContent = label;
+            li.append(span);
+          }
+          if (row.fixed) {
+            const lock = document.createElement("span");
+            lock.dataset.thingsFixed = row.id;
+            lock.setAttribute("aria-label", "Fixed");
+            lock.textContent = "🔒";
+            li.append(lock);
+          }
+          if (row.letIn === false) {
+            const tag = document.createElement("span");
+            tag.className = "pg-things-faded";
+            tag.textContent = "Not let in";
+            li.append(tag);
+          }
+          if (row.from) {
+            const from = document.createElement("span");
+            from.className = "pg-things-faded";
+            from.dataset.thingsFrom = "above";
+            from.textContent = "from " + row.from;
+            li.append(from);
+          }
+          if (!row.here && snap.canHide) {
+            const hideCb = document.createElement("input");
+            hideCb.type = "checkbox";
+            hideCb.dataset.thingsHide = row.id;
+            hideCb.setAttribute("aria-label", "Shown here");
+            hideCb.checked = !row.hidden;
+            hideCb.onchange = async () => {
+              hideCb.disabled = true;
+              try {
+                await apiFetch("/api/things/managed", {
+                  method: "PATCH",
+                  body: JSON.stringify({ workspace: snap.workspace, thingId: row.id, shown: hideCb.checked }),
+                });
+                opts.onChanged?.();
+                await load();
+              } catch (e: any) {
+                hideCb.checked = !hideCb.checked;
+                errHandle.set(e?.message || "Failed to update.");
+                hideCb.disabled = false;
+              }
+            };
+            li.append(hideCb);
+          }
+          return li;
+        };
+
+        const hereRows = createFoldedRows({
+          hold: { kind: "ready", rows: hereRowsAcc },
+          order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
+          hidden: (r: any) => Boolean(r.hidden),
+          render: renderThingRow,
+          empty: "Nothing here yet.",
+          marker: "here",
+          more: {
+            moreAfter: hereMoreAfter,
+            more: async () => {
+              const s = await fetchPage(hereNextOffset, aboveNextOffset, true);
+              if (!disposed && s) renderContent();
+            },
+          },
+        });
+        if (hereRows) body.append(hereRows);
+
+        const aboveRows = createFoldedRows({
+          hold: { kind: "ready", rows: aboveRowsAcc },
+          order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
+          hidden: (r: any) => Boolean(r.hidden),
+          render: renderThingRow,
+          marker: "above",
+          more: {
+            moreAfter: aboveMoreAfter,
+            more: async () => {
+              const s = await fetchPage(hereNextOffset, aboveNextOffset, true);
+              if (!disposed && s) renderContent();
+            },
+          },
+        });
+        if (aboveRows) body.append(aboveRows);
       };
-
-      const hereRows = createFoldedRows({
-        hold: { kind: "ready", rows: Array.isArray(snap.here) ? snap.here : [] },
-        order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
-        hidden: (r: any) => Boolean(r.hidden),
-        render: renderThingRow,
-        empty: "Nothing here yet.",
-        marker: "here",
-      });
-      if (hereRows) body.append(hereRows);
-
-      const aboveRows = createFoldedRows({
-        hold: { kind: "ready", rows: Array.isArray(snap.above) ? snap.above : [] },
-        order: (a: any, b: any) => String(a.name || a.id).localeCompare(String(b.name || b.id)),
-        hidden: (r: any) => Boolean(r.hidden),
-        render: renderThingRow,
-        marker: "above",
-      });
-      if (aboveRows) body.append(aboveRows);
+      renderContent();
     } catch (e: any) {
       if (disposed) return;
       body.innerHTML = "";
@@ -4186,6 +5397,57 @@ export function renderMePage(container: HTMLElement): () => void {
       root.append(detailsSec);
     }
 
+    // Personal preferences (language/locale) (upstream apps/p4/plugins/chrome/me-page.tsx, translations-de).
+    const prefSec = document.createElement("section");
+    prefSec.className = "pg-me-section";
+    prefSec.dataset.preferences = "";
+    const prefHead = document.createElement("h2");
+    prefHead.className = "pg-me-sec-title";
+    prefHead.textContent = t("preferences");
+    const langRow = document.createElement("div");
+    langRow.className = "pg-me-pref-row";
+    const langLbl = document.createElement("label");
+    langLbl.textContent = t("language");
+    langLbl.setAttribute("for", "pg-me-locale-select");
+    const langSel = document.createElement("select");
+    langSel.id = "pg-me-locale-select";
+    langSel.className = "pg-me-pref-select";
+    langSel.dataset.meLocale = "";
+    const curLocale = (() => {
+      try {
+        const p = getShell().getState()?.preferences?.locale;
+        return p === "de" || p === "en" || p === "system" ? p : "en";
+      } catch {
+        return "en";
+      }
+    })();
+    for (const optDef of [
+      { value: "en", label: "English" },
+      { value: "de", label: "Deutsch" },
+      { value: "system", label: t("browserLanguage") },
+    ]) {
+      const opt = document.createElement("option");
+      opt.value = optDef.value;
+      opt.textContent = optDef.label;
+      if (optDef.value === curLocale) opt.selected = true;
+      langSel.append(opt);
+    }
+    langSel.onchange = async () => {
+      langSel.disabled = true;
+      errHandle.clear();
+      try {
+        await getShell().setLocale(langSel.value as "en" | "de" | "system");
+        render();
+      } catch (e: any) {
+        errHandle.set(e?.message || t("saveFailed"));
+      } finally {
+        langSel.disabled = false;
+      }
+    };
+    langRow.append(langLbl, langSel);
+    prefSec.append(prefHead, langRow);
+    root.append(prefSec);
+
     // Your sign-ins (upstream apps/p4/plugins/chrome/me-page.tsx:56-144).
     const sec = document.createElement("section");
     sec.className = "pg-me-section";
@@ -4227,7 +5489,11 @@ export function renderMePage(container: HTMLElement): () => void {
         const metaEl = document.createElement("div");
         metaEl.className = "pg-me-signin-meta";
         const parts: string[] = [];
-        if (row.via) parts.push(row.via);
+        if (row.via || row.provider) {
+          const viaKey = row.provider ? ("signInVia." + row.provider) : "";
+          const localizedVia = viaKey ? t(viaKey) : "";
+          parts.push(localizedVia && localizedVia !== viaKey ? localizedVia : (row.via || row.provider));
+        }
         if (row.created) parts.push("since " + fmtWhen(row.created));
         if (row.lastUsed) parts.push("last used " + fmtWhen(row.lastUsed));
         metaEl.textContent = parts.join(" · ");
@@ -4602,6 +5868,7 @@ export function openPersonViewSheet(workspace: string, person: string, triggerEl
   wrap.append(errHandle.el);
   let disposed = false;
   let sheet: SheetFrameHandle | null = null;
+  let thingSettingsCleanup: (() => void) | null = null;
 
   const load = async () => {
     errHandle.clear();
@@ -4763,11 +6030,13 @@ export function openGroupViewSheet(workspace: string, group: string, triggerEl?:
       const loc = await apiFetch<any>("/api/things/locate?" + qs.toString());
       if (disposed) return;
       wrap.innerHTML = "";
-      if (!loc || loc.kind !== "ready" || loc.placement !== "people" || !loc.partyRow) {
+      if (!loc || loc.kind !== "ready" || ((loc.placement !== "people" || !loc.partyRow) && (loc.placement !== "group" || !loc.groupRow))) {
         wrap.append(createNotAvailable());
         return;
       }
-      const row = loc.partyRow;
+      const row = loc.placement === "group"
+        ? { name: loc.groupRow.name || group, group: loc.groupRow.group || group, hidden: false, from: "" }
+        : loc.partyRow;
       let groupInfo: any = null;
       let groupDenied = false;
       try {
@@ -4782,7 +6051,7 @@ export function openGroupViewSheet(workspace: string, group: string, triggerEl?:
       const head = document.createElement("header");
       const h1 = document.createElement("h1");
       h1.className = "pg-things-page-title";
-      h1.append(document.createTextNode(row.name || group));
+      h1.append(document.createTextNode(row.name || groupInfo?.name || group));
       if (row.hidden) {
         const chip = document.createElement("span");
         chip.className = "pg-chip";
@@ -4800,14 +6069,18 @@ export function openGroupViewSheet(workspace: string, group: string, triggerEl?:
         fromEl.textContent = "from " + row.from;
         desc.append(fromEl);
       }
-      if (groupInfo?.managedBy) {
+      const managedBy = groupInfo?.managedBy || loc.groupRow?.managedBy;
+      if (managedBy) {
         const mgrEl = document.createElement("span");
         mgrEl.dataset.thingsGroupManager = "";
-        mgrEl.textContent = formatGroupManager(groupInfo.managedBy);
+        const pathMatch = managedBy.kind === "workspace" && Array.isArray(loc.path)
+          ? loc.path.find((p: any) => p?.workspace === managedBy.workspace)?.name
+          : undefined;
+        mgrEl.textContent = formatGroupManager(managedBy, pathMatch);
         desc.append(mgrEl);
-        if (groupInfo.managedBy.kind === "workspace" && groupInfo.managedBy.workspace) {
-          apiFetch<any>("/api/things/workspaces?workspace=" + encodeURIComponent(groupInfo.managedBy.workspace))
-            .then((ws) => { if (!disposed && ws?.info?.name) mgrEl.textContent = formatGroupManager(groupInfo.managedBy, ws.info.name); })
+        if (managedBy.kind === "workspace" && managedBy.workspace && !pathMatch) {
+          apiFetch<any>("/api/things/workspaces?workspace=" + encodeURIComponent(managedBy.workspace))
+            .then((ws) => { if (!disposed && ws?.info?.name) mgrEl.textContent = formatGroupManager(managedBy, ws.info.name); })
             .catch(() => {});
         }
       }
@@ -4967,6 +6240,7 @@ export function openAddThingSheet(opts: {
   workspace?: string;
   of?: string;
   part?: "make" | "link";
+  overrides?: string;
   triggerEl?: HTMLElement | null;
   onAdded?: (id: string, what: "thing" | "workspace") => void;
   onClose?: () => void;
@@ -4988,8 +6262,11 @@ export function openAddThingSheet(opts: {
   let step: { kind: "choose" } | { kind: "make"; offer: any } | { kind: "link"; row: any } = { kind: "choose" };
   let sheet: SheetFrameHandle | null = null;
   let madeResult: { id: string; what: "thing" | "workspace" } | null = null;
+  let activeMakeCleanup: (() => void) | null = null;
 
   const kindTitle = (kind: string): string => {
+    const reg = _kindTitleMap.get(kind) || _workspaceKindTitleMap.get(kind) || _ifaceHeadingMap.get(kind);
+    if (reg) return reg;
     if (kind === "p4.things.plain") return "Workspace";
     if (kind === "p4.things.pi") return "Pi";
     if (kind === "p4.coding.coding") return "Coding";
@@ -5000,6 +6277,8 @@ export function openAddThingSheet(opts: {
   };
 
   const pluginTitle = (plugin: string): string => {
+    const reg = _pluginTitleMap.get(plugin);
+    if (reg) return reg;
     if (plugin === "p4.things") return "Workspaces";
     if (plugin === "p4.coding") return "Coding";
     return plugin;
@@ -5106,6 +6385,10 @@ export function openAddThingSheet(opts: {
     }
 
     if (step.kind === "make") {
+      if (activeMakeCleanup) {
+        try { activeMakeCleanup(); } catch {}
+        activeMakeCleanup = null;
+      }
       const offer = step.offer;
       const sWrap = document.createElement("div");
       sWrap.className = "pg-things-fields";
@@ -5121,6 +6404,28 @@ export function openAddThingSheet(opts: {
       nameLbl.append(nameIn);
       sWrap.append(nameLbl);
 
+      let customInput: any = undefined;
+      let customReady = true;
+      const goBtn = document.createElement("button");
+      const syncGo = () => { goBtn.disabled = nameIn.value.trim() === "" || !customReady; };
+      const makeStepRenderer = _thingMakeStepMap.get(offer.kind);
+      if (makeStepRenderer) {
+        const makeHost = document.createElement("div");
+        makeHost.className = "pg-things-fields";
+        customReady = false;
+        const cleanup = makeStepRenderer(makeHost, {
+          workspace: wsId,
+          overrides: opts.overrides,
+          setInput: (inputVal: any, ready: boolean) => {
+            customInput = inputVal;
+            customReady = Boolean(ready);
+            syncGo();
+          },
+        });
+        if (typeof cleanup === "function") activeMakeCleanup = cleanup;
+        sWrap.append(makeHost);
+      }
+
       const unticked = new Set<string>();
       const defUI = buildDefaultsUI(offer.kind, offer.title, unticked, () => {});
       if (defUI) sWrap.append(defUI);
@@ -5130,17 +6435,15 @@ export function openAddThingSheet(opts: {
 
       const btnRow = document.createElement("div");
       btnRow.className = "pg-things-btn-row";
-      const goBtn = document.createElement("button");
       goBtn.type = "button";
       goBtn.className = "pg-btn-primary";
       goBtn.dataset.thingsMakeGo = "";
       goBtn.textContent = "Make";
-      const syncGo = () => { goBtn.disabled = nameIn.value.trim() === ""; };
       nameIn.oninput = syncGo;
       syncGo();
       goBtn.onclick = async () => {
         const trimmed = nameIn.value.trim();
-        if (!trimmed) return;
+        if (!trimmed || !customReady) return;
         goBtn.disabled = true;
         stepErr.clear();
         try {
@@ -5153,7 +6456,13 @@ export function openAddThingSheet(opts: {
           } else {
             const res = await apiFetch<any>("/api/things/workspaces/make-thing", {
               method: "POST",
-              body: JSON.stringify({ workspace: wsId, kind: offer.kind, name: trimmed, without: withoutFrom(unticked) }),
+              body: JSON.stringify({
+                workspace: wsId,
+                kind: offer.kind,
+                name: trimmed,
+                input: customInput,
+                without: withoutFrom(unticked),
+              }),
             });
             madeResult = { id: String(res?.thing || ""), what: "thing" };
           }
@@ -5380,6 +6689,10 @@ export function openAddThingSheet(opts: {
     triggerEl: opts.triggerEl,
     onClose: () => {
       disposed = true;
+      if (activeMakeCleanup) {
+        try { activeMakeCleanup(); } catch {}
+        activeMakeCleanup = null;
+      }
       if (madeResult) opts.onAdded?.(madeResult.id, madeResult.what);
       else opts.onClose?.();
     },
@@ -5420,11 +6733,13 @@ export function openSettingsSheet(opts: {
   const root = document.createElement("div");
   root.className = "pg-things-part";
   root.dataset.thingsSettings = opts.target.kind;
+  root.setAttribute(PANE_OPENS, opts.target.kind === "thing" ? ("thing:" + opts.target.thing) : ("workspace:" + (opts.target.workspace || "root")));
   if (narrow) root.dataset.narrow = "";
   const errHandle = createActionError();
   root.append(errHandle.el);
   let disposed = false;
   let sheet: SheetFrameHandle | null = null;
+  let thingSettingsCleanup: (() => void) | null = null;
 
   const makeSection = (title: string, marker: string, first: boolean, mount: (body: HTMLElement) => void): HTMLElement => {
     const det = document.createElement("details");
@@ -5645,6 +6960,7 @@ export function openSettingsSheet(opts: {
             addBtn.type = "button";
             addBtn.className = "pg-btn-secondary";
             addBtn.dataset.thingsAdd = "";
+            addBtn.setAttribute(PANE_OPENS, "add:" + info.workspace);
             addBtn.textContent = "Add";
             addBtn.onclick = () => openAddThingSheet({
               workspace: info.workspace,
@@ -5657,6 +6973,7 @@ export function openSettingsSheet(opts: {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "pg-btn-secondary";
+            btn.setAttribute(PANE_OPENS, "people:" + info.workspace);
             btn.textContent = "Open Who is here";
             btn.onclick = () => openWhoIsHereSheet(info.workspace, btn);
             body.append(btn);
@@ -5665,6 +6982,7 @@ export function openSettingsSheet(opts: {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "pg-btn-secondary";
+            btn.setAttribute(PANE_OPENS, "share:" + info.workspace);
             btn.textContent = "Open Who may";
             btn.onclick = () => openWhoMaySheet(info.workspace, info.workspace, "Who may", btn);
             body.append(btn);
@@ -5693,6 +7011,7 @@ export function openSettingsSheet(opts: {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "pg-btn-secondary";
+        btn.setAttribute(PANE_OPENS, "share:" + thing);
         btn.textContent = "Open Who may";
         btn.onclick = () => openWhoMaySheet(wsId, thing, "Who may", btn);
         body.append(btn);
@@ -5808,7 +7127,25 @@ export function openSettingsSheet(opts: {
           }
         }
       });
-      root.append(generalSec, whoMaySec);
+      const partRenderer = _thingSettingsPartMap.get(String(row.kind || ""));
+      if (partRenderer) {
+        if (thingSettingsCleanup) {
+          try { thingSettingsCleanup(); } catch {}
+          thingSettingsCleanup = null;
+        }
+        const kindSec = makeSection(nameOfKind(String(row.kind || "")), "kind-settings", true, (body) => {
+          const cleanup = partRenderer(body, {
+            workspace: wsId,
+            thing,
+            readOnly: !row.here,
+            onChanged: opts.onChanged,
+          });
+          if (typeof cleanup === "function") thingSettingsCleanup = cleanup;
+        });
+        root.append(kindSec, generalSec, whoMaySec);
+      } else {
+        root.append(generalSec, whoMaySec);
+      }
     } catch (e: any) {
       if (!disposed) errHandle.set(e?.message || "Failed to load settings.");
     }
@@ -5818,9 +7155,728 @@ export function openSettingsSheet(opts: {
     title: "Settings",
     children: root,
     triggerEl: opts.triggerEl,
-    onClose: () => { disposed = true; },
+    onClose: () => {
+      disposed = true;
+      if (thingSettingsCleanup) {
+        try { thingSettingsCleanup(); } catch {}
+        thingSettingsCleanup = null;
+      }
+    },
   });
   void load();
+}
+
+// ─── Session Defaults UI (apps/p4/plugins/sessions/defaults-form.tsx) ───────
+
+export interface SessionDefaultsValue {
+  model: { provider: string; model: string; thinking: string } | null;
+  location: { machine: string; folder: string } | null;
+  shared: boolean;
+  opensWith?: string | null;
+}
+
+const DEFAULTS_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export function isFullFolderPath(raw: string): boolean {
+  const s = (raw || "").trim();
+  if (!s || s.indexOf("\0") >= 0) return false;
+  if (s.startsWith("/")) return !s.startsWith("//");
+  return /^[A-Za-z]:[\\/]/.test(s);
+}
+
+function buildDefaultsFormUI(opts: {
+  workspace: string;
+  initial: SessionDefaultsValue;
+  machines: Array<{ thing: string; name: string }>;
+  models: ModelInfo[];
+  readOnly: boolean;
+  onFieldChange?: (patch: Partial<SessionDefaultsValue>) => Promise<void>;
+  onDraftChange?: (next: SessionDefaultsValue, valid: boolean) => void;
+}): { el: HTMLElement } {
+  const wrap = document.createElement("div");
+  wrap.className = "pg-defaults-card";
+  wrap.dataset.sessionsDefaults = "";
+
+  const note = document.createElement("p");
+  note.className = "pg-defaults-note";
+  note.textContent = "What new sessions here start with.";
+
+  let cur: SessionDefaultsValue = {
+    model: opts.initial.model ? { ...opts.initial.model } : null,
+    location: opts.initial.location ? { ...opts.initial.location } : null,
+    shared: Boolean(opts.initial.shared),
+    opensWith: opts.initial.opensWith ?? null,
+  };
+  const errBox = createActionError();
+  let pending = false;
+
+  const isValidLocation = (): boolean => !cur.location || (Boolean(cur.location.machine) && isFullFolderPath(cur.location.folder));
+
+  const applyPatch = async (patch: Partial<SessionDefaultsValue>) => {
+    cur = { ...cur, ...patch };
+    if (opts.onDraftChange) {
+      opts.onDraftChange(cur, isValidLocation());
+      return;
+    }
+    if (!opts.onFieldChange) return;
+    pending = true;
+    errBox.clear();
+    syncDisabled();
+    try {
+      await opts.onFieldChange(patch);
+    } catch (e: any) {
+      errBox.set(e?.message || "Could not update session defaults.");
+    } finally {
+      pending = false;
+      syncDisabled();
+    }
+  };
+
+  // Row 1: Model + conditional Thinking level + "No model" clear button
+  const modelRow = document.createElement("div");
+  modelRow.className = "pg-defaults-row";
+  const modelLbl = document.createElement("span");
+  modelLbl.className = "pg-defaults-row-label";
+  modelLbl.textContent = "Model";
+  const modelCtrl = document.createElement("div");
+  modelCtrl.className = "pg-defaults-row-ctrl";
+
+  const activeModelId = () => (cur.model ? cur.model.model : "");
+  const modelPicker = createSearchableModelPicker({
+    readOnly: opts.readOnly,
+    noProvidersLabel: "No models here: a model provider in this workspace or above gives them",
+    onSelect: (modelId, provider) => {
+      if (!modelId) {
+        void applyPatch({ model: null });
+        syncThinkingRow();
+        return;
+      }
+      const matched = opts.models.find((m) => m.id === modelId || m.model === modelId);
+      const prov = provider || matched?.provider || (modelId.includes("/") ? modelId.split("/")[0] : "") || "default";
+      const thinking = cur.model?.thinking || "medium";
+      void applyPatch({ model: { provider: prov, model: modelId, thinking } });
+      syncThinkingRow();
+    },
+  });
+  modelPicker.sync(opts.models, activeModelId(), { readOnly: opts.readOnly });
+
+  const clearModelBtn = document.createElement("button");
+  clearModelBtn.type = "button";
+  clearModelBtn.className = "pg-btn-secondary";
+  clearModelBtn.dataset.sessionsNoModel = "";
+  clearModelBtn.textContent = "No model";
+  clearModelBtn.onclick = () => {
+    modelPicker.sync(opts.models, "", { readOnly: opts.readOnly });
+    void applyPatch({ model: null });
+    syncThinkingRow();
+  };
+
+  const thinkSel = document.createElement("select");
+  thinkSel.className = "pg-form-input";
+  thinkSel.dataset.sessionsDefaultsThinking = "";
+  thinkSel.setAttribute("aria-label", "Thinking");
+  for (const lvl of DEFAULTS_THINKING_LEVELS) {
+    const o = document.createElement("option");
+    o.value = lvl;
+    o.textContent = lvl;
+    thinkSel.append(o);
+  }
+  const syncThinkingRow = () => {
+    const m = cur.model;
+    const show = Boolean(m && shouldShowThinkingLevel(opts.models, m.model));
+    thinkSel.hidden = !show;
+    clearModelBtn.hidden = opts.readOnly || !m;
+    if (m) thinkSel.value = m.thinking || "medium";
+  };
+  thinkSel.onchange = () => {
+    if (!cur.model) return;
+    void applyPatch({ model: { ...cur.model, thinking: thinkSel.value } });
+  };
+  syncThinkingRow();
+  modelCtrl.append(modelPicker.el, thinkSel, clearModelBtn);
+  modelRow.append(modelLbl, modelCtrl);
+
+  // Row 2: Folder / Location picker (own folder on this device vs machine + full path)
+  const locRow = document.createElement("div");
+  locRow.className = "pg-defaults-row";
+  const locLbl = document.createElement("span");
+  locLbl.className = "pg-defaults-row-label";
+  locLbl.textContent = "Folder";
+  const locCtrl = document.createElement("div");
+  locCtrl.className = "pg-defaults-row-ctrl";
+
+  const machineSel = document.createElement("select");
+  machineSel.className = "pg-form-input";
+  machineSel.dataset.sessionsDefaultsMachine = "";
+  machineSel.setAttribute("aria-label", "Where it works");
+  const ownOpt = document.createElement("option");
+  ownOpt.value = "";
+  ownOpt.textContent = "A folder of its own on this device";
+  machineSel.append(ownOpt);
+  for (const m of opts.machines) {
+    const o = document.createElement("option");
+    o.value = m.thing;
+    o.textContent = m.name || m.thing;
+    machineSel.append(o);
+  }
+  if (cur.location?.machine && !opts.machines.some((m) => m.thing === cur.location!.machine)) {
+    const o = document.createElement("option");
+    o.value = cur.location.machine;
+    o.textContent = cur.location.machine;
+    machineSel.append(o);
+  }
+  machineSel.value = cur.location?.machine || "";
+
+  const folderIn = document.createElement("input");
+  folderIn.type = "text";
+  folderIn.className = "pg-form-input";
+  folderIn.dataset.sessionsDefaultsFolder = "";
+  folderIn.placeholder = "/path/to/folder";
+  folderIn.setAttribute("aria-label", "Folder path");
+  folderIn.value = cur.location?.folder || "";
+
+  const folderHint = document.createElement("span");
+  folderHint.className = "pg-defaults-hint";
+  folderHint.textContent = "The folder must be a full path.";
+
+  const saveLocBtn = document.createElement("button");
+  saveLocBtn.type = "button";
+  saveLocBtn.className = "pg-btn-secondary";
+  saveLocBtn.dataset.sessionsDefaultsSaveFolder = "";
+  saveLocBtn.textContent = "Apply";
+
+  const syncFolderUI = () => {
+    const hasMachine = machineSel.value !== "";
+    folderIn.hidden = !hasMachine;
+    saveLocBtn.hidden = !hasMachine || opts.readOnly || Boolean(opts.onDraftChange);
+    const valid = !hasMachine || isFullFolderPath(folderIn.value);
+    folderHint.hidden = !hasMachine || valid;
+    saveLocBtn.disabled = !valid || opts.readOnly || pending;
+  };
+  machineSel.onchange = () => {
+    const m = machineSel.value;
+    if (!m) {
+      folderIn.value = "";
+      syncFolderUI();
+      void applyPatch({ location: null });
+      return;
+    }
+    syncFolderUI();
+    if (opts.onDraftChange && isFullFolderPath(folderIn.value)) {
+      void applyPatch({ location: { machine: m, folder: folderIn.value.trim() } });
+    } else if (opts.onDraftChange) {
+      cur = { ...cur, location: { machine: m, folder: folderIn.value.trim() } };
+      opts.onDraftChange(cur, false);
+    }
+  };
+  folderIn.oninput = () => {
+    syncFolderUI();
+    if (opts.onDraftChange && machineSel.value) {
+      cur = { ...cur, location: { machine: machineSel.value, folder: folderIn.value.trim() } };
+      opts.onDraftChange(cur, isFullFolderPath(folderIn.value));
+    }
+  };
+  saveLocBtn.onclick = () => {
+    if (!machineSel.value || !isFullFolderPath(folderIn.value)) return;
+    void applyPatch({ location: { machine: machineSel.value, folder: folderIn.value.trim() } });
+  };
+  syncFolderUI();
+
+  if (opts.readOnly) {
+    const roLoc = document.createElement("span");
+    roLoc.className = "pg-model-picker-read";
+    if (!cur.location) {
+      roLoc.textContent = "A folder of its own on this device";
+    } else {
+      const mName = opts.machines.find((m) => m.thing === cur.location!.machine)?.name || cur.location.machine;
+      roLoc.textContent = mName + " · " + cur.location.folder;
+    }
+    locCtrl.append(roLoc);
+  } else {
+    locCtrl.append(machineSel, folderIn, saveLocBtn, folderHint);
+  }
+  locRow.append(locLbl, locCtrl);
+
+  // Row 3: Shared with people here
+  const sharedRow = document.createElement("div");
+  sharedRow.className = "pg-defaults-row";
+  const sharedLbl = document.createElement("label");
+  sharedLbl.className = "pg-defaults-row-label";
+  sharedLbl.textContent = "Shared with people here";
+  const sharedCb = document.createElement("input");
+  sharedCb.type = "checkbox";
+  sharedCb.checked = cur.shared;
+  sharedCb.dataset.sessionsShared = "";
+  sharedCb.disabled = opts.readOnly;
+  sharedCb.onchange = () => {
+    void applyPatch({ shared: sharedCb.checked });
+  };
+  sharedRow.append(sharedLbl, sharedCb);
+
+  const syncDisabled = () => {
+    clearModelBtn.disabled = opts.readOnly || pending;
+    thinkSel.disabled = opts.readOnly || pending;
+    machineSel.disabled = opts.readOnly || pending;
+    folderIn.disabled = opts.readOnly || pending;
+    sharedCb.disabled = opts.readOnly || pending;
+    syncFolderUI();
+  };
+  syncDisabled();
+
+  wrap.append(note, modelRow, locRow, sharedRow, errBox.el);
+  return { el: wrap };
+}
+
+export function renderDefaultsSettings(
+  container: HTMLElement,
+  ctx: { workspace: string; thing: string; readOnly?: boolean; onChanged?: () => void }
+): () => void {
+  let disposed = false;
+  container.innerHTML = "";
+  const loading = document.createElement("div");
+  loading.className = "pg-notes-faded";
+  loading.textContent = "Loading session defaults…";
+  container.append(loading);
+
+  void apiFetch<any>("/api/sessions/defaults?workspace=" + encodeURIComponent(ctx.workspace || ""))
+    .then((snap) => {
+      if (disposed) return;
+      container.innerHTML = "";
+      const ro = Boolean(ctx.readOnly || !snap?.canEdit);
+      const ui = buildDefaultsFormUI({
+        workspace: snap?.workspace || ctx.workspace,
+        initial: snap?.defaults || { model: null, location: null, shared: true },
+        machines: Array.isArray(snap?.machines) ? snap.machines : [],
+        models: Array.isArray(snap?.models) ? snap.models : [],
+        readOnly: ro,
+        onFieldChange: async (patch) => {
+          await apiFetch("/api/sessions/defaults", {
+            method: "PATCH",
+            body: JSON.stringify({
+              workspace: snap?.workspace || ctx.workspace,
+              thing: ctx.thing || snap?.thing,
+              ...patch,
+            }),
+          });
+          ctx.onChanged?.();
+        },
+      });
+      container.append(ui.el);
+    })
+    .catch((e: any) => {
+      if (disposed) return;
+      container.innerHTML = "";
+      container.append(createActionError(e?.message || "Could not load session defaults.").el);
+    });
+
+  return () => {
+    disposed = true;
+  };
+}
+
+export function renderDefaultsMake(
+  container: HTMLElement,
+  ctx: { workspace: string; overrides?: string; setInput: (input: any, ready: boolean) => void }
+): () => void {
+  let disposed = false;
+  container.innerHTML = "";
+  const wrap = document.createElement("div");
+  wrap.dataset.sessionsDefaultsSource = ctx.overrides ? "override" : "nearest";
+  const loading = document.createElement("div");
+  loading.className = "pg-notes-faded";
+  loading.textContent = "Loading defaults…";
+  wrap.append(loading);
+  container.append(wrap);
+
+  void apiFetch<any>("/api/sessions/defaults?workspace=" + encodeURIComponent(ctx.workspace || ""))
+    .then((snap) => {
+      if (disposed) return;
+      wrap.innerHTML = "";
+      const initial: SessionDefaultsValue = snap?.defaults || { model: null, location: null, shared: true };
+      ctx.setInput({ defaults: initial }, true);
+      const ui = buildDefaultsFormUI({
+        workspace: snap?.workspace || ctx.workspace,
+        initial,
+        machines: Array.isArray(snap?.machines) ? snap.machines : [],
+        models: Array.isArray(snap?.models) ? snap.models : [],
+        readOnly: false,
+        onDraftChange: (next, valid) => {
+          ctx.setInput({ defaults: next }, valid);
+        },
+      });
+      wrap.append(ui.el);
+    })
+    .catch(() => {
+      if (disposed) return;
+      wrap.innerHTML = "";
+      const fallback: SessionDefaultsValue = { model: null, location: null, shared: true };
+      ctx.setInput({ defaults: fallback }, true);
+      const ui = buildDefaultsFormUI({
+        workspace: ctx.workspace,
+        initial: fallback,
+        machines: [],
+        models: [],
+        readOnly: false,
+        onDraftChange: (next, valid) => ctx.setInput({ defaults: next }, valid),
+      });
+      wrap.append(ui.el);
+    });
+
+  return () => {
+    disposed = true;
+  };
+}
+
+// ─── Coding Level SettingsScreen (apps/p4/plugins/coding/settings-screen.tsx)
+
+export function openCodingSettingsScreen(
+  workspace: string,
+  triggerEl?: HTMLElement | null,
+  onChanged?: () => void
+): { close: () => void } {
+  const wrap = document.createElement("div");
+  wrap.className = "pg-coding-settings";
+  wrap.dataset.codingSettings = workspace || "";
+  wrap.dataset.codingHeld = "";
+  let disposed = false;
+  let sheet: SheetFrameHandle | null = null;
+  const cleanups: Array<() => void> = [];
+
+  const clearCleanups = () => {
+    for (const fn of cleanups.splice(0)) {
+      try { fn(); } catch {}
+    }
+  };
+
+  const load = async () => {
+    clearCleanups();
+    wrap.innerHTML = "";
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "pg-notes-faded";
+    loadingEl.textContent = "Loading settings…";
+    wrap.append(loadingEl);
+    try {
+      const qs = workspace ? "?workspace=" + encodeURIComponent(workspace) : "";
+      const [wsRes, managedRes, defaultsRes, provRes] = await Promise.all([
+        apiFetch<any>("/api/things/workspaces" + qs),
+        apiFetch<any>("/api/things/managed" + qs),
+        apiFetch<any>("/api/sessions/defaults" + qs).catch(() => null),
+        apiFetch<any>("/api/providers").catch(() => null),
+      ]);
+      if (disposed) return;
+      wrap.innerHTML = "";
+      const info = wsRes?.info;
+      if (!info || info.present !== true) {
+        wrap.dataset.codingEmpty = "not-available";
+        wrap.append(createNotAvailable());
+        return;
+      }
+      delete wrap.dataset.codingEmpty;
+      const wsId = String(info.workspace);
+
+      const headerBar = document.createElement("div");
+      headerBar.className = "pg-coding-btn-row";
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = "pg-btn-secondary";
+      allBtn.textContent = "All settings";
+      allBtn.onclick = () => openSettingsSheet({ target: { kind: "workspace", workspace: wsId }, triggerEl: allBtn, onChanged });
+      headerBar.append(allBtn);
+      wrap.append(headerBar);
+
+      // 1. Applies here (nearest-stacking kinds, e.g. Session defaults)
+      const appliesSec = document.createElement("section");
+      appliesSec.className = "pg-coding-section";
+      appliesSec.dataset.codingApplies = "";
+      const appliesH = document.createElement("h3");
+      appliesH.className = "pg-coding-section-title";
+      appliesH.textContent = "Applies here";
+      appliesSec.append(appliesH);
+
+      const appliesErr = createActionError();
+      appliesSec.append(appliesErr.el);
+
+      if (defaultsRes && defaultsRes.workspace) {
+        const card = document.createElement("div");
+        card.className = "pg-coding-applies-row";
+        const head = document.createElement("div");
+        head.className = "pg-coding-btn-row";
+        const title = document.createElement("strong");
+        title.textContent = defaultsRes.name || "Session defaults";
+        head.append(title);
+        if (!defaultsRes.here) {
+          const fromEl = document.createElement("span");
+          fromEl.className = "pg-notes-faded";
+          fromEl.textContent = defaultsRes.first ? "Built-in defaults" : "from above";
+          head.append(fromEl);
+        }
+        if (!defaultsRes.here && defaultsRes.mayMake) {
+          const ovBtn = document.createElement("button");
+          ovBtn.type = "button";
+          ovBtn.className = "pg-btn-secondary";
+          ovBtn.dataset.codingOverride = "p4.sessions.defaults";
+          ovBtn.textContent = "Override here";
+          ovBtn.onclick = () => openAddThingSheet({
+            workspace: wsId,
+            of: "p4.sessions.defaults",
+            overrides: defaultsRes.thing || undefined,
+            triggerEl: ovBtn,
+            onAdded: () => { onChanged?.(); void load(); },
+          });
+          head.append(ovBtn);
+        } else if (defaultsRes.here && defaultsRes.thing && wsRes?.link) {
+          const inhBtn = document.createElement("button");
+          inhBtn.type = "button";
+          inhBtn.className = "pg-btn-secondary";
+          inhBtn.dataset.codingUseInherited = defaultsRes.thing;
+          inhBtn.textContent = "Use inherited";
+          inhBtn.onclick = async () => {
+            inhBtn.disabled = true;
+            appliesErr.clear();
+            try {
+              await apiFetch("/api/things/workspaces/unlink-thing", {
+                method: "POST",
+                body: JSON.stringify({ workspace: wsId, thing: defaultsRes.thing, expect: "delete" }),
+              });
+              onChanged?.();
+              await load();
+            } catch (e: any) {
+              appliesErr.set(e?.message || "Could not switch to inherited defaults.");
+              inhBtn.disabled = false;
+            }
+          };
+          head.append(inhBtn);
+        }
+        card.append(head);
+
+        const body = document.createElement("div");
+        if (defaultsRes.thing) {
+          const cleanup = renderDefaultsSettings(body, {
+            workspace: wsId,
+            thing: defaultsRes.thing,
+            readOnly: !defaultsRes.here,
+            onChanged: () => { onChanged?.(); },
+          });
+          cleanups.push(cleanup);
+        } else {
+          const ui = buildDefaultsFormUI({
+            workspace: wsId,
+            initial: defaultsRes.defaults || { model: null, location: null, shared: true },
+            machines: Array.isArray(defaultsRes.machines) ? defaultsRes.machines : [],
+            models: Array.isArray(defaultsRes.models) ? defaultsRes.models : [],
+            readOnly: true,
+          });
+          body.append(ui.el);
+        }
+        card.append(body);
+        appliesSec.append(card);
+      } else {
+        const empty = document.createElement("div");
+        empty.className = "pg-notes-faded";
+        empty.textContent = "No settings apply here yet.";
+        appliesSec.append(empty);
+      }
+      wrap.append(appliesSec);
+
+      // 2. Here (non-nearest things linked directly here)
+      const hereSec = document.createElement("section");
+      hereSec.className = "pg-coding-section";
+      hereSec.dataset.codingHere = "";
+      const hereHead = document.createElement("div");
+      hereHead.className = "pg-coding-btn-row";
+      const hereH = document.createElement("h3");
+      hereH.className = "pg-coding-section-title";
+      hereH.textContent = "Here";
+      hereHead.append(hereH);
+      if (managedRes?.canAdd) {
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "pg-btn-secondary";
+        addBtn.dataset.codingAdd = "here";
+        addBtn.textContent = "Add";
+        addBtn.onclick = () => openAddThingSheet({
+          workspace: wsId,
+          triggerEl: addBtn,
+          onAdded: () => { onChanged?.(); void load(); },
+        });
+        hereHead.append(addBtn);
+      }
+      hereSec.append(hereHead);
+      const hereRows: any[] = Array.isArray(managedRes?.here) ? managedRes.here : [];
+      if (hereRows.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "pg-notes-faded";
+        empty.textContent = "Nothing else here.";
+        hereSec.append(empty);
+      } else {
+        const ul = document.createElement("ul");
+        ul.className = "pg-things-rows";
+        for (const row of hereRows) {
+          const li = document.createElement("li");
+          li.className = "pg-things-row";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pg-things-row-btn";
+          btn.textContent = row.name || nameOfKind(row.kind);
+          btn.onclick = () => openSettingsSheet({
+            target: { kind: "thing", workspace: wsId, thing: row.thing },
+            triggerEl: btn,
+            onChanged: () => { onChanged?.(); void load(); },
+          });
+          li.append(btn);
+          ul.append(li);
+        }
+        hereSec.append(ul);
+      }
+      wrap.append(hereSec);
+
+      // 3. Model providers
+      const provSec = document.createElement("section");
+      provSec.className = "pg-coding-section";
+      provSec.dataset.codingProvider = "";
+      const provHead = document.createElement("div");
+      provHead.className = "pg-coding-btn-row";
+      const provH = document.createElement("h3");
+      provH.className = "pg-coding-section-title";
+      provH.textContent = "Model providers";
+      provHead.append(provH);
+      if (managedRes?.canAdd) {
+        const addProvBtn = document.createElement("button");
+        addProvBtn.type = "button";
+        addProvBtn.className = "pg-btn-secondary";
+        addProvBtn.dataset.codingAdd = "provider";
+        addProvBtn.textContent = "Add a model provider";
+        addProvBtn.onclick = () => openAddThingSheet({
+          workspace: wsId,
+          of: "p4.environments.model-provider",
+          triggerEl: addProvBtn,
+          onAdded: () => { onChanged?.(); void load(); },
+        });
+        provHead.append(addProvBtn);
+      }
+      provSec.append(provHead);
+      const providers: any[] = Array.isArray(provRes?.providers) ? provRes.providers : [];
+      const configuredProvs = providers.filter((p) => p?.configured);
+      if (configuredProvs.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "pg-notes-faded";
+        empty.textContent = "No model provider reaches here.";
+        provSec.append(empty);
+      } else {
+        const ul = document.createElement("ul");
+        ul.className = "pg-things-rows";
+        for (const p of configuredProvs) {
+          const li = document.createElement("li");
+          li.className = "pg-things-row";
+          li.textContent = String(p.name || p.id || "Provider");
+          ul.append(li);
+        }
+        provSec.append(ul);
+      }
+      wrap.append(provSec);
+
+      // 4. From above (ContextList with Hide/Show toggles)
+      const ctxSec = document.createElement("section");
+      ctxSec.className = "pg-coding-section";
+      ctxSec.dataset.codingContext = "";
+      const ctxH = document.createElement("h3");
+      ctxH.className = "pg-coding-section-title";
+      ctxH.textContent = "From above";
+      ctxSec.append(ctxH);
+      const ctxErr = createActionError();
+      ctxSec.append(ctxErr.el);
+      const aboveRows: any[] = Array.isArray(managedRes?.above) ? managedRes.above : [];
+      if (aboveRows.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "pg-notes-faded";
+        empty.textContent = "Nothing comes down from above.";
+        ctxSec.append(empty);
+      } else {
+        const ul = document.createElement("ul");
+        ul.className = "pg-things-rows";
+        for (const row of aboveRows) {
+          const li = document.createElement("li");
+          li.className = "pg-things-row";
+          const left = document.createElement("div");
+          left.className = "pg-things-row-main";
+          const nm = document.createElement("span");
+          nm.textContent = row.name || nameOfKind(row.kind);
+          const meta = document.createElement("span");
+          meta.className = "pg-notes-faded";
+          meta.textContent = row.from ? ("from " + row.from) : "from above";
+          left.append(nm, meta);
+          if (!row.letIn) {
+            const bare = document.createElement("span");
+            bare.className = "pg-notes-faded";
+            bare.dataset.codingBare = "";
+            bare.textContent = "You can't open it";
+            left.append(bare);
+          }
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !row.hidden;
+          cb.dataset.codingHide = row.thing;
+          cb.disabled = !managedRes?.canHide;
+          cb.setAttribute("aria-label", "Shown here");
+          cb.onchange = async () => {
+            ctxErr.clear();
+            try {
+              await apiFetch("/api/things/workspaces/thing", {
+                method: "PATCH",
+                body: JSON.stringify({ workspace: wsId, thing: row.thing, shown: cb.checked }),
+              });
+              onChanged?.();
+            } catch (e: any) {
+              cb.checked = !cb.checked;
+              ctxErr.set(e?.message || "Could not update visibility.");
+            }
+          };
+          li.append(left, cb);
+          ul.append(li);
+        }
+        ctxSec.append(ul);
+      }
+      wrap.append(ctxSec);
+
+      // 5. People (WhoIsHere)
+      const pplSec = document.createElement("section");
+      pplSec.className = "pg-coding-section";
+      const pplHead = document.createElement("div");
+      pplHead.className = "pg-coding-btn-row";
+      const pplH = document.createElement("h3");
+      pplH.className = "pg-coding-section-title";
+      pplH.textContent = "People";
+      const whoBtn = document.createElement("button");
+      whoBtn.type = "button";
+      whoBtn.className = "pg-btn-secondary";
+      whoBtn.textContent = "Who is here";
+      whoBtn.onclick = () => openWhoIsHereSheet(wsId, whoBtn);
+      pplHead.append(pplH, whoBtn);
+      pplSec.append(pplHead);
+      wrap.append(pplSec);
+    } catch (e: any) {
+      if (disposed) return;
+      wrap.innerHTML = "";
+      if (e?.status === 403 || e?.status === 404) {
+        wrap.dataset.codingEmpty = "not-available";
+        wrap.append(createNotAvailable());
+      } else {
+        wrap.append(createActionError(e?.message || "Failed to load level settings.").el);
+      }
+    }
+  };
+
+  sheet = openSheetFrame({
+    title: "Settings",
+    children: wrap,
+    triggerEl,
+    onClose: () => {
+      disposed = true;
+      clearCleanups();
+    },
+  });
+  void load();
+  return { close: () => sheet?.close() };
 }
 
 // Upstream: apps/p4/plugins/things/settings-button.tsx:12-26 (SettingsButton).
@@ -5829,6 +7885,7 @@ export function createSettingsButton(workspace: string, name?: string, onChanged
   btn.type = "button";
   btn.className = "pg-things-gear-btn";
   btn.dataset.thingsSettingsButton = workspace;
+  btn.setAttribute(PANE_OPENS, "settings:" + (workspace || "root"));
   btn.setAttribute("aria-label", name ? ("Settings of " + name) : "Settings");
   btn.title = name ? ("Settings of " + name) : "Settings";
   btn.textContent = "⚙";
@@ -5844,6 +7901,7 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
   const wrap = document.createElement("div");
   wrap.className = "pg-things-fields";
   wrap.dataset.thingsManage = "share";
+  wrap.setAttribute(PANE_OPENS, "share:" + (thing || workspace || "root"));
   const errHandle = createActionError();
   const body = document.createElement("div");
   body.className = "pg-things-fields";
@@ -5881,6 +7939,7 @@ export function openWhoMaySheet(workspace: string, thing: string, title: string,
         addPartyBtn.type = "button";
         addPartyBtn.className = "pg-btn-secondary";
         addPartyBtn.dataset.thingsAddParty = "";
+        addPartyBtn.setAttribute(PANE_OPENS, "share:add-party");
         addPartyBtn.textContent = "Add a person or group";
         addPartyBtn.onclick = () => {
           const pWrap = document.createElement("div");
@@ -6294,6 +8353,7 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
         const invBtn = document.createElement("button");
         invBtn.type = "button";
         invBtn.className = "pg-btn-secondary";
+        invBtn.setAttribute(PANE_OPENS, "invite:" + snap.workspace);
         invBtn.textContent = "Invite";
         invBtn.onclick = () => openInviteSheet(snap.workspace, snap.name, invBtn);
 
@@ -6334,6 +8394,7 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
         const wmBtn = document.createElement("button");
         wmBtn.type = "button";
         wmBtn.className = "pg-btn-secondary";
+        wmBtn.setAttribute(PANE_OPENS, "share:" + snap.workspace);
         wmBtn.textContent = "Who may";
         wmBtn.onclick = () => openWhoMaySheet(snap.workspace, snap.workspace, "Who may", wmBtn);
 
@@ -6342,126 +8403,151 @@ export function openWhoIsHereSheet(workspace: string, triggerEl?: HTMLElement | 
       body.append(bar);
 
       const people: any[] = Array.isArray(snap.people) ? snap.people : [];
-      if (people.length === 0) {
-        const emp = document.createElement("p");
-        emp.className = "pg-me-hint";
-        emp.textContent = "Nobody here yet.";
-        body.append(emp);
-      } else {
-        const tbl = document.createElement("table");
-        tbl.className = "pg-me-table";
-        for (const p of people) {
-          const tr = document.createElement("tr");
-          const td1 = document.createElement("td");
-          if (p.party?.kind === "person" && p.party?.person) {
-            const pBtn = document.createElement("button");
-            pBtn.type = "button";
-            pBtn.className = "pg-things-link-btn";
-            pBtn.dataset.thingsOpenPerson = p.party.person;
-            pBtn.textContent = p.name || p.partyKey;
-            pBtn.onclick = () => openPersonViewSheet(snap.workspace, p.party.person, pBtn);
-            td1.append(pBtn);
-          } else if (p.party?.kind === "group" && p.party?.group) {
-            const gBtn = document.createElement("button");
-            gBtn.type = "button";
-            gBtn.className = "pg-things-link-btn";
-            gBtn.dataset.thingsOpenGroup = p.party.group;
-            gBtn.textContent = p.name || p.partyKey;
-            gBtn.onclick = () => openGroupViewSheet(snap.workspace, p.party.group, gBtn);
-            td1.append(gBtn);
-          } else {
-            td1.textContent = p.name || p.partyKey;
-          }
-          if (p.owner) {
-            const chip = document.createElement("span");
-            chip.className = "pg-chip";
-            chip.textContent = "Owner";
-            td1.append(" ", chip);
-          }
-          if (p.guests) {
-            const desc = document.createElement("div");
-            desc.className = "pg-me-hint";
-            desc.textContent = "Everyone who joined by a guest link";
-            td1.append(desc);
-          }
-          const td2 = document.createElement("td");
-          if (snap.canManage && !p.owner) {
-            const rm = document.createElement("button");
-            rm.type = "button";
-            rm.className = "pg-btn-secondary";
-            rm.dataset.thingsTakeOut = p.partyKey;
-            rm.textContent = "Take out";
-            const doTakeOut = async () => {
-              await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, action: "takeOut", party: p.party }) });
-              await load();
-            };
-            rm.onclick = async () => {
-              if (p.guests && p.party?.kind === "group" && p.party?.group) {
-                // Upstream: apps/p4/plugins/things/who-is-here.tsx:309-342 (TakeOutGuests confirm SheetFrame).
-                const gWrap = document.createElement("div");
-                gWrap.className = "pg-things-fields";
-                gWrap.dataset.thingsTakeOutGuests = "";
-                const countP = document.createElement("p");
-                countP.className = "pg-things-faded";
-                const gErr = createActionError();
-                const row = document.createElement("div");
-                row.className = "pg-things-btn-row";
-                const goBtn = document.createElement("button");
-                goBtn.type = "button";
-                goBtn.className = "pg-things-btn-danger";
-                goBtn.dataset.thingsTakeOutGuestsGo = "";
-                goBtn.textContent = "Take out";
-                goBtn.disabled = true;
-                const cancelBtn = document.createElement("button");
-                cancelBtn.type = "button";
-                cancelBtn.className = "pg-btn-secondary";
-                cancelBtn.dataset.thingsTakeOutGuestsCancel = "";
-                cancelBtn.textContent = "Cancel";
-                row.append(goBtn, cancelBtn);
-                gWrap.append(countP, gErr.el, row);
-                let gSheet: SheetFrameHandle | null = null;
-                cancelBtn.onclick = () => gSheet?.close();
-                goBtn.onclick = async () => {
-                  goBtn.disabled = true;
-                  gErr.clear();
-                  try {
-                    await doTakeOut();
-                    gSheet?.close();
-                  } catch (e: any) {
-                    gErr.set(e?.message || "Could not remove Guests.");
-                    goBtn.disabled = false;
-                  }
-                };
-                gSheet = openSheetFrame({ title: "Take out Guests", children: gWrap, triggerEl: rm, onClose: () => {} });
-                try {
-                  const gInfo = await apiFetch<any>("/api/things/groups/" + encodeURIComponent(p.party.group));
-                  const members: any[] = Array.isArray(gInfo?.group?.members) ? gInfo.group.members : (Array.isArray(gInfo?.members) ? gInfo.members : []);
-                  const distinct = new Set(members.map((m: any) => String(m.person || m.id || ""))).size;
-                  countP.dataset.thingsTakeOutGuestsCount = String(distinct);
-                  countP.textContent = distinct === 1
-                    ? "1 guest is in this group. Taking out Guests removes their access here and guest links stop working."
-                    : (distinct + " guests are in this group. Taking out Guests removes their access here and guest links stop working.");
-                  goBtn.disabled = false;
-                } catch (e: any) {
-                  if (e?.status === 403 || e?.status === 404) {
-                    gErr.set("You can't see who is in this group.");
-                  } else {
-                    gErr.set(e?.message || "Could not load Guests.");
-                  }
-                }
-                return;
-              }
-              try {
-                await doTakeOut();
-              } catch (e: any) { errHandle.set(e?.message || "Could not remove."); }
-            };
-            td2.append(rm);
-          }
-          tr.append(td1, td2);
-          tbl.append(tr);
+      let peopleLimit = 25;
+      const renderPartyRow = (p: any): HTMLElement => {
+        const li = document.createElement("li");
+        li.className = "pg-things-row";
+        const left = document.createElement("div");
+        if (p.party?.kind === "person" && p.party?.person) {
+          const pBtn = document.createElement("button");
+          pBtn.type = "button";
+          pBtn.className = "pg-things-link-btn";
+          pBtn.dataset.thingsOpenPerson = p.party.person;
+          pBtn.setAttribute(PANE_OPENS, "person:" + p.party.person);
+          pBtn.textContent = p.name || p.partyKey;
+          pBtn.onclick = () => openPersonViewSheet(snap.workspace, p.party.person, pBtn);
+          left.append(pBtn);
+        } else if (p.party?.kind === "group" && p.party?.group) {
+          const gBtn = document.createElement("button");
+          gBtn.type = "button";
+          gBtn.className = "pg-things-link-btn";
+          gBtn.dataset.thingsOpenGroup = p.party.group;
+          gBtn.setAttribute(PANE_OPENS, "group:" + p.party.group);
+          gBtn.textContent = p.name || p.partyKey;
+          gBtn.onclick = () => openGroupViewSheet(snap.workspace, p.party.group, gBtn);
+          left.append(gBtn);
+        } else {
+          left.textContent = p.name || p.partyKey;
         }
-        body.append(tbl);
-      }
+        if (p.owner) {
+          const chip = document.createElement("span");
+          chip.className = "pg-chip";
+          chip.textContent = "Owner";
+          left.append(" ", chip);
+        }
+        if (p.guests) {
+          const desc = document.createElement("div");
+          desc.className = "pg-me-hint";
+          desc.textContent = "Everyone who joined by a guest link";
+          left.append(desc);
+        }
+        if (p.from) {
+          const fromEl = document.createElement("span");
+          fromEl.className = "pg-things-faded";
+          fromEl.dataset.thingsFrom = "above";
+          fromEl.textContent = "from " + p.from;
+          left.append(" ", fromEl);
+        }
+        li.append(left);
+        if (snap.canManage && !p.owner) {
+          const rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "pg-btn-secondary";
+          rm.dataset.thingsTakeOut = p.partyKey;
+          rm.textContent = "Take out";
+          const doTakeOut = async () => {
+            await apiFetch("/api/things/people", { method: "POST", body: JSON.stringify({ workspace: snap.workspace, action: "takeOut", party: p.party }) });
+            await load();
+          };
+          rm.onclick = async () => {
+            if (p.guests && p.party?.kind === "group" && p.party?.group) {
+              // Upstream: apps/p4/plugins/things/who-is-here.tsx:309-342 (TakeOutGuests confirm SheetFrame).
+              const gWrap = document.createElement("div");
+              gWrap.className = "pg-things-fields";
+              gWrap.dataset.thingsTakeOutGuests = "";
+              const countP = document.createElement("p");
+              countP.className = "pg-things-faded";
+              const gErr = createActionError();
+              const row = document.createElement("div");
+              row.className = "pg-things-btn-row";
+              const goBtn = document.createElement("button");
+              goBtn.type = "button";
+              goBtn.className = "pg-things-btn-danger";
+              goBtn.dataset.thingsTakeOutGuestsGo = "";
+              goBtn.textContent = "Take out";
+              goBtn.disabled = true;
+              const cancelBtn = document.createElement("button");
+              cancelBtn.type = "button";
+              cancelBtn.className = "pg-btn-secondary";
+              cancelBtn.dataset.thingsTakeOutGuestsCancel = "";
+              cancelBtn.textContent = "Cancel";
+              row.append(goBtn, cancelBtn);
+              gWrap.append(countP, gErr.el, row);
+              let gSheet: SheetFrameHandle | null = null;
+              cancelBtn.onclick = () => gSheet?.close();
+              goBtn.onclick = async () => {
+                goBtn.disabled = true;
+                gErr.clear();
+                try {
+                  await doTakeOut();
+                  gSheet?.close();
+                } catch (e: any) {
+                  gErr.set(e?.message || "Could not remove Guests.");
+                  goBtn.disabled = false;
+                }
+              };
+              gSheet = openSheetFrame({ title: "Take out Guests", children: gWrap, triggerEl: rm, onClose: () => {} });
+              try {
+                const gInfo = await apiFetch<any>("/api/things/groups/" + encodeURIComponent(p.party.group));
+                const members: any[] = Array.isArray(gInfo?.group?.members) ? gInfo.group.members : (Array.isArray(gInfo?.members) ? gInfo.members : []);
+                const distinct = new Set(members.map((m: any) => String(m.person || m.id || ""))).size;
+                countP.dataset.thingsTakeOutGuestsCount = String(distinct);
+                countP.textContent = distinct === 1
+                  ? "1 guest is in this group. Taking out Guests removes their access here and guest links stop working."
+                  : (distinct + " guests are in this group. Taking out Guests removes their access here and guest links stop working.");
+                goBtn.disabled = false;
+              } catch (e: any) {
+                if (e?.status === 403 || e?.status === 404) {
+                  gErr.set("You can't see who is in this group.");
+                } else {
+                  gErr.set(e?.message || "Could not load Guests.");
+                }
+              }
+              return;
+            }
+            try {
+              await doTakeOut();
+            } catch (e: any) { errHandle.set(e?.message || "Could not remove."); }
+          };
+          li.append(rm);
+        }
+        return li;
+      };
+      const rowsHost = document.createElement("div");
+      const renderPeopleFold = () => {
+        rowsHost.innerHTML = "";
+        const sorted = [...people].sort((a: any, b: any) => {
+          const an = String(a.name || "").trim();
+          const bn = String(b.name || "").trim();
+          if (Boolean(an) !== Boolean(bn)) return an ? -1 : 1;
+          return (an || String(a.partyKey || "")).localeCompare(bn || String(b.partyKey || ""));
+        });
+        const shown = sorted.slice(0, peopleLimit);
+        const fold = createFoldedRows({
+          hold: { kind: "ready", rows: shown },
+          hidden: (p: any) => Boolean(p.hidden),
+          render: renderPartyRow,
+          empty: "Nobody here yet.",
+          marker: "people",
+          more: {
+            moreAfter: sorted.length > peopleLimit,
+            more: async () => { peopleLimit += 25; renderPeopleFold(); },
+          },
+        });
+        if (fold) rowsHost.append(fold);
+      };
+      renderPeopleFold();
+      body.append(rowsHost);
     } catch (e: any) {
       errHandle.set(e?.message || "Failed to load people.");
     }
@@ -7521,13 +9607,118 @@ export class ConversationTranscriptModel {
   }
 }
 
-// Upstream: apps/p4/plugins/transcript/rows/images.tsx:21-84 (ImageGrid).
+// Upstream: apps/p4/plugins/transcript/rows/images.tsx:21-84 (ImageGrid) + picture-viewer.tsx (ERNDL-1671).
 export interface TranscriptImageRef {
   readonly url?: string;
   readonly ref?: string;
   readonly mimeType: string;
+  readonly filename?: string;
   readonly width?: number | null;
   readonly height?: number | null;
+}
+
+export function openPictureViewer(
+  images: readonly TranscriptImageRef[],
+  startIndex = 0,
+  triggerEl?: HTMLElement | null
+): () => void {
+  const list = images.filter((im) => Boolean(im.url));
+  if (list.length === 0) return () => {};
+  let index = Math.max(0, Math.min(list.length - 1, startIndex));
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "pg-picture-viewer-backdrop";
+  const popup = document.createElement("div");
+  popup.className = "pg-picture-viewer-popup";
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-modal", "true");
+  popup.dataset.transcriptViewer = "";
+
+  const bar = document.createElement("div");
+  bar.className = "pg-picture-viewer-bar";
+  const countEl = document.createElement("span");
+  const nav = document.createElement("div");
+  nav.className = "pg-picture-viewer-nav";
+
+  const prevBtn = document.createElement("button");
+  prevBtn.type = "button";
+  prevBtn.className = "pg-btn-secondary";
+  prevBtn.setAttribute("aria-label", "Previous picture");
+  prevBtn.textContent = "←";
+
+  const nextBtn = document.createElement("button");
+  nextBtn.type = "button";
+  nextBtn.className = "pg-btn-secondary";
+  nextBtn.setAttribute("aria-label", "Next picture");
+  nextBtn.textContent = "→";
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "pg-btn-secondary";
+  saveBtn.dataset.transcriptViewerSave = "";
+  saveBtn.setAttribute("aria-label", "Download picture");
+  saveBtn.textContent = "Download";
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "pg-btn-secondary";
+  closeBtn.setAttribute("aria-label", "Close");
+  closeBtn.textContent = "Close";
+
+  nav.append(prevBtn, nextBtn, saveBtn, closeBtn);
+  bar.append(countEl, nav);
+
+  const img = document.createElement("img");
+  img.className = "pg-picture-viewer-img";
+  popup.append(bar, img);
+  backdrop.append(popup);
+
+  const sync = () => {
+    const cur = list[index]!;
+    img.src = cur.url || "";
+    img.alt = "Image " + (index + 1) + " of " + list.length;
+    popup.setAttribute("aria-label", img.alt);
+    countEl.textContent = (index + 1) + " / " + list.length;
+    prevBtn.disabled = index <= 0;
+    nextBtn.disabled = index >= list.length - 1;
+  };
+
+  prevBtn.onclick = () => { if (index > 0) { index--; sync(); } };
+  nextBtn.onclick = () => { if (index < list.length - 1) { index++; sync(); } };
+  saveBtn.onclick = () => {
+    const cur = list[index]!;
+    if (!cur.url) return;
+    const link = document.createElement("a");
+    link.href = cur.url;
+    let name = cur.filename || "";
+    if (!name && cur.mimeType === "image/svg+xml") name = "image.svg";
+    else if (cur.mimeType === "image/svg+xml" && !name.toLowerCase().endsWith(".svg")) name += ".svg";
+    link.download = name;
+    link.click();
+  };
+
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("popstate", close);
+    backdrop.remove();
+    try { triggerEl?.focus(); } catch {}
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") { ev.preventDefault(); close(); }
+    else if (ev.key === "ArrowLeft" && index > 0) { index--; sync(); }
+    else if (ev.key === "ArrowRight" && index < list.length - 1) { index++; sync(); }
+  };
+  closeBtn.onclick = close;
+  backdrop.onclick = (ev: MouseEvent) => { if (ev.target === backdrop) close(); };
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("popstate", close);
+  sync();
+  document.body.append(backdrop);
+  closeBtn.focus();
+  return close;
 }
 
 export function createTranscriptImageGrid(
@@ -7546,10 +9737,16 @@ export function createTranscriptImageGrid(
 
   const aborts: AbortController[] = [];
   const objectUrls: string[] = [];
+  const resolved: TranscriptImageRef[] = images.map((im) => ({ ...im }));
+  let closeViewer: (() => void) | null = null;
 
   shown.forEach((image, idx) => {
     const cell = document.createElement("div");
     cell.className = "pg-transcript-image-cell";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pg-transcript-image-btn";
+    btn.setAttribute("aria-label", "Image " + (idx + 1) + " of " + images.length);
     const img = document.createElement("img");
     img.alt = "Image " + (idx + 1) + " of " + images.length;
     img.loading = "lazy";
@@ -7566,11 +9763,17 @@ export function createTranscriptImageGrid(
         if (abort.signal.aborted) return;
         const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
         objectUrls.push(url);
+        resolved[idx] = { ...resolved[idx]!, url };
         img.src = url;
         img.dataset.transcriptImage = "loaded";
       }).catch(() => {});
     }
-    cell.append(img);
+    btn.onclick = () => {
+      closeViewer?.();
+      closeViewer = openPictureViewer(resolved, idx, btn);
+    };
+    btn.append(img);
+    cell.append(btn);
     if (idx === shown.length - 1 && more > 0) {
       const ov = document.createElement("div");
       ov.className = "pg-transcript-image-overlay";
@@ -7583,6 +9786,7 @@ export function createTranscriptImageGrid(
   return {
     el: grid,
     dispose: () => {
+      closeViewer?.();
       for (const a of aborts) a.abort();
       for (const u of objectUrls) URL.revokeObjectURL(u);
     },
@@ -7674,6 +9878,1412 @@ export const TRANSCRIPT_MESSAGES = {
   queuedSteer: "Queued (steer)",
   queuedFollowUp: "Queued (follow-up)",
 } as const;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ERNDL-1677: Auth / Provider Error Rewriting & Searchable ModelPicker
+// Upstream: apps/p4/plugins/auth/pi-ai-texts.ts, providers/{search,model-list,model-picker}.ts
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface AuthErrorNotice {
+  readonly category: "invalid_api_key" | "unauthorized" | "rate_limited" | "network_timeout" | "expired_token" | "refused" | "unknown";
+  readonly message: string;
+  readonly action: string;
+  readonly detail: string;
+  readonly retry: "same" | "choose" | "reauth";
+  readonly status?: number;
+}
+
+export function scrubPublicAuthError(rawErr: string): string {
+  let s = String(rawErr || "").trim();
+  if (!s) return "";
+  const nl = s.search(/[\r\n]/);
+  if (nl >= 0) s = s.slice(0, nl).trim();
+  if (/^Port\s+\d+\s+is in use\b/i.test(s)) return "OAuth callback port in use";
+  const oauthM = /\b(?:device flow failed|oauth[^:]*failed|authorization failed)\s*:\s*([a-z_]+)/i.exec(s);
+  if (oauthM) return "OAuth error: " + oauthM[1]!.toLowerCase();
+  const statusM = /(?:^|\bstatus[= ]|\bHTTP\s+|\(HTTP\s+|\(status\s+|\()([1-5]\d\d)\b/i.exec(s);
+  if (statusM) return "HTTP " + statusM[1];
+  const rawBodyIdx = s.search(/[{[<]/);
+  if (rawBodyIdx >= 0) {
+    const prefix = s.slice(0, rawBodyIdx).trim().replace(/[:\s-]+$/, "");
+    if (!prefix) return "";
+    s = prefix;
+  }
+  return s.length > 120 ? (s.slice(0, 120).trim() + "…") : s;
+}
+
+export function rewriteProviderAuthError(provider: string, rawErr: string): AuthErrorNotice {
+  const prov = String(provider || "").trim() || "the provider";
+  const raw = String(rawErr || "").trim();
+  const lower = raw.toLowerCase();
+  const statusM = /(?:^|\bstatus[= ]|\bHTTP\s+|\(HTTP\s+|\(status\s+|\()([1-5]\d\d)\b/i.exec(raw);
+  const status = statusM ? Number(statusM[1]) : undefined;
+  const detail = scrubPublicAuthError(raw);
+
+  if (lower.includes("state mismatch") || lower.includes("oauth state")) {
+    return {
+      category: "expired_token",
+      message: "That sign-in code or address for " + prov + " is from an earlier attempt.",
+      action: "Try signing in again and paste the new code or redirect address.",
+      detail,
+      retry: "same",
+      status,
+    };
+  }
+  if (lower.includes("clock drift") || lower.includes("slow_down")) {
+    return {
+      category: "expired_token",
+      message: "The code ran out before " + prov + " confirmed your sign-in (clock drift).",
+      action: "Check this device's system clock, then try signing in again.",
+      detail,
+      retry: "same",
+      status,
+    };
+  }
+  if (
+    lower.includes("expired_token") ||
+    lower.includes("token expired") ||
+    lower.includes("token has expired") ||
+    lower.includes("session expired") ||
+    lower.includes("authorization expired") ||
+    lower.includes("code expired") ||
+    lower.includes("refresh token") ||
+    lower.includes("re-authenticate")
+  ) {
+    return {
+      category: "expired_token",
+      message: "Your " + prov + " sign-in or token expired.",
+      action: "Sign in again to refresh credentials.",
+      detail,
+      retry: "reauth",
+      status,
+    };
+  }
+  if (
+    lower.includes("invalid_api_key") ||
+    lower.includes("invalid api key") ||
+    lower.includes("incorrect api key") ||
+    lower.includes("invalid x-api-key") ||
+    lower.includes("api key not valid") ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("did not issue an api key")
+  ) {
+    return {
+      category: "invalid_api_key",
+      message: prov + " rejected the API key.",
+      action: "Check the key in Secrets & Providers or sign in again.",
+      detail,
+      retry: "choose",
+      status,
+    };
+  }
+  if (
+    status === 429 ||
+    lower.includes("rate_limit") ||
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("insufficient_quota") ||
+    lower.includes("quota exceeded")
+  ) {
+    return {
+      category: "rate_limited",
+      message: prov + " rate limit reached (HTTP 429).",
+      action: "Wait a moment or switch to another model or provider, then try again.",
+      detail,
+      retry: "same",
+      status: 429,
+    };
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    lower.includes("unauthorized") ||
+    lower.includes("forbidden") ||
+    lower.includes("authentication_error") ||
+    lower.includes("permission_error") ||
+    lower.includes("access_denied") ||
+    lower.includes("was denied") ||
+    lower.includes("refused to sign")
+  ) {
+    const code = status === 401 || status === 403 ? status : 401;
+    return {
+      category: "unauthorized",
+      message: prov + " refused authorization (HTTP " + code + ").",
+      action: "Verify your credentials or account permissions and sign in again.",
+      detail,
+      retry: "reauth",
+      status: code,
+    };
+  }
+  if (
+    status === 408 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    lower.includes("timed out") ||
+    lower.includes("timeout") ||
+    lower.includes("deadline exceeded") ||
+    lower.includes("fetch failed") ||
+    lower.includes("econnrefused") ||
+    lower.includes("enotfound") ||
+    lower.includes("connection refused") ||
+    lower.includes("network") ||
+    lower.includes("unreachable") ||
+    lower.includes("dial tcp")
+  ) {
+    return {
+      category: "network_timeout",
+      message: "Could not reach " + prov + " (network or timeout).",
+      action: "Check your network connection and try again.",
+      detail,
+      retry: "choose",
+      status,
+    };
+  }
+  if (/^Port\s+\d+\s+is in use\b/i.test(raw)) {
+    return {
+      category: "refused",
+      message: "Another sign-in to " + prov + " is already waiting for a browser callback.",
+      action: "Finish or cancel the other sign-in, then try again.",
+      detail,
+      retry: "same",
+      status,
+    };
+  }
+  return {
+    category: "unknown",
+    message: status ? (prov + " returned HTTP " + status + ".") : ("Signing in to " + prov + " failed."),
+    action: "Try signing in again or check Secrets & Providers.",
+    detail,
+    retry: "choose",
+    status,
+  };
+}
+
+const RECENT_PROVIDERS_KEY = "p4.providers.recent-providers";
+
+export function foldModelSearchWords(text: string): string[] {
+  const s = String(text || "");
+  try {
+    return s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  } catch {
+    return s.toLowerCase().match(/[a-z0-9]+/g) || [];
+  }
+}
+
+export function recentProviderTimestamps(): Record<string, number> {
+  const out: Record<string, number> = {};
+  try {
+    const raw = localStorage.getItem(RECENT_PROVIDERS_KEY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+      }
+    }
+  } catch {}
+  return out;
+}
+
+export function recordRecentProvider(provider: string): void {
+  const p = String(provider || "").trim();
+  if (!p) return;
+  try {
+    const cur = recentProviderTimestamps();
+    cur[p] = Date.now();
+    localStorage.setItem(RECENT_PROVIDERS_KEY, JSON.stringify(cur));
+  } catch {}
+}
+
+export interface RankedModelGroup {
+  readonly provider: string;
+  readonly models: ModelInfo[];
+}
+
+export function filterAndRankModels(
+  models: readonly ModelInfo[],
+  query: string,
+  currentModelId?: string,
+  recentMap?: Record<string, number>
+): { grouped: RankedModelGroup[]; ranked: ModelInfo[] } {
+  const byProvider = new Map<string, ModelInfo[]>();
+  let currentProvider = "";
+  for (const m of models || []) {
+    if (!m || !m.id) continue;
+    const prov = String(m.provider || (m.id.includes("/") ? m.id.split("/")[0] : "") || "Other").trim() || "Other";
+    if (currentModelId && m.id === currentModelId) currentProvider = prov;
+    const arr = byProvider.get(prov);
+    if (arr) arr.push(m);
+    else byProvider.set(prov, [m]);
+  }
+  const mru = recentMap || recentProviderTimestamps();
+  const providerScore = (prov: string): number => {
+    if (currentProvider && prov === currentProvider) return Number.POSITIVE_INFINITY;
+    return typeof mru[prov] === "number" ? mru[prov] : Number.NEGATIVE_INFINITY;
+  };
+  const orderedProviders = Array.from(byProvider.keys()).sort((a, b) => {
+    const sa = providerScore(a);
+    const sb = providerScore(b);
+    if (sa !== sb) return sb > sa ? 1 : -1;
+    return a.localeCompare(b);
+  });
+  const grouped: RankedModelGroup[] = orderedProviders.map((provider) => ({
+    provider,
+    models: (byProvider.get(provider) || []).slice().sort((a, b) => {
+      const an = String(a.model || a.id);
+      const bn = String(b.model || b.id);
+      return an.localeCompare(bn) || a.id.localeCompare(b.id);
+    }),
+  }));
+
+  const typed = foldModelSearchWords(query);
+  if (typed.length === 0) {
+    return { grouped, ranked: grouped.flatMap((g) => g.models) };
+  }
+  const startsOne = (w: string, words: readonly string[]) => words.some((each) => each.startsWith(w));
+  const lastTyped = typed.length - 1;
+  const ranks: [ModelInfo[], ModelInfo[], ModelInfo[], ModelInfo[]] = [[], [], [], []];
+  for (const g of grouped) {
+    const pWords = foldModelSearchWords(g.provider);
+    for (const m of g.models) {
+      const nameWords = foldModelSearchWords(m.model || m.id);
+      const idWords = foldModelSearchWords(m.id);
+      const ok = typed.every((w) => startsOne(w, pWords) || startsOne(w, nameWords) || startsOne(w, idWords));
+      if (!ok) continue;
+      const nameStarts = typed.every((w, at) => (at === lastTyped ? Boolean(nameWords[at]?.startsWith(w)) : nameWords[at] === w));
+      const rank = nameStarts
+        ? 0
+        : typed.every((w) => startsOne(w, nameWords))
+          ? 1
+          : typed.some((w) => startsOne(w, pWords))
+            ? 2
+            : 3;
+      ranks[rank].push(m);
+    }
+  }
+  return { grouped, ranked: ranks.flat() };
+}
+
+export interface SearchableModelPickerSyncOptions {
+  readonly readOnly?: boolean;
+  readonly loading?: boolean;
+}
+
+export interface SearchableModelPickerHandle {
+  el: HTMLElement;
+  sync(models: readonly ModelInfo[] | undefined, activeModel: string, opts?: SearchableModelPickerSyncOptions): void;
+  close(): void;
+  dispose(): void;
+}
+
+export function isReasoningModel(models: readonly ModelInfo[] | undefined, modelId: string): boolean {
+  if (!modelId || !Array.isArray(models)) return false;
+  const matched = models.find((m) => m.id === modelId || m.model === modelId);
+  if (!matched) return true; // unoffered / unknown model keeps thinking selector visible
+  return matched.thinking !== false;
+}
+
+export function shouldShowThinkingLevel(models: readonly ModelInfo[] | undefined, modelId: string): boolean {
+  if (!modelId) return false;
+  return isReasoningModel(models, modelId);
+}
+
+export function createSearchableModelPicker(opts: {
+  onSelect: (modelId: string, provider: string) => void;
+  onReturnFocus?: () => void;
+  readOnly?: boolean;
+  noProvidersLabel?: string;
+}): SearchableModelPickerHandle {
+  const root = document.createElement("div");
+  root.className = "pg-model-picker";
+  root.dataset.modelPicker = "";
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "pg-model-picker-trigger";
+  trigger.title = "Select model";
+  trigger.setAttribute("aria-label", "Select model");
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.dataset.modelPickerTrigger = "";
+
+  const live = document.createElement("span");
+  live.className = "pg-sr-only";
+  live.setAttribute("aria-live", "polite");
+
+  let curModels: ModelInfo[] | undefined = [];
+  let curActive = "";
+  let curReadOnly = Boolean(opts.readOnly);
+  let popover: HTMLElement | null = null;
+  let searchInput: HTMLInputElement | null = null;
+  let listEl: HTMLElement | null = null;
+  let flatItems: Array<{ id: string; provider: string; el: HTMLButtonElement }> = [];
+  let highlightIdx = 0;
+
+  const updateTrigger = () => {
+    if (curModels === undefined) {
+      trigger.textContent = "Loading models…";
+      trigger.disabled = true;
+      trigger.dataset.modelPickerState = "loading";
+      delete trigger.dataset.unavailable;
+      return;
+    }
+    const matched = curActive ? curModels.find((m) => m.id === curActive || m.model === curActive) : undefined;
+    if (curModels.length === 0 && !curActive) {
+      trigger.textContent = opts.noProvidersLabel || "No models here";
+      trigger.disabled = curReadOnly;
+      trigger.dataset.modelPickerState = "none";
+      delete trigger.dataset.unavailable;
+      return;
+    }
+    if (curReadOnly) {
+      trigger.disabled = true;
+      trigger.dataset.modelPickerState = "read";
+      if (!curActive) {
+        trigger.textContent = "No model";
+        delete trigger.dataset.unavailable;
+      } else if (matched) {
+        trigger.textContent = matched.model || matched.id;
+        delete trigger.dataset.unavailable;
+      } else {
+        trigger.textContent = "⚠ " + curActive + " (Not available here)";
+        trigger.dataset.unavailable = "true";
+      }
+      return;
+    }
+    trigger.disabled = false;
+    trigger.dataset.modelPickerState = "pick";
+    if (!curActive) {
+      trigger.textContent = "Default ▾";
+      delete trigger.dataset.unavailable;
+    } else if (matched) {
+      trigger.textContent = (matched.model || matched.id) + " ▾";
+      delete trigger.dataset.unavailable;
+    } else if (curModels.length > 0) {
+      trigger.textContent = "⚠ " + curActive + " (Not available here) ▾";
+      trigger.dataset.unavailable = "true";
+    } else {
+      trigger.textContent = curActive + " ▾";
+      delete trigger.dataset.unavailable;
+    }
+  };
+
+  const close = (returnFocus = false) => {
+    if (!popover) return;
+    popover.remove();
+    popover = null;
+    searchInput = null;
+    listEl = null;
+    flatItems = [];
+    trigger.setAttribute("aria-expanded", "false");
+    document.removeEventListener("mousedown", onDocMouseDown, true);
+    if (returnFocus) {
+      if (opts.onReturnFocus) opts.onReturnFocus();
+      else trigger.focus();
+    }
+  };
+
+  const onDocMouseDown = (ev: MouseEvent) => {
+    if (!root.contains(ev.target as Node)) close(false);
+  };
+
+  const updateHighlight = () => {
+    flatItems.forEach((item, idx) => {
+      if (idx === highlightIdx) item.el.dataset.highlighted = "true";
+      else delete item.el.dataset.highlighted;
+    });
+    const cur = flatItems[highlightIdx];
+    if (cur) {
+      try { cur.el.scrollIntoView({ block: "nearest" }); } catch {}
+    }
+  };
+
+  const renderOptions = (query: string) => {
+    if (!listEl) return;
+    listEl.innerHTML = "";
+    flatItems = [];
+    const modelsList = Array.isArray(curModels) ? curModels : [];
+    const trimmed = query.trim();
+    const { grouped, ranked } = filterAndRankModels(modelsList, trimmed, curActive);
+
+    const addOption = (id: string, label: string, provider: string, badge?: string) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pg-model-picker-option";
+      btn.setAttribute("role", "option");
+      btn.dataset.modelOption = id;
+      const isSelected = id === curActive;
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+      const left = document.createElement("span");
+      left.textContent = (isSelected ? "✓ " : "") + label;
+      const right = document.createElement("span");
+      right.textContent = badge || "";
+      btn.append(left, right);
+      const myIdx = flatItems.length;
+      btn.onmouseenter = () => {
+        highlightIdx = myIdx;
+        updateHighlight();
+      };
+      btn.onclick = () => {
+        if (provider) recordRecentProvider(provider);
+        curActive = id;
+        updateTrigger();
+        live.textContent = id ? TRANSCRIPT_MESSAGES.pickedModel(label, provider || "default") : "Model: Default";
+        opts.onSelect(id, provider);
+        close(true);
+      };
+      flatItems.push({ id, provider, el: btn });
+      listEl!.append(btn);
+    };
+
+    if (!trimmed) {
+      addOption("", "Default", "");
+      for (const grp of grouped) {
+        const head = document.createElement("div");
+        head.className = "pg-model-picker-group";
+        head.textContent = grp.provider;
+        listEl.append(head);
+        for (const m of grp.models) {
+          addOption(m.id, m.model || m.id, grp.provider, m.context || "");
+        }
+      }
+    } else if (ranked.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "pg-model-picker-empty";
+      empty.dataset.modelPickerEmpty = "";
+      empty.textContent = "No model matches.";
+      listEl.append(empty);
+    } else {
+      for (const m of ranked) {
+        const prov = String(m.provider || (m.id.includes("/") ? m.id.split("/")[0] : "") || "");
+        addOption(m.id, m.model || m.id, prov, prov || m.context || "");
+      }
+    }
+    highlightIdx = 0;
+    updateHighlight();
+  };
+
+  const open = () => {
+    if (curReadOnly || curModels === undefined) return;
+    if (popover) {
+      close(true);
+      return;
+    }
+    popover = document.createElement("div");
+    popover.className = "pg-model-picker-popover";
+    popover.dataset.modelPickerPopover = "";
+
+    searchInput = document.createElement("input");
+    searchInput.type = "search";
+    searchInput.className = "pg-model-picker-search";
+    searchInput.placeholder = "Search models…";
+    searchInput.setAttribute("aria-label", "Search models");
+    searchInput.dataset.modelPickerSearch = "";
+
+    listEl = document.createElement("div");
+    listEl.className = "pg-model-picker-list";
+    listEl.setAttribute("role", "listbox");
+
+    searchInput.oninput = () => renderOptions(searchInput?.value || "");
+    searchInput.onkeydown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        close(true);
+      } else if (ev.key === "ArrowDown" && flatItems.length > 0) {
+        ev.preventDefault();
+        highlightIdx = (highlightIdx + 1) % flatItems.length;
+        updateHighlight();
+      } else if (ev.key === "ArrowUp" && flatItems.length > 0) {
+        ev.preventDefault();
+        highlightIdx = (highlightIdx - 1 + flatItems.length) % flatItems.length;
+        updateHighlight();
+      } else if (ev.key === "Enter" && flatItems.length > 0) {
+        ev.preventDefault();
+        flatItems[highlightIdx]?.el.click();
+      }
+    };
+
+    popover.append(searchInput, listEl);
+    root.append(popover);
+    trigger.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", onDocMouseDown, true);
+    renderOptions("");
+    searchInput.focus();
+  };
+
+  trigger.onclick = open;
+  root.append(trigger, live);
+  updateTrigger();
+
+  return {
+    el: root,
+    sync(models: readonly ModelInfo[] | undefined, activeModel: string, syncOpts?: SearchableModelPickerSyncOptions) {
+      if (syncOpts?.loading || models === undefined) {
+        curModels = undefined;
+      } else {
+        curModels = Array.isArray(models) ? [...models] : [];
+      }
+      if (syncOpts && typeof syncOpts.readOnly === "boolean") {
+        curReadOnly = syncOpts.readOnly;
+      }
+      curActive = String(activeModel || "");
+      updateTrigger();
+      if (popover && searchInput) renderOptions(searchInput.value);
+    },
+    close: () => close(false),
+    dispose: () => {
+      close(false);
+      root.remove();
+    },
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Composer @ Mentions backed by /api/workspace/prompt-sources + workspaceFiles
+// Upstream: apps/p4/plugins/{mentions,prompt,files}/
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function buildComposerMentionSuggestions(
+  query: string,
+  opts: {
+    workspaceFiles?: readonly string[];
+    promptSources?: PromptSourcesData;
+    skills?: readonly SkillCatalogItem[];
+    start?: number;
+    end?: number;
+  }
+): ComposerSuggestionItem[] {
+  const q = String(query || "").trim().toLowerCase();
+  const start = typeof opts.start === "number" ? opts.start : 0;
+  const end = typeof opts.end === "number" ? opts.end : 0;
+  const items: ComposerSuggestionItem[] = [];
+  const seen = new Set<string>();
+  const push = (item: ComposerSuggestionItem, matchKeys: string[]) => {
+    const dedupe = item.kind + ":" + item.label;
+    if (seen.has(dedupe)) return;
+    if (q && !matchKeys.some((k) => k.toLowerCase().includes(q))) return;
+    seen.add(dedupe);
+    items.push(item);
+  };
+
+  if ("pi".startsWith(q) || !q) {
+    push({
+      kind: "mention",
+      label: "@pi",
+      detail: "agent",
+      insertText: "@pi ",
+      replaceStart: start,
+      replaceEnd: end,
+    }, ["pi", "agent"]);
+  }
+
+  const ps = opts.promptSources;
+  if (ps && Array.isArray(ps.skills)) {
+    for (const s of ps.skills) {
+      if (!s || !s.name) continue;
+      push({
+        kind: "skill",
+        label: "@" + s.name,
+        detail: "skill · " + (s.description || s.path),
+        insertText: "@" + s.path + " ",
+        replaceStart: start,
+        replaceEnd: end,
+      }, [s.name, s.path, s.description || ""]);
+    }
+  } else if (Array.isArray(opts.skills)) {
+    for (const s of opts.skills) {
+      if (!s || !s.name) continue;
+      push({
+        kind: "skill",
+        label: "@" + s.name,
+        detail: "skill · " + (s.description || s.path),
+        insertText: "@" + s.path + " ",
+        replaceStart: start,
+        replaceEnd: end,
+      }, [s.name, s.path, s.description || ""]);
+    }
+  }
+
+  if (ps && Array.isArray(ps.templates)) {
+    for (const tpl of ps.templates) {
+      if (!tpl || !tpl.name) continue;
+      push({
+        kind: "template",
+        label: "@" + tpl.name,
+        detail: "prompt · " + (tpl.description || tpl.path),
+        insertText: "/" + tpl.name + " ",
+        replaceStart: start,
+        replaceEnd: end,
+      }, [tpl.name, tpl.path, tpl.description || ""]);
+    }
+  }
+
+  if (ps && Array.isArray(ps.agentsFiles)) {
+    for (const af of ps.agentsFiles) {
+      if (!af || !af.path) continue;
+      push({
+        kind: "agents-file",
+        label: "@" + af.path,
+        detail: "instructions",
+        insertText: "@" + af.path + " ",
+        replaceStart: start,
+        replaceEnd: end,
+      }, [af.name, af.path]);
+    }
+  }
+
+  if (Array.isArray(opts.workspaceFiles)) {
+    for (const f of opts.workspaceFiles) {
+      if (!f) continue;
+      push({
+        kind: "file",
+        label: "@" + f,
+        detail: "file",
+        insertText: "@" + f + " ",
+        replaceStart: start,
+        replaceEnd: end,
+      }, [f]);
+      if (items.length >= 15) break;
+    }
+  }
+
+  return items.slice(0, 15);
+}
+
+export type SessionMarkState = "active" | "idle" | "error";
+
+export interface SessionMarkInput {
+  working?: boolean;
+  unread?: boolean;
+  failed?: boolean;
+  active?: boolean;
+  streaming?: boolean;
+  status?: string;
+  error?: string;
+}
+
+export interface SessionMarkStatus {
+  state: SessionMarkState;
+  working: boolean;
+  reason?: string;
+}
+
+export function markOfSession(info?: SessionMarkInput | null): SessionMarkStatus {
+  if (!info) return { state: "idle", working: false };
+  const rawStatus = typeof info.status === "string" ? info.status.trim().toLowerCase() : "";
+  const errMsg = typeof info.error === "string" ? info.error.trim() : "";
+  if (info.failed || rawStatus === "failed" || rawStatus === "error" || errMsg !== "") {
+    return { state: "error", working: false, reason: errMsg || "Last run failed" };
+  }
+  if (info.working || info.streaming || rawStatus === "working" || rawStatus === "running") {
+    return { state: "active", working: true, reason: "Running" };
+  }
+  if (info.unread || info.active || rawStatus === "unread" || rawStatus === "active") {
+    return { state: "active", working: false, reason: info.unread ? "Unread reply" : "Active" };
+  }
+  return { state: "idle", working: false };
+}
+
+export function createSessionMark(info?: SessionMarkInput | null): {
+  el: HTMLElement;
+  update: (next?: SessionMarkInput | null) => void;
+} {
+  const el = document.createElement("span");
+  el.className = "pg-session-mark";
+  el.setAttribute("role", "img");
+
+  const update = (next?: SessionMarkInput | null) => {
+    const m = markOfSession(next);
+    el.dataset.sessionMark = m.state;
+    el.dataset.working = m.working ? "true" : "false";
+    const label = m.state === "error"
+      ? ("Error: " + (m.reason || "Last run failed"))
+      : m.state === "active"
+        ? (m.working ? "Running session" : (m.reason || "Active session"))
+        : "Idle session";
+    el.setAttribute("aria-label", label);
+    el.title = label;
+    el.innerHTML = "";
+    if (m.working) {
+      const working = document.createElement("span");
+      working.className = "pg-session-mark-working";
+      for (let i = 0; i < 3; i++) {
+        const pulse = document.createElement("span");
+        pulse.className = "pg-session-mark-pulse";
+        working.append(pulse);
+      }
+      el.append(working);
+    } else {
+      const dot = document.createElement("span");
+      dot.className = "pg-session-mark-dot";
+      el.append(dot);
+    }
+  };
+
+  update(info);
+  return { el, update };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ERNDL-1732 answerCache + Navigation API TooOld + Translations (en/de) + Files Preview/Download
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Upstream: apps/p4/src/api/v1/web/answer-cache.ts:14-25.
+export function answerCache<S extends object, I extends readonly unknown[], T>(
+  build: (source: S, ...inputs: I) => T
+): (source: S, ...inputs: I) => T {
+  const kept = new WeakMap<S, { readonly inputs: I; readonly answer: T }>();
+  return (source, ...inputs) => {
+    const last = kept.get(source);
+    if (
+      last &&
+      last.inputs.length === inputs.length &&
+      last.inputs.every((input, at) => Object.is(input, inputs[at]))
+    ) {
+      return last.answer;
+    }
+    const answer = build(source, ...inputs);
+    kept.set(source, { inputs, answer });
+    return answer;
+  };
+}
+
+// Upstream: apps/p4/src/api/v1/web/held.ts:109 (heldOutcomes).
+export const settledOutcomeOf = answerCache((ref: object) => ({ kind: "held" as const, ref }));
+
+// Upstream: apps/p4/src/web/page.tsx:108 & apps/p4/src/web/too-old.tsx:9.
+export function isNavigationAPISupported(win?: any): boolean {
+  const target = win === undefined ? (typeof window !== "undefined" ? window : undefined) : win;
+  return Boolean(target && typeof target === "object" && "navigation" in target);
+}
+
+export function renderTooOldNotice(container: HTMLElement): HTMLElement {
+  container.innerHTML = "";
+  const root = document.createElement("div");
+  root.className = "pg-too-old";
+  root.dataset.tooOld = "";
+  const card = document.createElement("div");
+  card.className = "pg-too-old-card";
+  const h1 = document.createElement("h1");
+  h1.className = "pg-too-old-title";
+  h1.textContent = t("tooOld");
+  const desc = document.createElement("p");
+  desc.className = "pg-too-old-desc";
+  desc.textContent = t("updateBrowser");
+  card.append(h1, desc);
+  root.append(card);
+  container.append(root);
+  return root;
+}
+
+// Upstream: Translations registry + apps/p4/plugins/translations-de/catalogs/*.ts (CSP-safe pure lookup).
+export type TranslationMessage = string | ((...args: any[]) => string);
+
+export interface TranslationCatalog {
+  readonly namespace: string;
+  readonly locale: string;
+  readonly messages: Record<string, TranslationMessage>;
+}
+
+const builtinTranslationCatalogs: readonly TranslationCatalog[] = [
+  {
+    namespace: "pi.core",
+    locale: "en",
+    messages: {
+      home: "Home",
+      apps: "Apps",
+      coding: "Coding",
+      sessions: "Sessions",
+      plugins: "Plugins",
+      admin: "Admin",
+      settings: "Settings",
+      more: "More",
+      me: "Your page",
+      signOut: "Sign out",
+      owner: "Owner",
+      thisBrowser: "This browser",
+      aBrowser: "A browser",
+      end: "End",
+      via: "Signed in via",
+      sinceLabel: "Since",
+      lastUsedLabel: "Last used",
+      connected: "Connected",
+      connecting: "Connecting…",
+      offline: "Offline",
+      theme: "Theme",
+      system: "System",
+      light: "Light",
+      dark: "Dark",
+      language: "Language",
+      browserLanguage: "Browser language",
+      preferences: "Personal preferences",
+      saveFailed: "Could not save preferences.",
+      meHint: "Only you see this page.",
+      signIns: "Your sign-ins",
+      signInsHint: "Every browser and device signed in as you. End one you no longer use.",
+      pluginsChanged: (count: number) => (count === 1 ? "1 plugin changed" : String(count) + " plugins changed"),
+      applyFailed: "Apply failed",
+      restartNeeded: "Restart needed",
+      restartShort: "Restart",
+      allRunning: "All plugins are running",
+      applyChanges: "Apply Changes",
+      applying: "Applying…",
+      problems: "Discovery problems",
+      notAvailable: "Not available",
+      files: "Files",
+      download: "Download",
+      downloadFile: (name: string) => "Download " + name,
+      loading: "Loading…",
+      empty: "This folder is empty.",
+      tooLarge: "This file can't be shown here.",
+      imageFailed: "This picture can't be shown.",
+      loadFailed: "This file can't be loaded.",
+      mediaFailed: "This file can't be played here.",
+      viewerText: "Text",
+      viewerPicture: "Picture",
+      viewerSound: "Sound",
+      viewerVideo: "Video",
+      open: "Open file",
+      providers: "Providers",
+      detectedEnvTitle: "Detected Environment Keys",
+      configured: "configured",
+      notConfigured: "not set",
+      signedOut: "Signed out",
+      tooOld: "This browser is too old for Pi",
+      updateBrowser: "Open Pi in a current Chrome, Safari or Firefox, or update this browser.",
+      send: "Send",
+      stop: "Stop",
+      copy: "Copy",
+      showMore: "Show more",
+      showLess: "Show less",
+      waiting: "Waiting",
+      running: "Running…",
+      noOutput: "No output.",
+      splitRight: "Split →",
+      splitDown: "Split ↓",
+      closeTab: "Close tab",
+      closePane: "Close Pane",
+      resetLayout: "Reset Layout",
+      addTab: "+ Add Tab",
+      signedInAs: "Signed in as",
+      viewFace: "View",
+      settingsFace: "Settings",
+      openInCoding: "Open in Coding",
+    },
+  },
+  {
+    namespace: "pi.core",
+    locale: "de",
+    messages: {
+      home: "Startseite",
+      apps: "Apps",
+      coding: "Coding",
+      sessions: "Sitzungen",
+      plugins: "Plugins",
+      admin: "Verwaltung",
+      settings: "Einstellungen",
+      more: "Mehr",
+      me: "Deine Seite",
+      signOut: "Abmelden",
+      owner: "Eigentümer",
+      thisBrowser: "Dieser Browser",
+      aBrowser: "Ein Browser",
+      end: "Beenden",
+      via: "Angemeldet mit",
+      sinceLabel: "Seit",
+      lastUsedLabel: "Zuletzt verwendet",
+      connected: "Verbunden",
+      connecting: "Verbindung wird hergestellt…",
+      offline: "Offline",
+      theme: "Farbschema",
+      system: "System",
+      light: "Hell",
+      dark: "Dunkel",
+      language: "Sprache",
+      browserLanguage: "Browsersprache",
+      preferences: "Persönliche Einstellungen",
+      saveFailed: "Einstellungen konnten nicht gespeichert werden.",
+      meHint: "Nur du siehst diese Seite.",
+      signIns: "Deine Anmeldungen",
+      signInsHint: "Alle Browser und Geräte, auf denen du angemeldet bist. Beende Anmeldungen, die du nicht mehr verwendest.",
+      pluginsChanged: (count: number) => (count === 1 ? "1 Plugin geändert" : String(count) + " Plugins geändert"),
+      applyFailed: "Anwenden fehlgeschlagen",
+      restartNeeded: "Neustart erforderlich",
+      restartShort: "Neustart",
+      allRunning: "Alle Plugins laufen",
+      applyChanges: "Änderungen anwenden",
+      applying: "Wird angewendet…",
+      problems: "Nicht geladene Plugins",
+      notAvailable: "Nicht verfügbar",
+      files: "Dateien",
+      download: "Herunterladen",
+      downloadFile: (name: string) => name + " herunterladen",
+      loading: "Wird geladen…",
+      empty: "Dieser Ordner ist leer.",
+      tooLarge: "Diese Datei kann hier nicht angezeigt werden.",
+      imageFailed: "Dieses Bild kann nicht angezeigt werden.",
+      loadFailed: "Diese Datei kann nicht geladen werden.",
+      mediaFailed: "Diese Datei kann hier nicht abgespielt werden.",
+      viewerText: "Text",
+      viewerPicture: "Bild",
+      viewerSound: "Ton",
+      viewerVideo: "Video",
+      open: "Datei öffnen",
+      providers: "Anbieter",
+      detectedEnvTitle: "Erkannte Umgebungsschlüssel",
+      configured: "konfiguriert",
+      notConfigured: "nicht gesetzt",
+      signedOut: "Abgemeldet",
+      tooOld: "Dieser Browser ist zu alt für Pi",
+      updateBrowser: "Öffne Pi in einem aktuellen Chrome, Safari oder Firefox oder aktualisiere diesen Browser.",
+      send: "Senden",
+      stop: "Stopp",
+      copy: "Kopieren",
+      showMore: "Mehr anzeigen",
+      showLess: "Weniger anzeigen",
+      waiting: "Wartet",
+      running: "Läuft…",
+      noOutput: "Keine Ausgabe.",
+      splitRight: "Teilen →",
+      splitDown: "Teilen ↓",
+      closeTab: "Tab schließen",
+      closePane: "Bereich schließen",
+      resetLayout: "Layout zurücksetzen",
+      addTab: "+ Tab hinzufügen",
+      signedInAs: "Angemeldet als",
+      viewFace: "Ansicht",
+      settingsFace: "Einstellungen",
+      openInCoding: "In Coding öffnen",
+    },
+  },
+];
+
+const registeredTranslations: TranslationCatalog[] = [...builtinTranslationCatalogs];
+
+export const Translations = {
+  catalogs: registeredTranslations,
+  register(catalog: TranslationCatalog): () => void {
+    registeredTranslations.push(catalog);
+    return () => {
+      const idx = registeredTranslations.indexOf(catalog);
+      if (idx >= 0) registeredTranslations.splice(idx, 1);
+    };
+  },
+};
+
+export function registerTranslations(catalog: TranslationCatalog): () => void {
+  return Translations.register(catalog);
+}
+
+export function resolveLocale(preferred?: string): "en" | "de" {
+  const clean = String(preferred || "").trim().toLowerCase();
+  if (clean === "de" || clean.startsWith("de-")) return "de";
+  if (clean === "en" || clean.startsWith("en-")) return "en";
+  if (clean === "system" || clean === "") {
+    try {
+      const navLang = typeof navigator !== "undefined" ? String(navigator.language || "").toLowerCase() : "";
+      if (navLang === "de" || navLang.startsWith("de-")) return "de";
+    } catch {}
+  }
+  return "en";
+}
+
+export function getLocale(): "en" | "de" {
+  try {
+    const sh = (globalThis as any).__piggyShell;
+    const pref = sh && typeof sh.getState === "function" ? sh.getState()?.preferences?.locale : undefined;
+    if (pref) return resolveLocale(pref);
+  } catch {}
+  try {
+    const docLang = typeof document !== "undefined" ? document.documentElement?.lang : "";
+    if (docLang) return resolveLocale(docLang);
+  } catch {}
+  return "en";
+}
+
+export function translateCatalogMessage(locale: string, key: string, ...args: any[]): string {
+  const targetLocale = resolveLocale(locale);
+  const lookup = (loc: string): TranslationMessage | undefined => {
+    for (let i = registeredTranslations.length - 1; i >= 0; i--) {
+      const cat = registeredTranslations[i]!;
+      if (cat.locale === loc && Object.prototype.hasOwnProperty.call(cat.messages, key)) {
+        return cat.messages[key];
+      }
+    }
+    return undefined;
+  };
+  const entry = lookup(targetLocale) ?? lookup("en");
+  if (typeof entry === "function") {
+    try {
+      return String(entry(...args));
+    } catch {
+      const fallback = lookup("en");
+      if (typeof fallback === "function") return String(fallback(...args));
+      return typeof fallback === "string" ? fallback : key;
+    }
+  }
+  return typeof entry === "string" ? entry : key;
+}
+
+export function t(key: string, ...args: any[]): string {
+  return translateCatalogMessage(getLocale(), key, ...args);
+}
+
+// Upstream: apps/p4/plugins/files/{file-type.ts,file-link.tsx,file-preview.tsx}.
+const PREVIEW_MEDIA_MIMES: Record<string, { kind: "image" | "audio" | "video"; mime: string }> = {
+  png: { kind: "image", mime: "image/png" },
+  jpg: { kind: "image", mime: "image/jpeg" },
+  jpeg: { kind: "image", mime: "image/jpeg" },
+  gif: { kind: "image", mime: "image/gif" },
+  webp: { kind: "image", mime: "image/webp" },
+  avif: { kind: "image", mime: "image/avif" },
+  bmp: { kind: "image", mime: "image/bmp" },
+  ico: { kind: "image", mime: "image/x-icon" },
+  mp3: { kind: "audio", mime: "audio/mpeg" },
+  m4a: { kind: "audio", mime: "audio/mp4" },
+  aac: { kind: "audio", mime: "audio/aac" },
+  wav: { kind: "audio", mime: "audio/wav" },
+  flac: { kind: "audio", mime: "audio/flac" },
+  ogg: { kind: "audio", mime: "audio/ogg" },
+  oga: { kind: "audio", mime: "audio/ogg" },
+  opus: { kind: "audio", mime: "audio/ogg" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  m4v: { kind: "video", mime: "video/mp4" },
+  mov: { kind: "video", mime: "video/quicktime" },
+  webm: { kind: "video", mime: "video/webm" },
+  ogv: { kind: "video", mime: "video/ogg" },
+};
+
+export function classifyPreviewFile(filePath: string): { kind: "image" | "audio" | "video" | "pdf" | "page" | "text"; mime: string; ext: string } {
+  const clean = String(filePath || "").trim();
+  const base = clean.slice(clean.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+  if (ext === "pdf") return { kind: "pdf", mime: "application/pdf", ext };
+  if (ext === "html" || ext === "htm") return { kind: "page", mime: "text/html", ext };
+  const media = ext ? PREVIEW_MEDIA_MIMES[ext] : undefined;
+  if (media) return { kind: media.kind, mime: media.mime, ext };
+  return { kind: "text", mime: "text/plain", ext };
+}
+
+export function workspaceFileDownloadUrl(filePath: string, cwd?: string): string {
+  const params = new URLSearchParams({ path: String(filePath || "") });
+  if (cwd) params.set("cwd", cwd);
+  return "/api/workspace/file/download?" + params.toString();
+}
+
+export async function downloadWorkspaceFile(filePath: string, cwd?: string): Promise<void> {
+  const url = workspaceFileDownloadUrl(filePath, cwd);
+  const sh = (globalThis as any).__piggyShell;
+  if (sh && typeof sh.fetchResponse === "function") {
+    const res: Response = await sh.fetchResponse(url);
+    if (!res.ok) throw new Error("Download failed (HTTP " + res.status + ")");
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement("a");
+      a.href = objUrl;
+      const clean = String(filePath || "");
+      a.download = clean.slice(clean.lastIndexOf("/") + 1) || "download";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    }
+    return;
+  }
+  window.location.assign(url);
+}
+
+export function createFileLink(opts: {
+  readonly path: string;
+  readonly cwd?: string;
+  readonly label?: string;
+  readonly showDownload?: boolean;
+  readonly onOpen?: (path: string) => void;
+}): HTMLElement {
+  const wrap = document.createElement("span");
+  wrap.className = "pg-file-link-wrap";
+
+  const filePath = String(opts.path || "").trim();
+  const base = filePath.slice(filePath.lastIndexOf("/") + 1) || filePath;
+
+  const linkBtn = document.createElement("button");
+  linkBtn.type = "button";
+  linkBtn.className = "pg-file-link";
+  linkBtn.dataset.filesLink = filePath;
+  linkBtn.title = t("open");
+  linkBtn.textContent = opts.label || filePath;
+  linkBtn.onclick = () => {
+    if (opts.onOpen) {
+      opts.onOpen(filePath);
+      return;
+    }
+    const sh = (globalThis as any).__piggyShell;
+    if (sh && typeof sh.selectFile === "function") {
+      void sh.selectFile(filePath);
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("piggy:open-inspector", {
+        detail: { viewId: "piggy.coding.inspector", tab: "files" },
+      }));
+    }
+  };
+  wrap.append(linkBtn);
+
+  if (opts.showDownload) {
+    const dlBtn = document.createElement("button");
+    dlBtn.type = "button";
+    dlBtn.className = "pg-file-download";
+    dlBtn.dataset.filesDownload = filePath;
+    dlBtn.setAttribute("aria-label", t("downloadFile", base));
+    dlBtn.textContent = t("download");
+    dlBtn.onclick = () => {
+      dlBtn.disabled = true;
+      void downloadWorkspaceFile(filePath, opts.cwd).catch(() => {}).finally(() => {
+        dlBtn.disabled = false;
+      });
+    };
+    wrap.append(dlBtn);
+  }
+
+  return wrap;
+}
+
+export function createFilePreview(opts: {
+  readonly path: string;
+  readonly cwd?: string;
+  readonly place?: "inline" | "pane";
+  readonly size?: number;
+  readonly onOpen?: (path: string) => void;
+}): { readonly el: HTMLElement; readonly dispose: () => void } {
+  const filePath = String(opts.path || "").trim();
+  const place = opts.place || "inline";
+  const base = filePath.slice(filePath.lastIndexOf("/") + 1) || filePath;
+  const info = classifyPreviewFile(filePath);
+  let disposed = false;
+
+  const card = document.createElement("div");
+  card.className = "pg-file-preview";
+  card.dataset.filesFile = filePath;
+  card.dataset.filesPlace = place;
+
+  const head = document.createElement("div");
+  head.className = "pg-file-preview-head";
+  const link = createFileLink({ path: filePath, cwd: opts.cwd, showDownload: true, onOpen: opts.onOpen });
+  const meta = document.createElement("span");
+  meta.className = "pg-file-preview-meta";
+  meta.textContent = info.kind.toUpperCase() + (typeof opts.size === "number" ? (" · " + opts.size + " B") : "");
+  head.append(link, meta);
+
+  const body = document.createElement("div");
+  body.className = "pg-file-preview-body";
+  const loadingEl = document.createElement("span");
+  loadingEl.className = "pg-file-preview-meta";
+  loadingEl.textContent = t("loading");
+  body.append(loadingEl);
+  card.append(head, body);
+
+  const sh = (globalThis as any).__piggyShell;
+
+  const showError = (msg: string) => {
+    if (disposed) return;
+    body.innerHTML = "";
+    const err = document.createElement("div");
+    err.className = "pg-file-preview-err";
+    err.textContent = msg;
+    body.append(err);
+  };
+
+  if (info.kind === "image") {
+    const dlUrl = workspaceFileDownloadUrl(filePath, opts.cwd);
+    const loadImage = async () => {
+      try {
+        const res: Response = sh && typeof sh.fetchResponse === "function"
+          ? await sh.fetchResponse(dlUrl)
+          : await fetch(dlUrl);
+        if (!res.ok) {
+          showError(t("imageFailed"));
+          return;
+        }
+        const blob = await res.blob();
+        if (disposed) return;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("read failed"));
+          reader.readAsDataURL(blob);
+        });
+        if (disposed) return;
+        body.innerHTML = "";
+        const img = document.createElement("img");
+        img.className = "pg-file-preview-img";
+        img.alt = base;
+        img.dataset.filesImage = "";
+        img.onerror = () => showError(t("imageFailed"));
+        img.src = dataUrl;
+        body.append(img);
+      } catch {
+        showError(t("imageFailed"));
+      }
+    };
+    void loadImage();
+  } else if (info.kind === "audio" || info.kind === "video") {
+    body.innerHTML = "";
+    const dlUrl = workspaceFileDownloadUrl(filePath, opts.cwd);
+    const metaLine = document.createElement("div");
+    metaLine.className = "pg-file-preview-meta";
+    metaLine.dataset.filesMediaMeta = info.kind;
+    metaLine.textContent = base + " · " + info.mime;
+    const mediaEl = document.createElement(info.kind === "audio" ? "audio" : "video");
+    mediaEl.className = "pg-file-preview-media";
+    mediaEl.controls = true;
+    mediaEl.preload = "metadata";
+    if (info.kind === "audio") mediaEl.dataset.filesAudio = "";
+    else {
+      mediaEl.dataset.filesVideo = "";
+      (mediaEl as HTMLVideoElement).playsInline = true;
+    }
+    mediaEl.setAttribute("aria-label", base);
+    mediaEl.src = dlUrl;
+    mediaEl.onerror = () => {
+      const note = document.createElement("div");
+      note.className = "pg-file-preview-meta";
+      note.textContent = t("mediaFailed");
+      body.append(note);
+    };
+    body.append(metaLine, mediaEl);
+  } else if (info.kind === "pdf") {
+    const dlUrl = workspaceFileDownloadUrl(filePath, opts.cwd);
+    const loadPdfMeta = async () => {
+      let sizeBytes = typeof opts.size === "number" ? opts.size : -1;
+      try {
+        const res: Response = sh && typeof sh.fetchResponse === "function"
+          ? await sh.fetchResponse(dlUrl, { method: "HEAD" })
+          : await fetch(dlUrl, { method: "HEAD" });
+        if (disposed) return;
+        const cl = res.headers?.get?.("content-length");
+        if (cl && Number.isFinite(Number(cl))) sizeBytes = Number(cl);
+      } catch {
+        // Keep fallback metadata even if HEAD probe is unavailable in offline unit tests.
+      }
+      if (disposed) return;
+      body.innerHTML = "";
+      const metaCard = document.createElement("div");
+      metaCard.className = "pg-file-preview-card";
+      metaCard.dataset.filesPdf = "";
+      metaCard.dataset.sandboxed = "true";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "pg-file-preview-meta";
+      titleLine.textContent = base + " · " + info.mime + (sizeBytes >= 0 ? (" · " + sizeBytes + " B") : "");
+
+      const capLine = document.createElement("div");
+      capLine.className = "pg-file-preview-meta";
+      const pdfSupported = typeof navigator !== "undefined" && (navigator as any).pdfViewerEnabled === true;
+      capLine.textContent = (pdfSupported ? "Browser PDF viewer available" : "Inline PDF frame blocked by strict CSP") + " · Sandboxed download";
+
+      const actions = document.createElement("div");
+      actions.className = "pg-file-preview-actions";
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "pg-file-download";
+      dlBtn.dataset.filesDownload = filePath;
+      dlBtn.textContent = t("download") + " PDF";
+      dlBtn.onclick = () => {
+        dlBtn.disabled = true;
+        void downloadWorkspaceFile(filePath, opts.cwd).catch(() => {}).finally(() => {
+          dlBtn.disabled = false;
+        });
+      };
+      actions.append(dlBtn);
+      metaCard.append(titleLine, capLine, actions);
+      body.append(metaCard);
+    };
+    void loadPdfMeta();
+  } else if (info.kind === "page") {
+    const q = "?path=" + encodeURIComponent(filePath) + (opts.cwd ? "&cwd=" + encodeURIComponent(opts.cwd) : "");
+    const loadPageMeta = async () => {
+      try {
+        const fp = sh && typeof sh.apiFetch === "function"
+          ? await sh.apiFetch<any>("/api/workspace/file" + q)
+          : await fetch("/api/workspace/file" + q).then((r) => r.json());
+        if (disposed) return;
+        body.innerHTML = "";
+        const metaCard = document.createElement("div");
+        metaCard.className = "pg-file-preview-card";
+        metaCard.dataset.filesPage = "";
+        metaCard.dataset.sandboxed = "true";
+
+        const raw = fp?.binary ? "" : String(fp?.content || "");
+        const titleMatch = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const pageTitle = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : "";
+
+        const headLine = document.createElement("div");
+        headLine.className = "pg-file-preview-meta";
+        headLine.textContent = (pageTitle ? (pageTitle + " · ") : "") + base + " · text/html · " + raw.length + " chars";
+
+        const sandboxLine = document.createElement("div");
+        sandboxLine.className = "pg-file-preview-meta";
+        sandboxLine.textContent = "Sandboxed HTML metadata preview (scripts & active embeds disabled by strict CSP)";
+
+        metaCard.append(headLine, sandboxLine);
+        if (fp?.binary) {
+          const note = document.createElement("div");
+          note.className = "pg-file-preview-meta";
+          note.textContent = t("tooLarge");
+          metaCard.append(note);
+        } else if (raw) {
+          const snippet = place === "inline" && raw.length > 1200 ? raw.slice(0, 1200) + "\n…" : raw;
+          const pre = document.createElement("pre");
+          pre.className = "pg-file-preview-text";
+          pre.textContent = snippet;
+          metaCard.append(pre);
+        }
+        body.append(metaCard);
+      } catch {
+        showError(t("loadFailed"));
+      }
+    };
+    void loadPageMeta();
+  } else {
+    const q = "?path=" + encodeURIComponent(filePath) + (opts.cwd ? "&cwd=" + encodeURIComponent(opts.cwd) : "");
+    const loadText = async () => {
+      try {
+        const fp = sh && typeof sh.apiFetch === "function"
+          ? await sh.apiFetch<any>("/api/workspace/file" + q)
+          : await fetch("/api/workspace/file" + q).then((r) => r.json());
+        if (disposed) return;
+        body.innerHTML = "";
+        if (fp?.binary) {
+          const note = document.createElement("div");
+          note.className = "pg-file-preview-meta";
+          note.textContent = t("tooLarge");
+          body.append(note);
+          return;
+        }
+        const raw = String(fp?.content || "");
+        const snippet = place === "inline" && raw.length > 2000 ? raw.slice(0, 2000) + "\n…" : raw;
+        const pre = document.createElement("pre");
+        pre.className = "pg-file-preview-text";
+        pre.textContent = snippet;
+        body.append(pre);
+      } catch {
+        showError(t("loadFailed"));
+      }
+    };
+    void loadText();
+  }
+
+  return {
+    el: card,
+    dispose: () => {
+      disposed = true;
+    },
+  };
+}
 `
 
 const piggyWebEntryTS = `import "./tokens.css";
@@ -7794,6 +11404,7 @@ function createPiggyShell(): PiggyShell & {
     loadedPlugins: [],
     activeSkin: null,
     missingHarness: null,
+    canSend: true,
   };
   let harnessesLoaded = false;
   const listeners = new Set<(s: ShellState) => void>();
@@ -8365,6 +11976,10 @@ function createPiggyShell(): PiggyShell & {
     return res;
   }
 
+  async function fetchResponse(path: string, opts?: RequestInit): Promise<Response> {
+    return authFetch(path, opts);
+  }
+
   async function apiFetch<T = any>(path: string, opts?: RequestInit): Promise<T> {
     const extra: Record<string, string> = { "Accept": "application/json" };
     if (opts?.body && !(opts.body instanceof FormData)) {
@@ -8624,14 +12239,43 @@ function createPiggyShell(): PiggyShell & {
           setState(patch);
         }
       }
-      const [filesRes, diffRes] = await Promise.all([
+      const [filesRes, promptRes, diffRes, mcpRes, skillsRes, runsRes, sysRes, prefsRes, permsRes] = await Promise.all([
         apiFetch<any>("/api/workspace/files" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
+        apiFetch<any>("/api/workspace/prompt-sources" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
         apiFetch<any>("/api/workspace/diff" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
+        apiFetch<any>("/api/mcp/servers" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
+        apiFetch<any>("/api/skills" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "")).catch(() => null),
+        apiFetch<any>("/api/runs").catch(() => null),
+        apiFetch<any>("/api/system/resources").catch(() => null),
+        apiFetch<any>("/api/preferences").catch(() => null),
+        apiFetch<any>("/api/session/permissions").catch(() => null),
       ]);
+      const prefPatch: Partial<ShellState> = {};
+      if (prefsRes && typeof prefsRes === "object" && typeof prefsRes.version === "number") {
+        prefPatch.preferences = prefsRes;
+        if (prefsRes.density === "compact" || prefsRes.density === "comfortable") {
+          document.documentElement.setAttribute("data-density", prefsRes.density);
+        }
+        if (prefsRes.theme === "light" || prefsRes.theme === "dark") {
+          prefPatch.theme = prefsRes.theme;
+        }
+        if (prefsRes.locale === "en" || prefsRes.locale === "de" || prefsRes.locale === "system") {
+          document.documentElement.lang = piggyWebAPI.resolveLocale(prefsRes.locale);
+        }
+      }
+      if (permsRes && typeof permsRes.canSend === "boolean") {
+        prefPatch.canSend = permsRes.canSend;
+      }
       setState({
         workspaceFiles: Array.isArray(filesRes?.files) ? filesRes.files : state.workspaceFiles,
         cwd: filesRes?.cwd || state.cwd,
+        ...(promptRes && Array.isArray(promptRes.agentsFiles) ? { promptSources: promptRes } : {}),
         gitDiff: typeof diffRes?.diff === "string" ? diffRes.diff : state.gitDiff,
+        ...(Array.isArray(mcpRes?.servers) ? { mcpServers: mcpRes.servers } : {}),
+        ...(Array.isArray(skillsRes?.skills) ? { skills: skillsRes.skills } : {}),
+        ...(Array.isArray(runsRes?.backgroundJobs) ? { backgroundJobs: runsRes.backgroundJobs } : {}),
+        ...(sysRes && typeof sysRes.numCPU === "number" ? { systemResources: sysRes } : {}),
+        ...prefPatch,
       });
     } catch (err) {
       console.error("[piggy] refreshData failed:", err);
@@ -8666,7 +12310,7 @@ function createPiggyShell(): PiggyShell & {
 
   async function sendPrompt(prompt: string, opts?: { harness?: string; cwd?: string; sessionPath?: string; model?: string; thinkingLevel?: string; durableConversationId?: string; interactive?: boolean; attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>; contextSnippets?: Array<{ path: string; startLine?: number; endLine?: number; text: string }>; quote?: { messageId?: string; text: string } }) {
     const text = (prompt || "").trim();
-    if (!text || state.streaming) return;
+    if (!text || state.streaming || state.canSend === false) return;
     const harness = opts?.harness || state.activeHarness || "pig";
     const model = opts?.model !== undefined ? opts.model : state.activeModel;
     const durableConversationId = opts?.durableConversationId !== undefined
@@ -8769,6 +12413,7 @@ function createPiggyShell(): PiggyShell & {
                 startedAt: typeof ev.startedAt === "string" && ev.startedAt ? ev.startedAt : undefined,
               };
               setState((prev) => ({
+                ...(Array.isArray(ev.todos) ? { todos: ev.todos } : {}),
                 messages: prev.messages.map((m) =>
                   m.id === asstId ? { ...m, toolCalls: [...(m.toolCalls || []), tc] } : m
                 ),
@@ -8777,6 +12422,7 @@ function createPiggyShell(): PiggyShell & {
             }
             if (ev.type === "tool_end") {
               setState((prev) => ({
+                ...(Array.isArray(ev.todos) ? { todos: ev.todos } : {}),
                 messages: prev.messages.map((m) => {
                   if (m.id !== asstId) return m;
                   const list = [...(m.toolCalls || [])];
@@ -8800,6 +12446,10 @@ function createPiggyShell(): PiggyShell & {
               }));
               continue;
             }
+            if (ev.type === "todos_update" && Array.isArray(ev.todos)) {
+              setState({ todos: ev.todos });
+              continue;
+            }
             if (ev.type === "context_usage" && ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0) {
               setState({ contextUsage: { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) } });
               continue;
@@ -8809,19 +12459,46 @@ function createPiggyShell(): PiggyShell & {
                 let nextSessionTokens = prev.sessionTokens;
                 if (ev.tokens && typeof ev.tokens === "object") {
                   const cur = prev.sessionTokens || {};
+                  const nextIn = (cur.input || 0) + (Number(ev.tokens.input) || 0);
+                  const nextOut = (cur.output || 0) + (Number(ev.tokens.output) || 0);
+                  const nextCR = (cur.cacheRead || 0) + (Number(ev.tokens.cacheRead) || 0);
+                  const nextCW = (cur.cacheWrite || 0) + (Number(ev.tokens.cacheWrite) || 0);
                   nextSessionTokens = {
-                    input: (cur.input || 0) + (Number(ev.tokens.input) || 0),
-                    output: (cur.output || 0) + (Number(ev.tokens.output) || 0),
-                    cacheRead: (cur.cacheRead || 0) + (Number(ev.tokens.cacheRead) || 0),
-                    cacheWrite: (cur.cacheWrite || 0) + (Number(ev.tokens.cacheWrite) || 0),
+                    input: nextIn,
+                    output: nextOut,
+                    cacheRead: nextCR,
+                    cacheWrite: nextCW,
+                    uncachedInput: nextIn,
+                    totalPromptTokens: nextIn + nextCR + nextCW,
                   };
                 }
+                const dm = typeof ev.decodeMs === "number" ? ev.decodeMs : undefined;
+                const tpsVal = typeof ev.tps === "number" ? ev.tps : undefined;
+                let cacheHitRate: number | undefined = prev.telemetry?.cacheHitRate;
+                if (ev.tokens && typeof ev.tokens === "object") {
+                  const uncached = typeof ev.tokens.uncachedInput === "number" ? ev.tokens.uncachedInput : Number(ev.tokens.input || 0);
+                  const cr = Number(ev.tokens.cacheRead || 0);
+                  const denom = uncached + cr;
+                  if (denom > 0) {
+                    cacheHitRate = cr / denom;
+                  }
+                }
+                const nextTelemetry =
+                  dm !== undefined || tpsVal !== undefined || cacheHitRate !== undefined
+                    ? {
+                        ...(prev.telemetry || {}),
+                        ...(dm !== undefined ? { decodeMs: dm } : {}),
+                        ...(tpsVal !== undefined ? { tps: tpsVal } : {}),
+                        ...(cacheHitRate !== undefined ? { cacheHitRate } : {}),
+                      }
+                    : prev.telemetry;
                 return {
                   contextUsage:
                     ev.contextUsage && typeof ev.contextUsage.window === "number" && ev.contextUsage.window > 0
                       ? { used: Number(ev.contextUsage.used || 0), window: Number(ev.contextUsage.window) }
                       : prev.contextUsage,
                   sessionTokens: nextSessionTokens,
+                  telemetry: nextTelemetry,
                   messages: prev.messages.map((m) =>
                     m.id === asstId
                       ? {
@@ -8830,6 +12507,8 @@ function createPiggyShell(): PiggyShell & {
                           tokens: ev.tokens || m.tokens,
                           cost: typeof ev.cost === "number" ? ev.cost : m.cost,
                           durationMs: typeof ev.durationMs === "number" ? ev.durationMs : m.durationMs,
+                          decodeMs: dm !== undefined ? dm : m.decodeMs,
+                          tps: tpsVal !== undefined ? tpsVal : m.tps,
                         }
                       : m
                   ),
@@ -8845,6 +12524,14 @@ function createPiggyShell(): PiggyShell & {
               }));
               continue;
             }
+            if (ev.type === "compaction_queued") {
+              setState({ compactionState: "queued" });
+              continue;
+            }
+            if (ev.type === "compaction_start") {
+              setState({ compactionState: "running" });
+              continue;
+            }
             if (ev.type === "compaction" || ev.type === "notice") {
               const noticeMsg: ChatMessage = {
                 id: ev.type + "-" + Date.now(),
@@ -8854,7 +12541,10 @@ function createPiggyShell(): PiggyShell & {
                 harness,
                 timestamp: new Date().toISOString(),
               };
-              setState((prev) => ({ messages: [...prev.messages, noticeMsg] }));
+              setState((prev) => ({
+                ...(ev.type === "compaction" ? { compactionState: "idle" as const } : {}),
+                messages: [...prev.messages, noticeMsg],
+              }));
               continue;
             }
             const deltaText = ev.text ?? ev.delta ?? ev.content ?? ev.error ?? "";
@@ -9179,6 +12869,9 @@ function createPiggyShell(): PiggyShell & {
       messages: normalized,
       sessionTokens: undefined,
       contextUsage: undefined,
+      telemetry: undefined,
+      todos: undefined,
+      compactionState: undefined,
       activeRoute: "coding",
     });
     window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
@@ -9352,6 +13045,17 @@ function createPiggyShell(): PiggyShell & {
     });
     const nextCwd = String(res?.cwd || path);
     setState({ cwd: nextCwd });
+    const qs = "?cwd=" + encodeURIComponent(nextCwd);
+    const [filesRes, promptRes] = await Promise.all([
+      apiFetch<any>("/api/workspace/files" + qs).catch(() => null),
+      apiFetch<any>("/api/workspace/prompt-sources" + qs).catch(() => null),
+    ]);
+    if (filesRes || promptRes) {
+      setState({
+        ...(Array.isArray(filesRes?.files) ? { workspaceFiles: filesRes.files } : {}),
+        ...(promptRes && Array.isArray(promptRes.agentsFiles) ? { promptSources: promptRes } : {}),
+      });
+    }
     window.dispatchEvent(new CustomEvent("piggy:workspace-changed", { detail: { cwd: nextCwd } }));
     return nextCwd;
   }
@@ -9373,6 +13077,229 @@ function createPiggyShell(): PiggyShell & {
     const res = await applyPlugins();
     await refreshData();
     return res;
+  }
+
+  async function createRemoteInvite(opts?: { workspace?: string; role?: "member" | "guest"; uses?: "one" | "several"; note?: string; expiresMs?: number; group?: string }) {
+    return apiFetch<{ invite: any; url: string }>("/api/things/invites", {
+      method: "POST",
+      body: JSON.stringify({
+        workspace: opts?.workspace || "",
+        role: opts?.role || "member",
+        uses: opts?.uses || "one",
+        note: opts?.note || "",
+        ...(typeof opts?.expiresMs === "number" ? { expires: opts.expiresMs } : {}),
+        ...(opts?.group ? { group: opts.group } : {}),
+      }),
+    });
+  }
+
+  async function cancelRemoteInvite(id: string): Promise<void> {
+    const clean = String(id || "").trim();
+    if (!clean) throw new Error("Invite id is required");
+    await apiFetch("/api/things/invites/" + encodeURIComponent(clean), { method: "DELETE" });
+  }
+
+  async function listRemoteInvites(workspace?: string) {
+    const qs = workspace ? "?workspace=" + encodeURIComponent(workspace) : "";
+    const res = await apiFetch<any>("/api/things/invites" + qs);
+    return Array.isArray(res?.invites) ? res.invites : [];
+  }
+
+  async function getMcpServers(cwd?: string): Promise<MCPServerInfo[]> {
+    const c = cwd || state.cwd || "";
+    const res = await apiFetch<any>("/api/mcp/servers" + (c ? "?cwd=" + encodeURIComponent(c) : ""));
+    const servers = Array.isArray(res?.servers) ? res.servers : [];
+    setState({ mcpServers: servers });
+    return servers;
+  }
+
+  async function listConnectors(cwd?: string): Promise<MCPServerInfo[]> {
+    return getMcpServers(cwd);
+  }
+
+  async function toggleMcpServer(id: string, enabled: boolean, opts?: { scope?: string; cwd?: string }): Promise<MCPServerInfo[]> {
+    const clean = String(id || "").trim();
+    if (!clean) throw new Error("MCP server id is required");
+    const res = await apiFetch<any>("/api/mcp/servers/" + encodeURIComponent(clean) + "/toggle", {
+      method: "POST",
+      body: JSON.stringify({
+        enabled: Boolean(enabled),
+        scope: opts?.scope || "",
+        cwd: opts?.cwd || state.cwd || "",
+      }),
+    });
+    const servers = Array.isArray(res?.servers) ? res.servers : [];
+    setState({ mcpServers: servers });
+    return servers;
+  }
+
+  async function getSkills(cwd?: string): Promise<SkillCatalogItem[]> {
+    const c = cwd || state.cwd || "";
+    const res = await apiFetch<any>("/api/skills" + (c ? "?cwd=" + encodeURIComponent(c) : ""));
+    const skills = Array.isArray(res?.skills) ? res.skills : [];
+    setState({ skills });
+    return skills;
+  }
+
+  async function listBackgroundJobs(): Promise<BackgroundJobInfo[]> {
+    const res = await apiFetch<any>("/api/runs");
+    const jobs = Array.isArray(res?.backgroundJobs) ? res.backgroundJobs : [];
+    setState({ backgroundJobs: jobs });
+    return jobs;
+  }
+
+  async function backgroundRun(runId?: string): Promise<BackgroundJobInfo> {
+    const id = runId || state.activeRunId || "";
+    if (!id) throw new Error("No active run to background");
+    const res = await apiFetch<any>("/api/chat/background", {
+      method: "POST",
+      body: JSON.stringify({ runId: id }),
+    });
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+    }
+    setState({ streaming: false, activeRunId: null });
+    await listBackgroundJobs().catch(() => null);
+    return res?.run;
+  }
+
+  async function getLogs(opts?: { limit?: number; level?: string }) {
+    const params = new URLSearchParams();
+    if (typeof opts?.limit === "number" && opts.limit > 0) params.set("limit", String(opts.limit));
+    if (opts?.level) params.set("level", opts.level);
+    const qs = params.toString();
+    const res = await apiFetch<any>("/api/logs" + (qs ? "?" + qs : ""));
+    return Array.isArray(res?.logs) ? res.logs : [];
+  }
+
+  async function getPromptSources(cwd?: string) {
+    const c = cwd || state.cwd || "";
+    const res = await apiFetch<any>("/api/workspace/prompt-sources" + (c ? "?cwd=" + encodeURIComponent(c) : ""));
+    setState({ promptSources: res });
+    return res;
+  }
+
+  async function getPreferences() {
+    const res = await apiFetch<any>("/api/preferences");
+    setState({ preferences: res });
+    return res;
+  }
+
+  async function updatePreferences(patch: any) {
+    const res = await apiFetch<any>("/api/preferences", {
+      method: "PUT",
+      body: JSON.stringify(patch || {}),
+    });
+    const nextPatch: Partial<ShellState> = { preferences: res };
+    if (res?.density === "compact" || res?.density === "comfortable") {
+      document.documentElement.setAttribute("data-density", res.density);
+    }
+    if (res?.theme === "light" || res?.theme === "dark") {
+      nextPatch.theme = res.theme;
+      try { localStorage.setItem("piggy.theme", res.theme); } catch {}
+    }
+    if (res?.locale === "en" || res?.locale === "de" || res?.locale === "system") {
+      document.documentElement.lang = piggyWebAPI.resolveLocale(res.locale);
+    }
+    setState(nextPatch);
+    return res;
+  }
+
+  async function setLocale(locale: "en" | "de" | "system") {
+    return updatePreferences({ locale });
+  }
+
+  async function getNotificationPrefs() {
+    return apiFetch<any>("/api/prefs");
+  }
+
+  async function setNotificationPrefs(prefs: Partial<{ desktop: boolean; sound: boolean; onComplete: boolean; onApproval: boolean; onError: boolean; locale: string }>) {
+    return apiFetch<any>("/api/prefs", {
+      method: "PUT",
+      body: JSON.stringify(prefs || {}),
+    });
+  }
+
+  async function editMessageRewind(sessionId: string, entryId: string, text: string): Promise<DurableConversation | null> {
+    const cleanId = String(sessionId || "").trim();
+    const cleanEntry = String(entryId || "").trim();
+    if (!cleanId) throw new Error("Session id is required");
+    if (!cleanEntry) throw new Error("Entry id is required");
+    const res = await apiFetch<any>("/api/durable/conversations/" + encodeURIComponent(cleanId) + "/rewind", {
+      method: "POST",
+      body: JSON.stringify({ entryId: cleanEntry, text }),
+    });
+    const conv: DurableConversation | null = res?.conversation || null;
+    await refreshDurableConversations();
+    if (conv && conv.id) {
+      await selectDurableConversation(conv);
+    }
+    return conv;
+  }
+
+  async function submitFeedback(messageId: string, rating: "up" | "down" | "like" | "dislike", comment?: string, conversationId?: string) {
+    return apiFetch<any>("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify({
+        messageId,
+        rating,
+        comment: comment || "",
+        conversationId: conversationId || state.activeDurableId || "",
+      }),
+    });
+  }
+
+  async function listSchedules() {
+    const res = await apiFetch<any>("/api/schedules");
+    return Array.isArray(res?.schedules) ? res.schedules : [];
+  }
+
+  async function saveSchedule(task: { id?: string; name: string; cron?: string; prompt: string; cwd?: string; harness?: string; model?: string; enabled?: boolean }) {
+    return apiFetch<any>("/api/schedules", {
+      method: "POST",
+      body: JSON.stringify({ ...task, cwd: task?.cwd ?? state.cwd ?? "" }),
+    });
+  }
+
+  async function deleteSchedule(id: string): Promise<void> {
+    const clean = String(id || "").trim();
+    if (!clean) throw new Error("Schedule id is required");
+    await apiFetch<any>("/api/schedules/" + encodeURIComponent(clean), { method: "DELETE" });
+  }
+
+  async function runScheduleNow(id: string) {
+    const clean = String(id || "").trim();
+    if (!clean) throw new Error("Schedule id is required");
+    return apiFetch<{ runId: string; schedule: any }>("/api/schedules/" + encodeURIComponent(clean) + "/run", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
+  async function getSystemResources(): Promise<SystemResourcesInfo> {
+    const res = await apiFetch<SystemResourcesInfo>("/api/system/resources");
+    setState({ systemResources: res });
+    return res;
+  }
+
+  async function getConfigFile() {
+    return apiFetch<any>("/api/config");
+  }
+
+  async function openConfigFile() {
+    return apiFetch<any>("/api/config/open", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
+  async function saveConfigFile(content: string | Record<string, any>) {
+    const body = typeof content === "string" ? { content } : { parsed: content };
+    return apiFetch<any>("/api/config", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   }
 
   async function selectSession(session: SessionInfo) {
@@ -9431,6 +13358,11 @@ function createPiggyShell(): PiggyShell & {
     setState({
       loadingSession: false,
       messages: normalized,
+      sessionTokens: undefined,
+      contextUsage: undefined,
+      telemetry: undefined,
+      todos: undefined,
+      compactionState: undefined,
       activeRoute: "coding",
     });
     window.dispatchEvent(new CustomEvent("piggy:session-loaded", {
@@ -9451,11 +13383,32 @@ function createPiggyShell(): PiggyShell & {
 
   function toggleTheme() {
     const next = state.theme === "dark" ? "light" : "dark";
-    localStorage.setItem("piggy.theme", next);
+    try { localStorage.setItem("piggy.theme", next); } catch {}
     setState({ theme: next });
+    void updatePreferences({ theme: next }).catch(() => {});
   }
 
   function setRoute(route: ShellState["activeRoute"]) {
+    if (route !== "page" && typeof window !== "undefined") {
+      try {
+        if (window.location.pathname.startsWith("/w/")) {
+          window.history.replaceState({}, "", "/p4");
+        } else if (window.location.search) {
+          const sp = new URLSearchParams(window.location.search);
+          if (sp.has("view") || sp.has("app")) {
+            sp.delete("view");
+            sp.delete("app");
+            sp.delete("workspace");
+            sp.delete("thing");
+            sp.delete("person");
+            sp.delete("group");
+            sp.delete("screen");
+            const qs = sp.toString();
+            window.history.replaceState({}, "", window.location.pathname + (qs ? "?" + qs : ""));
+          }
+        }
+      } catch {}
+    }
     setState({ activeRoute: route });
   }
 
@@ -9542,8 +13495,8 @@ function createPiggyShell(): PiggyShell & {
   type AdminPaneNode = AdminPaneLeaf | AdminPaneSplit;
 
   const ADMIN_LAYOUT_KEY = "piggy.admin.layout";
-  const ADMIN_TABS: Array<{ id: string; label: string; viewId: string; codingTab?: string }> = [
-    { id: "plugins", label: "Plugins & Reload", viewId: "piggy.coding.inspector", codingTab: "plugins" },
+  const ADMIN_TABS: Array<{ id: string; label: string; viewId: string; codingTab?: string; hostedView?: string }> = [
+    { id: "plugins", label: "Plugins", viewId: "piggy.admin.inspector", codingTab: "plugins" },
     { id: "providers", label: "Providers & Models", viewId: "piggy.providers.inspector" },
     { id: "secrets", label: "Secrets", viewId: "piggy.secrets.inspector" },
     { id: "backup", label: "Backup", viewId: "piggy.backup.inspector" },
@@ -9553,6 +13506,7 @@ function createPiggyShell(): PiggyShell & {
     { id: "environments", label: "Environments", viewId: "piggy.environments.inspector" },
     { id: "tools", label: "Tools", viewId: "piggy.tools.inspector" },
     { id: "things", label: "Things", viewId: "piggy.things.inspector" },
+    { id: "what", label: "What is here", viewId: "things.what", hostedView: "things.what" },
     { id: "notes", label: "Notes", viewId: "piggy.notes.scratchpad" },
   ];
   const ADMIN_TAB_IDS = ADMIN_TABS.map((t) => t.id);
@@ -9713,7 +13667,8 @@ function createPiggyShell(): PiggyShell & {
   }
 
   function openAdminTab(tabId: string) {
-    const target = ADMIN_TAB_IDS.includes(tabId) ? tabId : ADMIN_TAB_IDS[0];
+    const normalized = tabId === "~plugins" ? "plugins" : tabId;
+    const target = ADMIN_TAB_IDS.includes(normalized) ? normalized : ADMIN_TAB_IDS[0];
     activeAdminTab = target;
     const res = focusTabInLayout(adminLayout, target);
     const next = res.found ? res.node : addTabToFirstLeaf(adminLayout, target);
@@ -9724,7 +13679,7 @@ function createPiggyShell(): PiggyShell & {
 
   function applyNavigationTarget(detail: { route?: string; tab?: string; session?: string; viewId?: string }) {
     if (!detail) return;
-    const validRoutes = ["home", "coding", "admin", "sessions", "plugins"];
+    const validRoutes = ["home", "coding", "admin", "sessions", "plugins", "settings"];
     const activeSkinObj = state.activeSkin ? skins.get(state.activeSkin) : undefined;
     if (activeSkinObj && Array.isArray(activeSkinObj.routes)) {
       for (const r of activeSkinObj.routes) {
@@ -9735,7 +13690,8 @@ function createPiggyShell(): PiggyShell & {
       activeInspectorId = String(detail.viewId);
     }
     if (detail.tab) {
-      const tabStr = String(detail.tab);
+      const rawTab = String(detail.tab);
+      const tabStr = rawTab === "~plugins" ? "plugins" : rawTab;
       if (ADMIN_TAB_IDS.includes(tabStr)) {
         openAdminTab(tabStr);
       } else {
@@ -9744,7 +13700,7 @@ function createPiggyShell(): PiggyShell & {
       }
     }
     if (detail.route && validRoutes.includes(detail.route)) {
-      const targetRoute = detail.route;
+      const targetRoute = detail.route === "settings" ? "admin" : detail.route;
       if (state.activeRoute !== targetRoute) {
         setState({ activeRoute: targetRoute });
       } else {
@@ -9777,11 +13733,15 @@ function createPiggyShell(): PiggyShell & {
       let tab = params.get("tab") || "";
       let session = params.get("session") || "";
       const viewId = params.get("viewId") || params.get("inspector") || "";
-      if (!route && ["home", "coding", "admin", "sessions", "plugins", "me"].includes(seg0)) {
-        route = seg0;
+      if (seg0 === "~plugins" || seg1 === "~plugins") {
+        route = "admin";
+        tab = "plugins";
       }
-      if (seg0 === "admin" && seg1 && !tab) {
-        tab = decodeURIComponent(seg1);
+      if (!route && ["home", "coding", "admin", "sessions", "plugins", "settings", "me"].includes(seg0)) {
+        route = seg0 === "settings" ? "admin" : seg0;
+      }
+      if ((seg0 === "admin" || seg0 === "settings") && seg1 && !tab) {
+        tab = decodeURIComponent(seg1) === "~plugins" ? "plugins" : decodeURIComponent(seg1);
       } else if (seg0 === "session" && seg1) {
         route = route || "coding";
         session = session || decodeURIComponent(seg1);
@@ -10062,6 +14022,7 @@ function createPiggyShell(): PiggyShell & {
         tabChip.style.opacity = "1";
       });
       const labelBtn = document.createElement("span");
+      labelBtn.setAttribute(piggyWebAPI.PANE_OPENS, tabId);
       labelBtn.textContent = tabDef.label;
       labelBtn.onclick = () => {
         activeAdminTab = tabId;
@@ -10077,7 +14038,7 @@ function createPiggyShell(): PiggyShell & {
         const closeTab = document.createElement("button");
         closeTab.type = "button";
         closeTab.textContent = "×";
-        closeTab.title = "Close tab";
+        closeTab.title = piggyWebAPI.t("closeTab");
         closeTab.style.cssText =
           "border:none;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;opacity:0.75;";
         closeTab.onclick = (e) => {
@@ -10104,7 +14065,7 @@ function createPiggyShell(): PiggyShell & {
         "padding:3px 6px;font-size:11.5px;font-weight:600;cursor:pointer;outline:none;";
       const placeholder = document.createElement("option");
       placeholder.value = "";
-      placeholder.textContent = "+ Add Tab";
+      placeholder.textContent = piggyWebAPI.t("addTab");
       addSel.appendChild(placeholder);
       for (const mt of missingTabs) {
         const opt = document.createElement("option");
@@ -10154,17 +14115,27 @@ function createPiggyShell(): PiggyShell & {
       if (updated) setAdminLayout(updated);
     };
 
-    controls.appendChild(makeCtrlBtn("Split →", "Split pane horizontally", () => splitLeaf("row")));
-    controls.appendChild(makeCtrlBtn("Split ↓", "Split pane vertically", () => splitLeaf("column")));
+    controls.appendChild(makeCtrlBtn(piggyWebAPI.t("splitRight"), "Split pane horizontally", () => splitLeaf("row")));
+    controls.appendChild(makeCtrlBtn(piggyWebAPI.t("splitDown"), "Split pane vertically", () => splitLeaf("column")));
     if (totalLeaves > 1) {
-      controls.appendChild(makeCtrlBtn("Close Pane", "Close this pane", () => {
+      controls.appendChild(makeCtrlBtn(piggyWebAPI.t("closePane"), "Close this pane", () => {
         const updated = updatePaneNode(adminLayout, node.id, () => null);
         setAdminLayout(updated || defaultAdminLayout(activeAdminTab));
       }));
     }
-    controls.appendChild(makeCtrlBtn("Reset Layout", "Reset admin pane layout", () => {
+    controls.appendChild(makeCtrlBtn(piggyWebAPI.t("resetLayout"), "Reset admin pane layout", () => {
       setAdminLayout(defaultAdminLayout(activeAdminTab));
     }));
+    const faceSettingsBtn = makeCtrlBtn(piggyWebAPI.t("settingsFace"), "Open workspace settings", () => {
+      piggyWebAPI.openSettingsSheet({ target: { kind: "workspace", workspace: "" }, triggerEl: faceSettingsBtn });
+    });
+    faceSettingsBtn.dataset.adminTabFace = "settings";
+    controls.appendChild(faceSettingsBtn);
+    const openCodingBtn = makeCtrlBtn(piggyWebAPI.t("openInCoding"), "Open in Coding", () => {
+      setRoute("coding");
+    });
+    openCodingBtn.dataset.adminOpenApp = "coding";
+    controls.appendChild(openCodingBtn);
 
     let dragHoverDepth = 0;
     const clearDropHighlight = () => {
@@ -10224,7 +14195,42 @@ function createPiggyShell(): PiggyShell & {
       (globalThis as any).__piggyCodingTab = activeTabDef.codingTab;
     }
     const chosen = insViews.find((v) => v.id === activeTabDef.viewId) || insViews[0];
-    if (chosen) {
+    if (activeTabDef.hostedView) {
+      const cleanupKey = "adminPane::" + node.id + "::hosted::" + activeTabDef.hostedView;
+      const oldCleanup = renderCleanups.get(cleanupKey);
+      if (oldCleanup) {
+        renderCleanups.delete(cleanupKey);
+        try { oldCleanup(); } catch (_) {}
+      }
+      const hostEl = document.createElement("div");
+      hostEl.className = "pg-slot-view";
+      hostEl.style.cssText = "flex:1;min-height:0;display:flex;flex-direction:column;padding:12px;";
+      hostEl.dataset.viewId = activeTabDef.hostedView;
+      hostEl.dataset.paneId = node.id;
+      body.appendChild(hostEl);
+      let hostedDisposed = false;
+      let innerDispose: (() => void) | undefined;
+      void piggyWebAPI.apiFetch<any>("/api/things/workspaces").then((rootSnap) => {
+        if (hostedDisposed) return;
+        const wsId = String(rootSnap?.info?.workspace || "");
+        if (!wsId) {
+          hostEl.append(piggyWebAPI.createNotAvailable());
+          return;
+        }
+        innerDispose = piggyWebAPI.mountHostedView(hostEl, {
+          target: { kind: "workspace", workspace: wsId },
+          view: activeTabDef.hostedView!,
+          piece: [],
+          onPiece: () => {},
+        });
+      }).catch(() => {
+        if (!hostedDisposed) hostEl.append(piggyWebAPI.createNotAvailable());
+      });
+      renderCleanups.set(cleanupKey, () => {
+        hostedDisposed = true;
+        try { innerDispose?.(); } catch (_) {}
+      });
+    } else if (chosen) {
       const cleanupKey = "adminPane::" + node.id + "::" + chosen.id;
       const oldCleanup = renderCleanups.get(cleanupKey);
       if (oldCleanup) {
@@ -10307,6 +14313,7 @@ function createPiggyShell(): PiggyShell & {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pg-pane-chip-btn";
+      btn.setAttribute(piggyWebAPI.PANE_OPENS, id);
       btn.setAttribute("role", "tab");
       btn.setAttribute("aria-selected", id === shownId ? "true" : "false");
       btn.textContent = def.label;
@@ -10424,6 +14431,7 @@ function createPiggyShell(): PiggyShell & {
       sum.style.cssText = "cursor:pointer;font-size:14px;font-weight:600;color:var(--text);list-style:none;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;";
       const openTabBtn = document.createElement("button");
       openTabBtn.type = "button";
+      openTabBtn.setAttribute(piggyWebAPI.PANE_OPENS, tabDef.id);
       openTabBtn.textContent = "Open tab";
       openTabBtn.style.cssText = "border:1px solid var(--border);background:transparent;color:var(--text-muted);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;";
       openTabBtn.onclick = (ev: MouseEvent) => {
@@ -10653,6 +14661,212 @@ function createPiggyShell(): PiggyShell & {
     container.appendChild(wrap);
   }
 
+  const registeredApps = piggyWebAPI.composeApps([
+    { id: "coding", plugin: "p4.coding", title: "Coding", root: "p4.coding.coding" },
+    { id: "home", plugin: "p4.home", title: "Home" },
+    { id: "admin", plugin: "p4.chrome", title: "Admin" },
+  ]);
+
+  interface ParsedPageAddress {
+    readonly target: piggyWebAPI.LocateTarget;
+    readonly face: piggyWebAPI.RouteFace;
+    readonly piece: readonly string[];
+    readonly pathHint: readonly string[];
+    readonly screen: string;
+  }
+
+  function parsePageAddress(): ParsedPageAddress | null {
+    const pathname = window.location.pathname || "/";
+    const params = new URLSearchParams(window.location.search || "");
+    const askedApp = params.get("app") || "";
+    const askedView = params.get("view") || "";
+    const screen = pathname + (window.location.search || "");
+
+    if (pathname.startsWith("/w/")) {
+      const rawSegs = pathname.slice(3).split("/").filter(Boolean).map((s) => {
+        try { return decodeURIComponent(s); } catch { return s; }
+      });
+      if (rawSegs.length === 0) return null;
+      const wsIds: string[] = [];
+      let i = 0;
+      while (i < rawSegs.length && rawSegs[i] !== "t" && rawSegs[i] !== "p" && rawSegs[i] !== "g" && rawSegs[i] !== "settings" && rawSegs[i] !== "-") {
+        wsIds.push(rawSegs[i]!);
+        i++;
+      }
+      if (wsIds.length === 0) return null;
+      const workspace = wsIds[wsIds.length - 1]!;
+      let target: piggyWebAPI.LocateTarget = { kind: "workspace", workspace };
+      if (i + 1 < rawSegs.length && (rawSegs[i] === "t" || rawSegs[i] === "p" || rawSegs[i] === "g")) {
+        const marker = rawSegs[i]!;
+        const id = rawSegs[i + 1]!;
+        i += 2;
+        if (marker === "t") target = { kind: "thing", workspace, thing: id };
+        else if (marker === "p") target = { kind: "person", workspace, person: id };
+        else target = { kind: "group", workspace, group: id };
+      }
+      let face: piggyWebAPI.RouteFace = { kind: "none" };
+      let piece: string[] = [];
+      if (rawSegs[i] === "settings") {
+        face = { kind: "settings" };
+      } else if (rawSegs[i] === "-") {
+        piece = rawSegs.slice(i + 1);
+      }
+      if (face.kind !== "settings") {
+        if (askedView) face = { kind: "view", view: askedView };
+        else if (askedApp) face = { kind: "app", app: askedApp };
+      }
+      return { target, face, piece, pathHint: wsIds, screen };
+    }
+
+    if (askedView || askedApp) {
+      const ws = params.get("workspace") || "";
+      const th = params.get("thing") || "";
+      const pe = params.get("person") || "";
+      const gr = params.get("group") || "";
+      if (!ws && !th && !pe && !gr && !askedView) return null;
+      const target: piggyWebAPI.LocateTarget = th
+        ? { kind: "thing", workspace: ws, thing: th }
+        : pe
+          ? { kind: "person", workspace: ws, person: pe }
+          : gr
+            ? { kind: "group", workspace: ws, group: gr }
+            : { kind: "workspace", workspace: ws };
+      const face: piggyWebAPI.RouteFace = askedView
+        ? { kind: "view", view: askedView }
+        : { kind: "app", app: askedApp };
+      return { target, face, piece: [], pathHint: ws ? [ws] : [], screen };
+    }
+    return null;
+  }
+
+  let activePageCtrl: piggyWebAPI.PageViewController | null = null;
+  function mountPageAddress(hostEl: HTMLElement, addr: ParsedPageAddress | null): () => void {
+    if (!addr) {
+      hostEl.append(piggyWebAPI.createNotAvailable());
+      return () => {};
+    }
+    let disposed = false;
+    const ctrl = new piggyWebAPI.PageViewController(hostEl, (nextURL, how) => {
+      try {
+        if (how === "push") window.history.pushState({}, "", nextURL);
+        else window.history.replaceState({}, "", nextURL);
+      } catch {}
+      if (how === "push") scheduleRender();
+    });
+    ctrl.setApps(registeredApps);
+    activePageCtrl = ctrl;
+    ctrl.render({ kind: "loading" });
+
+    void (async () => {
+      let target = addr.target;
+      if (!target.workspace) {
+        try {
+          const rootSnap = await apiFetch<any>("/api/things/workspaces");
+          const piWs = String(rootSnap?.info?.workspace || "");
+          if (piWs) {
+            target = target.kind === "workspace"
+              ? { kind: "workspace", workspace: piWs }
+              : { ...target, workspace: piWs } as piggyWebAPI.LocateTarget;
+          }
+        } catch {}
+      }
+      if (disposed) return;
+      const loc = await piggyWebAPI.locateTarget(target);
+      if (disposed) return;
+      if (loc.kind !== "ready" || !loc.path || loc.path.length === 0) {
+        ctrl.render({
+          kind: "denied",
+          routeTarget: target,
+          routePath: addr.pathHint,
+          routeApp: addr.face.kind === "app" ? addr.face.app : undefined,
+          routePiece: addr.piece,
+        });
+        return;
+      }
+      const appPick = addr.face.kind === "settings"
+        ? { kind: "none" as const }
+        : piggyWebAPI.pickApp(addr.face as Exclude<piggyWebAPI.RouteFace, { kind: "settings" }>, loc.path, registeredApps);
+      if (addr.piece[0] === "~plugins") {
+        openAdminTab("plugins");
+        renderAdminRoute(hostEl);
+        return () => {};
+      }
+      if (appPick.kind === "app" && addr.face.kind === "app") {
+        piggyWebAPI.pageViewHost.bindShown(loc.path, appPick.app, addr.screen);
+        ctrl.render({
+          kind: "app",
+          app: appPick.app,
+          target,
+          path: loc.path,
+          piece: addr.piece,
+          render: (c, route) => {
+            if (appPick.app.id === "admin") {
+              renderAdminRoute(c);
+              return;
+            }
+            const parsedCoding = piggyWebAPI.codingRouteShape.parse(addr.piece);
+            if (parsedCoding?.value === "plugins") {
+              openAdminTab("plugins");
+              renderAdminRoute(c);
+              return;
+            }
+            const card = document.createElement("div");
+            card.className = "pg-things-part";
+            card.dataset.thingsAppView = appPick.app.id;
+            const h = document.createElement("h2");
+            h.className = "pg-me-sec-title";
+            h.textContent = appPick.app.title + " · " + (loc.path[loc.path.length - 1]?.name || target.workspace);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pg-btn-secondary";
+            btn.textContent = "Open in " + appPick.app.title;
+            btn.onclick = () => {
+              if (appPick.app.id === "home") setRoute("home");
+              else setRoute("coding");
+              void route;
+            };
+            card.append(h, btn);
+            c.append(card);
+          },
+        });
+        return;
+      }
+
+      const pick = addr.face.kind === "settings"
+        ? ({ kind: "settings" as const })
+        : await piggyWebAPI.resolveViewOrder(target, {
+            where: "page",
+            asked: addr.face.kind === "view" ? addr.face.view : undefined,
+          });
+      if (disposed) return;
+      piggyWebAPI.pageViewHost.bindShown(loc.path, undefined, addr.screen);
+      ctrl.render({
+        kind: "target",
+        target,
+        path: loc.path,
+        face: addr.face,
+        pick,
+        piece: addr.piece,
+      });
+    })();
+
+    return () => {
+      disposed = true;
+      if (activePageCtrl === ctrl) activePageCtrl = null;
+      ctrl.dispose();
+    };
+  }
+
+  window.addEventListener("popstate", () => {
+    const addr = parsePageAddress();
+    if (addr) {
+      if (state.activeRoute !== "page") setState({ activeRoute: "page" as any });
+      else scheduleRender();
+    } else if (state.activeRoute === "page") {
+      setState({ activeRoute: "coding" });
+    }
+  });
+
   function renderMainSlots(mainEl: HTMLElement, draftValue: string) {
     disposeAdminPaneCleanups();
     if (skinRouteCleanup) {
@@ -10701,6 +14915,16 @@ function createPiggyShell(): PiggyShell & {
       const cleanup = piggyWebAPI.renderMePage(meScroll);
       if (typeof cleanup === "function") skinRouteCleanup = cleanup;
       mainEl.appendChild(meScroll);
+      return;
+    }
+    const pageAddr = parsePageAddress();
+    if (state.activeRoute === "page" || pageAddr) {
+      const pageHostEl = document.createElement("div");
+      pageHostEl.dataset.thingsPageView = "";
+      pageHostEl.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding:18px 24px;";
+      mainEl.appendChild(pageHostEl);
+      const cleanup = mountPageAddress(pageHostEl, pageAddr);
+      if (typeof cleanup === "function") skinRouteCleanup = cleanup;
       return;
     }
     const mainScroll = document.createElement("div");
@@ -10810,7 +15034,9 @@ function createPiggyShell(): PiggyShell & {
         "|" + viewsKeyFor("composer") +
         (state.activeRoute === "admin" || state.activeRoute === "plugins"
           ? "|" + activeAdminTab + "|" + adminLayoutSig(adminLayout) + "|" + inspectorViewsKey + "|" + adminLayoutVersion
-          : "");
+          : state.activeRoute === "page"
+            ? "|" + window.location.pathname + window.location.search
+            : "");
       const nextInspectorKey = inspectorViewsKey + "|" + activeInspectorId;
 
       const needsOuterMount =
@@ -11122,6 +15348,10 @@ function createPiggyShell(): PiggyShell & {
       return () => { listeners.delete(fn); };
     },
     apiFetch,
+    fetchResponse,
+    t: piggyWebAPI.t,
+    getLocale: piggyWebAPI.getLocale,
+    setLocale,
     applyPlugins,
     refreshData,
     refreshDurableConversations,
@@ -11149,6 +15379,31 @@ function createPiggyShell(): PiggyShell & {
     removeProject,
     connectProvider,
     reloadServer,
+    createRemoteInvite,
+    cancelRemoteInvite,
+    listRemoteInvites,
+    getMcpServers,
+    listConnectors,
+    toggleMcpServer,
+    getSkills,
+    getPromptSources,
+    getPreferences,
+    updatePreferences,
+    listBackgroundJobs,
+    backgroundRun,
+    getLogs,
+    getNotificationPrefs,
+    setNotificationPrefs,
+    editMessageRewind,
+    submitFeedback,
+    listSchedules,
+    saveSchedule,
+    deleteSchedule,
+    runScheduleNow,
+    getSystemResources,
+    getConfigFile,
+    openConfigFile,
+    saveConfigFile,
     sendPrompt,
     steerRun,
     stopRun,
@@ -11271,6 +15526,11 @@ function drainQueuedFacets() {
 }
 
 async function boot() {
+  if (!piggyWebAPI.isNavigationAPISupported()) {
+    const root = document.getElementById("piggy-root") || document.body;
+    piggyWebAPI.renderTooOldNotice(root);
+    return;
+  }
   // If returning from /_p4/sign-in/owner/ after redeeming a link, restore the original same-origin path.
   try {
     const ret = sessionStorage.getItem("p4.sign-in.return");

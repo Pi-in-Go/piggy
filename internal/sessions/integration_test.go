@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
@@ -170,15 +170,20 @@ func TestAgentThingMethodsDefaultsAndAgentThings(t *testing.T) {
 			t.Fatalf("Get SessionDefaultsKind: %v", err)
 		}
 		defer defRef.Release()
+		const folder = `C:\work dir\project`
 		if _, err := defRef.Call("set", delta.JsonObjectOf(
 			"defaults", delta.JsonObjectOf(
 				"model", delta.JsonObjectOf("provider", "p1", "model", "far-model", "thinking", "medium"),
-				"location", nil,
+				"location", delta.JsonObjectOf("machine", "m1", "folder", folder),
 				"shared", true,
 				"opensWith", nil,
 			),
 		), ctx); err != nil {
 			t.Fatalf("SessionDefaultsKind.set: %v", err)
+		}
+		saved, err := NearestDefaults(ctx, rig.world, rig.defStore, pi)
+		if err != nil || saved.Location == nil || saved.Location.Machine != "m1" || saved.Location.Folder != folder {
+			t.Fatalf("saved defaults location = (%+v, %v), want m1 at %q", saved.Location, err, folder)
 		}
 
 		// Create child workspace with nearer defaults.

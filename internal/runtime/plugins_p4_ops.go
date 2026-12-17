@@ -105,7 +105,7 @@ export default defineFacet((host) => {
 });
 `
 
-const p4AdminWebTS = `import { createNotAvailable, defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4AdminWebTS = `import { createNotAvailable, defineFacet, PANE_OPENS, registerView, getShell } from "@piggy/app/v1/web";
 
 export default defineFacet(() => {
 	return registerView({
@@ -118,6 +118,7 @@ export default defineFacet(() => {
 			el.innerHTML = "";
 
 			const wrap = document.createElement("div");
+			wrap.dataset.settingsPluginsTab = "~plugins";
 			wrap.style.cssText =
 				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
@@ -400,6 +401,7 @@ export default defineFacet(() => {
 							const tone = pStatus === "failed" ? "err" : pStatus === "dirty" ? "warn" : "ok";
 
 							const item = document.createElement("div");
+							item.setAttribute(PANE_OPENS, "plugin:" + key);
 							item.style.cssText =
 								"display:flex;flex-direction:column;gap:6px;padding:6px 8px;border-radius:7px;" +
 								"background:var(--bg-elev);border:1px solid var(--border);cursor:pointer;";
@@ -530,6 +532,7 @@ export default defineFacet(() => {
 
 			return () => {
 				disposed = true;
+				disposeBackupSettings();
 				el.innerHTML = "";
 			};
 		},
@@ -562,7 +565,334 @@ export default defineFacet((host) => {
 });
 `
 
-const p4BackupWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4BackupWebTS = `import {
+	apiFetch,
+	createActionError,
+	defineFacet,
+	getShell,
+	isFullFolderPath,
+	registerPluginTitle,
+	registerThingKindTitle,
+	registerThingSettingsPart,
+	registerTranslations,
+	registerView,
+} from "@piggy/app/v1/web";
+
+registerPluginTitle("p4.backup", "Backup");
+registerThingKindTitle("p4.backup.backup", "Backup");
+registerTranslations({
+	namespace: "p4.backup",
+	locale: "en",
+	messages: {
+		"backup.plugin": "Backup",
+		"backup.kindTitle": "Backup",
+		"backup.enable": "Back up this Pi",
+		"backup.serverLabel": "This Pi's own data",
+		"backup.notBackedUpYet": "Not backed up yet",
+		"backup.uploading": "Uploading",
+		"backup.backedUp": "Backed up",
+		"backup.paused": "Paused",
+		"backup.synced": "Synced",
+		"backup.retrying": "Retrying",
+		"backup.stopped": "Stopped",
+		"backup.save": "Save",
+		"backup.clear": "Clear",
+		"backup.moreSessions": "More sessions",
+		"backup.notFolder": "This backup uses a target type not shown here.",
+	},
+});
+
+function formatBackupStatusText(st: any): string {
+	if (!st || !st.state || !st.state.kind) return "Not backed up yet";
+	const k = String(st.state.kind);
+	const err = st.state.error ? String(st.state.error) : "";
+	if (k === "uploading") return "Uploading";
+	if (k === "synced") return "Backed up";
+	if (k === "retrying") return err ? ("Retrying: " + err) : "Retrying";
+	if (k === "paused") return "Paused";
+	if (k === "stopped") return err ? ("Stopped: " + err) : "Stopped";
+	return k;
+}
+
+function renderBackupSettings(
+	container: HTMLElement,
+	ctx: { workspace: string; thing?: string; readOnly?: boolean; onChanged?: () => void }
+): () => void {
+	let disposed = false;
+	const root = document.createElement("div");
+	root.className = "pg-ops-card";
+	root.dataset.backupSettings = "";
+	container.append(root);
+
+	const errBox = createActionError();
+	const load = async () => {
+		root.innerHTML = "";
+		const head = document.createElement("div");
+		head.className = "pg-ops-head";
+		const hTitle = document.createElement("span");
+		hTitle.className = "pg-ops-title";
+		hTitle.textContent = "Continuous Backup";
+		const refBtn = document.createElement("button");
+		refBtn.type = "button";
+		refBtn.className = "pg-ops-btn";
+		refBtn.textContent = "Refresh";
+		refBtn.onclick = () => { void load(); };
+		head.append(hTitle, refBtn);
+		root.append(head, errBox.el);
+
+		try {
+			const qs = ctx.workspace ? ("?workspace=" + encodeURIComponent(ctx.workspace)) : "";
+			const snap = await apiFetch<any>("/api/backup/settings" + qs);
+			if (disposed) return;
+			if (!snap?.canManage) {
+				const hint = document.createElement("div");
+				hint.className = "pg-ops-meta";
+				hint.textContent = "Manage permission on Backup is required to change backup settings.";
+				root.append(hint);
+				return;
+			}
+
+			// 1. Enable switch ("Back up this Pi")
+			const switchRow = document.createElement("label");
+			switchRow.className = "pg-ops-row";
+			const swLbl = document.createElement("span");
+			swLbl.textContent = "Back up this Pi";
+			const sw = document.createElement("input");
+			sw.type = "checkbox";
+			sw.checked = Boolean(snap.enabled);
+			sw.dataset.backupEnabled = "";
+			sw.disabled = Boolean(ctx.readOnly);
+			sw.onchange = async () => {
+				sw.disabled = true;
+				errBox.clear();
+				try {
+					await apiFetch("/api/backup/settings", {
+						method: "PUT",
+						body: JSON.stringify({ workspace: snap.workspace, enabled: sw.checked }),
+					});
+					ctx.onChanged?.();
+					await load();
+				} catch (e: any) {
+					sw.checked = !sw.checked;
+					errBox.set(e?.message || "Could not update backup state.");
+					sw.disabled = Boolean(ctx.readOnly);
+				}
+			};
+			switchRow.append(swLbl, sw);
+			root.append(switchRow);
+
+			// 2. TargetForm (Machine dropdown + folder path + Save/Clear)
+			const targetForm = document.createElement("form");
+			targetForm.className = "pg-ops-form";
+			targetForm.dataset.backupTargetForm = "";
+			const tgt = snap.target;
+			if (tgt && tgt.type && tgt.type !== "folder") {
+				const note = document.createElement("div");
+				note.className = "pg-ops-meta";
+				note.textContent = "This backup uses target type \"" + tgt.type + "\" which is not editable as a folder here.";
+				targetForm.append(note);
+			}
+			const grid = document.createElement("div");
+			grid.className = "pg-ops-grid";
+			const machSel = document.createElement("select");
+			machSel.className = "pg-ops-input";
+			machSel.dataset.backupMachine = "";
+			machSel.setAttribute("aria-label", "Backup machine");
+			const machines: Array<{ thing: string; name: string }> = Array.isArray(snap.machines) ? snap.machines : [];
+			for (const m of machines) {
+				const o = document.createElement("option");
+				o.value = m.thing;
+				o.textContent = m.name || m.thing;
+				machSel.append(o);
+			}
+			if (tgt?.settings?.machine && !machines.some((m) => m.thing === tgt.settings.machine)) {
+				const o = document.createElement("option");
+				o.value = String(tgt.settings.machine);
+				o.textContent = String(tgt.settings.machine);
+				machSel.append(o);
+			}
+			if (tgt?.settings?.machine) machSel.value = String(tgt.settings.machine);
+
+			const pathIn = document.createElement("input");
+			pathIn.type = "text";
+			pathIn.className = "pg-ops-input";
+			pathIn.dataset.backupFolder = "";
+			pathIn.placeholder = "/path/to/backup-folder";
+			pathIn.setAttribute("aria-label", "Backup folder");
+			pathIn.value = tgt?.settings?.path ? String(tgt.settings.path) : "";
+			grid.append(machSel, pathIn);
+
+			const pathHint = document.createElement("div");
+			pathHint.className = "pg-defaults-hint";
+			pathHint.textContent = "The folder must be a full path.";
+
+			const btnRow = document.createElement("div");
+			btnRow.className = "pg-ops-row-actions";
+			const saveBtn = document.createElement("button");
+			saveBtn.type = "submit";
+			saveBtn.className = "pg-ops-btn-primary";
+			saveBtn.dataset.backupTargetSave = "";
+			saveBtn.textContent = "Save";
+			const syncSave = () => {
+				const ok = Boolean(machSel.value) && isFullFolderPath(pathIn.value);
+				pathHint.hidden = pathIn.value.trim() === "" || isFullFolderPath(pathIn.value);
+				saveBtn.disabled = Boolean(ctx.readOnly) || !ok;
+			};
+			machSel.onchange = syncSave;
+			pathIn.oninput = syncSave;
+			syncSave();
+			btnRow.append(saveBtn);
+
+			if (tgt) {
+				const clearBtn = document.createElement("button");
+				clearBtn.type = "button";
+				clearBtn.className = "pg-ops-btn-danger";
+				clearBtn.dataset.backupTargetClear = "";
+				clearBtn.textContent = "Clear";
+				clearBtn.disabled = Boolean(ctx.readOnly);
+				clearBtn.onclick = async () => {
+					clearBtn.disabled = true;
+					errBox.clear();
+					try {
+						await apiFetch("/api/backup/settings?workspace=" + encodeURIComponent(snap.workspace), {
+							method: "DELETE",
+						});
+						ctx.onChanged?.();
+						await load();
+					} catch (e: any) {
+						errBox.set(e?.message || "Could not clear backup target.");
+						clearBtn.disabled = Boolean(ctx.readOnly);
+					}
+				};
+				btnRow.append(clearBtn);
+			}
+			targetForm.onsubmit = async (ev: SubmitEvent) => {
+				ev.preventDefault();
+				if (saveBtn.disabled) return;
+				saveBtn.disabled = true;
+				errBox.clear();
+				try {
+					await apiFetch("/api/backup/settings", {
+						method: "PUT",
+						body: JSON.stringify({
+							workspace: snap.workspace,
+							machine: machSel.value,
+							folder: pathIn.value.trim(),
+						}),
+					});
+					ctx.onChanged?.();
+					await load();
+				} catch (e: any) {
+					errBox.set(e?.message || "Could not save backup target.");
+					syncSave();
+				}
+			};
+			targetForm.append(grid, pathHint, btnRow);
+			root.append(targetForm);
+
+			// 3. Server store status ("This Pi's own data")
+			const srvRow = document.createElement("div");
+			srvRow.className = "pg-ops-row";
+			srvRow.dataset.backupServerStatus = "";
+			const srvLbl = document.createElement("span");
+			srvLbl.textContent = "This Pi's own data";
+			const srvVal = document.createElement("span");
+			srvVal.className = "pg-ops-meta";
+			srvVal.textContent = formatBackupStatusText(snap.server);
+			srvRow.append(srvLbl, srvVal);
+			root.append(srvRow);
+
+			// 4. Session counts & collapsible state folds
+			const counts = snap.counts || {};
+			const states: Array<{ key: "synced" | "retrying" | "paused" | "stopped"; label: string; count: number }> = [
+				{ key: "synced", label: "Synced", count: Number(counts.synced || 0) },
+				{ key: "retrying", label: "Retrying", count: Number(counts.retrying || 0) },
+				{ key: "paused", label: "Paused", count: Number(counts.paused || 0) },
+				{ key: "stopped", label: "Stopped", count: Number(counts.stopped || 0) },
+			];
+			for (const st of states) {
+				const det = document.createElement("details");
+				det.className = "pg-backup-fold";
+				det.dataset.backupFold = st.key;
+				const sum = document.createElement("summary");
+				sum.className = "pg-backup-fold-summary";
+				sum.textContent = st.label + " (" + st.count + ")";
+				const bodyList = document.createElement("div");
+				bodyList.className = "pg-ops-list";
+				det.append(sum, bodyList);
+				let loaded = false;
+				let nextCursor = "";
+				const fetchFold = async (append: boolean) => {
+					try {
+						const qs2 = new URLSearchParams({
+							workspace: snap.workspace,
+							state: st.key,
+						});
+						if (append && nextCursor) qs2.set("after", nextCursor);
+						const page = await apiFetch<any>("/api/backup/sessions?" + qs2.toString());
+						if (disposed) return;
+						if (!append) bodyList.innerHTML = "";
+						const rows: any[] = Array.isArray(page?.rows) ? page.rows : [];
+						if (!append && rows.length === 0) {
+							const empty = document.createElement("div");
+							empty.className = "pg-ops-meta";
+							empty.textContent = "No sessions in this state.";
+							bodyList.append(empty);
+						} else {
+							const existingMore = bodyList.querySelector("[data-backup-more]");
+							if (existingMore) existingMore.remove();
+							for (const r of rows) {
+								const rowEl = document.createElement("div");
+								rowEl.className = "pg-ops-row";
+								const nm = document.createElement("span");
+								nm.textContent = String(r.name || r.session);
+								const detTxt = document.createElement("span");
+								detTxt.className = "pg-ops-meta";
+								const since = r.changedAt ? ("Since " + new Date(r.changedAt).toLocaleString()) : "";
+								const detail = r.state?.error || r.state?.reason || "";
+								detTxt.textContent = [detail, since].filter(Boolean).join(" · ");
+								rowEl.append(nm, detTxt);
+								bodyList.append(rowEl);
+							}
+							nextCursor = String(page?.next || "");
+							if (page?.moreAfter && nextCursor) {
+								const moreBtn = document.createElement("button");
+								moreBtn.type = "button";
+								moreBtn.className = "pg-ops-btn";
+								moreBtn.dataset.backupMore = st.key;
+								moreBtn.textContent = "More sessions";
+								moreBtn.onclick = () => { void fetchFold(true); };
+								bodyList.append(moreBtn);
+							}
+						}
+					} catch (e: any) {
+						if (!disposed) {
+							bodyList.innerHTML = "";
+							bodyList.append(createActionError(e?.message || "Failed to load sessions.").el);
+						}
+					}
+				};
+				det.addEventListener("toggle", () => {
+					if (det.open && !loaded) {
+						loaded = true;
+						void fetchFold(false);
+					}
+				});
+				root.append(det);
+			}
+		} catch (e: any) {
+			if (!disposed) {
+				errBox.set(e?.message || "Backup settings unavailable.");
+			}
+		}
+	};
+	void load();
+	return () => {
+		disposed = true;
+	};
+}
+
+registerThingSettingsPart("p4.backup.backup", renderBackupSettings);
 
 export default defineFacet(() => {
 	return registerView({
@@ -575,12 +905,16 @@ export default defineFacet(() => {
 			el.innerHTML = "";
 
 			const wrap = document.createElement("div");
+			wrap.dataset.settingsPluginsTab = "~plugins";
 			wrap.style.cssText =
 				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
 			const title = document.createElement("div");
 			title.textContent = "Backup & Restore";
 			title.style.cssText = "font-weight:700;font-size:13px;color:var(--text);";
+
+			const settingsHost = document.createElement("div");
+			const disposeBackupSettings = renderBackupSettings(settingsHost, { workspace: "" });
 
 			const storeCard = document.createElement("div");
 			storeCard.style.cssText =
@@ -683,7 +1017,7 @@ export default defineFacet(() => {
 				guideCard.append(li);
 			}
 
-			wrap.append(title, storeCard, exportCard, importCard, guideCard);
+			wrap.append(title, settingsHost, storeCard, exportCard, importCard, guideCard);
 			el.append(wrap);
 
 			let disposed = false;
@@ -786,6 +1120,7 @@ export default defineFacet(() => {
 
 			return () => {
 				disposed = true;
+				disposeBackupSettings();
 				el.innerHTML = "";
 			};
 		},
@@ -818,8 +1153,488 @@ export default defineFacet((host) => {
 });
 `
 
-const p4ControlWebTS = `import { defineFacet, registerView, getShell } from "@piggy/app/v1/web";
+const p4OpsWebTS = `
+function mountOpsSettingsPanels(
+	container: HTMLElement,
+	fetchJSON: (path: string, opts?: RequestInit) => Promise<any>,
+	isDisposed: () => boolean,
+	sh: any,
+	PANE_OPENS_ATTR: string,
+): void {
+	const makeOpsCard = (titleText: string, dataAttr: string) => {
+		const card = document.createElement("section");
+		card.className = "pg-ops-card";
+		card.setAttribute(dataAttr, "");
+		const head = document.createElement("div");
+		head.className = "pg-ops-head";
+		const hTitle = document.createElement("span");
+		hTitle.className = "pg-ops-title";
+		hTitle.textContent = titleText;
+		const refresh = document.createElement("button");
+		refresh.type = "button";
+		refresh.className = "pg-ops-btn";
+		refresh.textContent = "Refresh";
+		head.append(hTitle, refresh);
+		card.append(head);
+		return { card, refresh };
+	};
 
+	// 1. SSH Hosts panel (/api/ssh/config-hosts, /api/ssh/hosts, /api/ssh/test)
+	const sshSec = makeOpsCard("SSH Hosts", "data-ssh-settings");
+	const sshCfgList = document.createElement("div");
+	sshCfgList.className = "pg-ops-list";
+	const sshSavedList = document.createElement("div");
+	sshSavedList.className = "pg-ops-list";
+	const sshStatus = document.createElement("div");
+	sshStatus.className = "pg-ops-meta";
+
+	const sshForm = document.createElement("form");
+	sshForm.className = "pg-ops-form";
+	const sshGrid = document.createElement("div");
+	sshGrid.className = "pg-ops-grid";
+	const sshAliasIn = document.createElement("input");
+	sshAliasIn.className = "pg-ops-input";
+	sshAliasIn.placeholder = "Alias (e.g. prod-box)";
+	sshAliasIn.dataset.sshAlias = "";
+	const sshHostIn = document.createElement("input");
+	sshHostIn.className = "pg-ops-input";
+	sshHostIn.placeholder = "Hostname or IP";
+	sshHostIn.required = true;
+	sshHostIn.dataset.sshHostname = "";
+	const sshUserIn = document.createElement("input");
+	sshUserIn.className = "pg-ops-input";
+	sshUserIn.placeholder = "User (optional)";
+	sshUserIn.dataset.sshUser = "";
+	const sshPortIn = document.createElement("input");
+	sshPortIn.className = "pg-ops-input";
+	sshPortIn.type = "number";
+	sshPortIn.min = "1";
+	sshPortIn.max = "65535";
+	sshPortIn.value = "22";
+	sshPortIn.placeholder = "Port";
+	sshPortIn.dataset.sshPort = "";
+	sshGrid.append(sshAliasIn, sshHostIn, sshUserIn, sshPortIn);
+	const sshFormBtns = document.createElement("div");
+	sshFormBtns.className = "pg-ops-row-actions";
+	const sshAddBtn = document.createElement("button");
+	sshAddBtn.type = "submit";
+	sshAddBtn.className = "pg-ops-btn-primary";
+	sshAddBtn.textContent = "Save SSH Host";
+	const sshProbeBtn = document.createElement("button");
+	sshProbeBtn.type = "button";
+	sshProbeBtn.className = "pg-ops-btn";
+	sshProbeBtn.textContent = "Test TCP";
+	sshProbeBtn.dataset.sshTestRun = "";
+	sshFormBtns.append(sshAddBtn, sshProbeBtn);
+	sshForm.append(sshGrid, sshFormBtns);
+	sshSec.card.append(sshCfgList, sshSavedList, sshForm, sshStatus);
+
+	const loadSSH = async () => {
+		try {
+			const [cfgRes, savedRes] = await Promise.all([
+				fetchJSON("/api/ssh/config-hosts").catch(() => ({ hosts: [] })),
+				fetchJSON("/api/ssh/hosts").catch(() => ({ hosts: [] })),
+			]);
+			if (isDisposed()) return;
+			sshCfgList.innerHTML = "";
+			const cfgHosts = Array.isArray(cfgRes?.hosts) ? cfgRes.hosts : [];
+			if (cfgHosts.length > 0) {
+				const sub = document.createElement("div");
+				sub.className = "pg-ops-meta";
+				sub.textContent = "Discovered ~/.ssh/config (" + cfgHosts.length + ")";
+				sshCfgList.append(sub);
+				for (const ch of cfgHosts) {
+					const row = document.createElement("div");
+					row.className = "pg-ops-row";
+					row.dataset.sshConfigAlias = String(ch.alias || "");
+					const main = document.createElement("div");
+					main.className = "pg-ops-row-main";
+					const title = document.createElement("span");
+					title.textContent = String(ch.alias || "");
+					const meta = document.createElement("span");
+					meta.className = "pg-ops-meta";
+					meta.textContent = (ch.user ? (ch.user + "@") : "") + (ch.hostname || ch.alias) + (ch.port ? (":" + ch.port) : "");
+					main.append(title, meta);
+					const useBtn = document.createElement("button");
+					useBtn.type = "button";
+					useBtn.className = "pg-ops-btn";
+					useBtn.textContent = "Use";
+					useBtn.onclick = () => {
+						sshAliasIn.value = String(ch.alias || "");
+						sshHostIn.value = String(ch.hostname || ch.alias || "");
+						sshUserIn.value = String(ch.user || "");
+						sshPortIn.value = String(ch.port || 22);
+					};
+					row.append(main, useBtn);
+					sshCfgList.append(row);
+				}
+			}
+
+			sshSavedList.innerHTML = "";
+			const saved = Array.isArray(savedRes?.hosts) ? savedRes.hosts : [];
+			if (saved.length === 0) {
+				const empty = document.createElement("div");
+				empty.className = "pg-ops-meta";
+				empty.textContent = "No saved SSH hosts.";
+				sshSavedList.append(empty);
+			}
+			for (const h of saved) {
+				const row = document.createElement("div");
+				row.className = "pg-ops-row";
+				row.dataset.sshHostId = String(h.id || "");
+				const main = document.createElement("div");
+				main.className = "pg-ops-row-main";
+				const title = document.createElement("span");
+				title.textContent = String(h.alias || h.hostname || "");
+				const meta = document.createElement("span");
+				meta.className = "pg-ops-meta";
+				meta.textContent = (h.user ? (h.user + "@") : "") + String(h.hostname || "") + ":" + String(h.port || 22);
+				main.append(title, meta);
+				const acts = document.createElement("div");
+				acts.className = "pg-ops-row-actions";
+				const testBtn = document.createElement("button");
+				testBtn.type = "button";
+				testBtn.className = "pg-ops-btn";
+				testBtn.textContent = "Test";
+				testBtn.onclick = async () => {
+					testBtn.disabled = true;
+					try {
+						const res = await fetchJSON("/api/ssh/test", {
+							method: "POST",
+							body: JSON.stringify({ id: h.id, hostname: h.hostname, port: h.port }),
+						});
+						if (isDisposed()) return;
+						sshStatus.textContent = res?.reachable
+							? ("Reachable: " + h.hostname + ":" + h.port + " (" + res.latencyMs + "ms)")
+							: ("Unreachable: " + h.hostname + ":" + h.port + (res?.error ? " · " + res.error : ""));
+					} catch (e: any) {
+						if (!isDisposed()) sshStatus.textContent = "Test failed: " + String(e?.message || e);
+					} finally {
+						if (!isDisposed()) testBtn.disabled = false;
+					}
+				};
+				const delBtn = document.createElement("button");
+				delBtn.type = "button";
+				delBtn.className = "pg-ops-btn-danger";
+				delBtn.textContent = "Remove";
+				delBtn.onclick = async () => {
+					delBtn.disabled = true;
+					try {
+						await fetchJSON("/api/ssh/hosts/" + encodeURIComponent(String(h.id)), { method: "DELETE" });
+						await loadSSH();
+					} catch (e: any) {
+						if (!isDisposed()) sshStatus.textContent = "Remove failed: " + String(e?.message || e);
+					}
+				};
+				acts.append(testBtn, delBtn);
+				row.append(main, acts);
+				sshSavedList.append(row);
+			}
+		} catch (e: any) {
+			if (!isDisposed()) sshStatus.textContent = "SSH hosts error: " + String(e?.message || e);
+		}
+	};
+
+	sshForm.onsubmit = async (ev) => {
+		ev.preventDefault();
+		sshAddBtn.disabled = true;
+		sshStatus.textContent = "Saving SSH host...";
+		try {
+			await fetchJSON("/api/ssh/hosts", {
+				method: "POST",
+				body: JSON.stringify({
+					alias: sshAliasIn.value.trim(),
+					hostname: sshHostIn.value.trim(),
+					user: sshUserIn.value.trim(),
+					port: Number(sshPortIn.value || 22),
+				}),
+			});
+			if (isDisposed()) return;
+			sshAliasIn.value = "";
+			sshHostIn.value = "";
+			sshUserIn.value = "";
+			sshPortIn.value = "22";
+			sshStatus.textContent = "SSH host saved.";
+			await loadSSH();
+		} catch (e: any) {
+			if (!isDisposed()) sshStatus.textContent = "Save failed: " + String(e?.message || e);
+		} finally {
+			if (!isDisposed()) sshAddBtn.disabled = false;
+		}
+	};
+	sshProbeBtn.onclick = async () => {
+		sshProbeBtn.disabled = true;
+		sshStatus.textContent = "Probing TCP reachability...";
+		try {
+			const res = await fetchJSON("/api/ssh/test", {
+				method: "POST",
+				body: JSON.stringify({ hostname: sshHostIn.value.trim(), port: Number(sshPortIn.value || 22) }),
+			});
+			if (!isDisposed()) {
+				sshStatus.textContent = res?.reachable
+					? ("Reachable (" + res.latencyMs + "ms)")
+					: ("Unreachable" + (res?.error ? ": " + res.error : ""));
+			}
+		} catch (e: any) {
+			if (!isDisposed()) sshStatus.textContent = "Test error: " + String(e?.message || e);
+		} finally {
+			if (!isDisposed()) sshProbeBtn.disabled = false;
+		}
+	};
+	sshSec.refresh.onclick = () => { void loadSSH(); };
+
+	// 2. Port Forwards panel (/api/ports/forwards)
+	const portsSec = makeOpsCard("Port Forwards", "data-ports-settings");
+	const portsList = document.createElement("div");
+	portsList.className = "pg-ops-list";
+	const portsStatus = document.createElement("div");
+	portsStatus.className = "pg-ops-meta";
+	const portsForm = document.createElement("form");
+	portsForm.className = "pg-ops-form";
+	const portsGrid = document.createElement("div");
+	portsGrid.className = "pg-ops-grid";
+	const pfNameIn = document.createElement("input");
+	pfNameIn.className = "pg-ops-input";
+	pfNameIn.placeholder = "Name (e.g. Vite Dev)";
+	pfNameIn.maxLength = 40;
+	const pfHostIn = document.createElement("select");
+	pfHostIn.className = "pg-ops-input";
+	for (const hOpt of ["127.0.0.1", "::1"]) {
+		const o = document.createElement("option");
+		o.value = hOpt;
+		o.textContent = hOpt;
+		pfHostIn.append(o);
+	}
+	const pfLocalPortIn = document.createElement("input");
+	pfLocalPortIn.className = "pg-ops-input";
+	pfLocalPortIn.type = "number";
+	pfLocalPortIn.min = "1";
+	pfLocalPortIn.max = "65535";
+	pfLocalPortIn.placeholder = "Local port (1..65535)";
+	pfLocalPortIn.required = true;
+	const pfTargetPortIn = document.createElement("input");
+	pfTargetPortIn.className = "pg-ops-input";
+	pfTargetPortIn.type = "number";
+	pfTargetPortIn.min = "1";
+	pfTargetPortIn.max = "65535";
+	pfTargetPortIn.placeholder = "Target port (optional)";
+	portsGrid.append(pfNameIn, pfHostIn, pfLocalPortIn, pfTargetPortIn);
+	const pfSubmit = document.createElement("button");
+	pfSubmit.type = "submit";
+	pfSubmit.className = "pg-ops-btn-primary";
+	pfSubmit.dataset.portsForwardPort = "";
+	pfSubmit.textContent = "Forward a port";
+	portsForm.append(portsGrid, pfSubmit);
+	portsSec.card.append(portsList, portsForm, portsStatus);
+
+	const loadPorts = async () => {
+		try {
+			const res = await fetchJSON("/api/ports/forwards?probe=1");
+			if (isDisposed()) return;
+			portsList.innerHTML = "";
+			const rows = Array.isArray(res?.forwards) ? res.forwards : [];
+			if (rows.length === 0) {
+				const empty = document.createElement("div");
+				empty.className = "pg-ops-meta";
+				empty.textContent = "No port forwards registered.";
+				portsList.append(empty);
+			}
+			for (const fw of rows) {
+				const row = document.createElement("div");
+				row.className = "pg-ops-row";
+				row.dataset.portsForward = String(fw.id || "");
+				const main = document.createElement("div");
+				main.className = "pg-ops-row-main";
+				const title = document.createElement("span");
+				title.textContent = (fw.name ? (fw.name + " · ") : "") + "port " + String(fw.localPort);
+				const meta = document.createElement("span");
+				meta.className = "pg-ops-meta";
+				meta.textContent = String(fw.url || "") + " → :" + String(fw.targetPort || fw.localPort);
+				main.append(title, meta);
+				const acts = document.createElement("div");
+				acts.className = "pg-ops-row-actions";
+				const badge = document.createElement("span");
+				badge.className = "pg-ops-badge " + (fw.healthy ? "pg-ops-badge-ok" : "pg-ops-badge-warn");
+				badge.textContent = fw.probed ? (fw.healthy ? ("healthy " + fw.latencyMs + "ms") : "offline") : "saved";
+				const closeBtn = document.createElement("button");
+				closeBtn.type = "button";
+				closeBtn.className = "pg-ops-btn-danger";
+				closeBtn.textContent = "Close";
+				closeBtn.onclick = async () => {
+					closeBtn.disabled = true;
+					try {
+						await fetchJSON("/api/ports/forwards/" + encodeURIComponent(String(fw.id)), { method: "DELETE" });
+						await loadPorts();
+					} catch (e: any) {
+						if (!isDisposed()) portsStatus.textContent = "Close failed: " + String(e?.message || e);
+					}
+				};
+				acts.append(badge, closeBtn);
+				row.append(main, acts);
+				portsList.append(row);
+			}
+		} catch (e: any) {
+			if (!isDisposed()) portsStatus.textContent = "Ports error: " + String(e?.message || e);
+		}
+	};
+	portsForm.onsubmit = async (ev) => {
+		ev.preventDefault();
+		pfSubmit.disabled = true;
+		portsStatus.textContent = "Registering port forward...";
+		try {
+			await fetchJSON("/api/ports/forwards", {
+				method: "POST",
+				body: JSON.stringify({
+					name: pfNameIn.value.trim(),
+					localHost: pfHostIn.value,
+					localPort: Number(pfLocalPortIn.value),
+					targetPort: pfTargetPortIn.value ? Number(pfTargetPortIn.value) : 0,
+					probe: true,
+				}),
+			});
+			if (isDisposed()) return;
+			pfNameIn.value = "";
+			pfLocalPortIn.value = "";
+			pfTargetPortIn.value = "";
+			portsStatus.textContent = "Port forward saved.";
+			await loadPorts();
+		} catch (e: any) {
+			if (!isDisposed()) portsStatus.textContent = "Save failed: " + String(e?.message || e);
+		} finally {
+			if (!isDisposed()) pfSubmit.disabled = false;
+		}
+	};
+	portsSec.refresh.onclick = () => { void loadPorts(); };
+
+	// 3. MCP Config Discovery panel (/api/mcp/config, redacted env & auth headers)
+	const mcpSec = makeOpsCard("MCP Config (mcp.json)", "data-mcp-config");
+	const mcpNotice = document.createElement("div");
+	mcpNotice.className = "pg-ops-meta";
+	mcpNotice.textContent = "Read-only discovery; env values and auth header values are redacted.";
+	const mcpList = document.createElement("div");
+	mcpList.className = "pg-ops-list";
+	mcpSec.card.append(mcpNotice, mcpList);
+
+	const loadMCPConfig = async () => {
+		try {
+			const res = await fetchJSON("/api/mcp/config");
+			if (isDisposed()) return;
+			mcpList.innerHTML = "";
+			const servers = Array.isArray(res?.servers) ? res.servers : [];
+			if (servers.length === 0) {
+				const empty = document.createElement("div");
+				empty.className = "pg-ops-meta";
+				empty.textContent = "No mcp.json servers discovered.";
+				mcpList.append(empty);
+				return;
+			}
+			for (const srv of servers) {
+				const row = document.createElement("div");
+				row.className = "pg-ops-row";
+				row.dataset.mcpServer = String(srv.name || "");
+				const main = document.createElement("div");
+				main.className = "pg-ops-row-main";
+				const title = document.createElement("span");
+				title.textContent = String(srv.name || "") + " (" + String(srv.transport || "stdio") + ")";
+				const meta = document.createElement("span");
+				meta.className = "pg-ops-meta";
+				const envKeys = Array.isArray(srv.envKeys) && srv.envKeys.length > 0 ? ("env:[" + srv.envKeys.join(",") + "]") : "";
+				const hdrs = Array.isArray(srv.configuredHeaders) && srv.configuredHeaders.length > 0 ? ("headers:[" + srv.configuredHeaders.join(",") + "]") : "";
+				meta.textContent = [srv.source, srv.commandOrUrl, envKeys, hdrs].filter(Boolean).join(" · ");
+				main.append(title, meta);
+				const badge = document.createElement("span");
+				badge.className = "pg-ops-badge " + (srv.enabled ? "pg-ops-badge-ok" : "pg-ops-badge-warn");
+				badge.textContent = srv.enabled ? "enabled" : "disabled";
+				row.append(main, badge);
+				mcpList.append(row);
+			}
+		} catch (e: any) {
+			if (!isDisposed()) {
+				mcpList.textContent = "MCP discovery error: " + String(e?.message || e);
+			}
+		}
+	};
+	mcpSec.refresh.onclick = () => { void loadMCPConfig(); };
+
+	// 4. Terminals quick list / New control with ERNDL-1770 data-pane-opens
+	const termSec = makeOpsCard("Terminals", "data-terminals-pane");
+	const termList = document.createElement("div");
+	termList.className = "pg-ops-list";
+	const termNewBtn = document.createElement("button");
+	termNewBtn.type = "button";
+	termNewBtn.className = "pg-ops-btn-primary";
+	termNewBtn.dataset.terminalsNew = "";
+	termNewBtn.setAttribute(PANE_OPENS_ATTR, "terminals:new");
+	termNewBtn.textContent = "New Terminal";
+	const termMsg = document.createElement("div");
+	termMsg.className = "pg-ops-meta";
+	termSec.card.append(termNewBtn, termList, termMsg);
+
+	const loadTerminals = async () => {
+		try {
+			const res = sh && typeof sh.listTerminals === "function"
+				? await sh.listTerminals()
+				: await fetchJSON("/api/terminals");
+			if (isDisposed()) return;
+			termList.innerHTML = "";
+			const items = Array.isArray(res?.terminals) ? res.terminals : [];
+			if (items.length === 0) {
+				const empty = document.createElement("div");
+				empty.className = "pg-ops-meta";
+				empty.textContent = res?.supported === false ? (res?.reason || "Terminals unavailable.") : "No active terminals.";
+				termList.append(empty);
+				return;
+			}
+			for (const item of items) {
+				const row = document.createElement("div");
+				row.className = "pg-ops-row";
+				const openBtn = document.createElement("button");
+				openBtn.type = "button";
+				openBtn.className = "pg-ops-btn";
+				openBtn.dataset.terminalsItem = String(item.id || "");
+				openBtn.setAttribute(PANE_OPENS_ATTR, "terminal:" + String(item.id || ""));
+				openBtn.textContent = String(item.id || "terminal") + (item.cwd ? (" · " + String(item.cwd)) : "");
+				const closeBtn = document.createElement("button");
+				closeBtn.type = "button";
+				closeBtn.className = "pg-ops-btn-danger";
+				closeBtn.textContent = "Kill";
+				closeBtn.onclick = async () => {
+					if (sh && typeof sh.closeTerminal === "function") await sh.closeTerminal(String(item.id));
+					await loadTerminals();
+				};
+				row.append(openBtn, closeBtn);
+				termList.append(row);
+			}
+		} catch (e: any) {
+			if (!isDisposed()) termMsg.textContent = "Terminals unavailable: " + String(e?.message || e);
+		}
+	};
+	termNewBtn.onclick = async () => {
+		termNewBtn.disabled = true;
+		try {
+			if (sh && typeof sh.openTerminal === "function") {
+				const opened = await sh.openTerminal();
+				termMsg.textContent = "Opened terminal " + String(opened?.terminal?.id || "");
+			}
+			await loadTerminals();
+		} catch (e: any) {
+			if (!isDisposed()) termMsg.textContent = "Open terminal failed: " + String(e?.message || e);
+		} finally {
+			if (!isDisposed()) termNewBtn.disabled = false;
+		}
+	};
+	termSec.refresh.onclick = () => { void loadTerminals(); };
+
+	container.append(sshSec.card, portsSec.card, mcpSec.card, termSec.card);
+	void loadSSH();
+	void loadPorts();
+	void loadMCPConfig();
+	void loadTerminals();
+}
+`
+
+const p4ControlWebTS = `import { defineFacet, PANE_OPENS, registerView, getShell } from "@piggy/app/v1/web";
+` + p4OpsWebTS + `
 export default defineFacet(() => {
 	return registerView({
 		id: "piggy.control.inspector",
@@ -830,14 +1645,22 @@ export default defineFacet(() => {
 			const sh = getShell();
 			el.innerHTML = "";
 
-			const fetchJSON = async (path: string) => {
-				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path);
-				const res = await fetch(path, { headers: { Accept: "application/json" } });
+			const fetchJSON = async (path: string, opts?: RequestInit) => {
+				if (sh && typeof sh.apiFetch === "function") return sh.apiFetch(path, opts);
+				const res = await fetch(path, {
+					...opts,
+					headers: {
+						Accept: "application/json",
+						...(opts?.body ? { "Content-Type": "application/json" } : {}),
+						...(opts?.headers || {}),
+					},
+				});
 				if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
 				return res.json();
 			};
 
 			const wrap = document.createElement("div");
+			wrap.dataset.settingsPluginsTab = "~plugins";
 			wrap.style.cssText =
 				"display:flex;flex-direction:column;gap:10px;padding:10px;font-size:12px;color:var(--text);";
 
@@ -941,6 +1764,7 @@ export default defineFacet(() => {
 			el.append(wrap);
 
 			let disposed = false;
+			mountOpsSettingsPanels(wrap, fetchJSON, () => disposed, sh, PANE_OPENS);
 
 			const setFeedback = (msg: string, tone: "ok" | "warn" | "err" | "muted" = "muted") => {
 				if (disposed) return;

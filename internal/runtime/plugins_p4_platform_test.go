@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/build"
-	"github.com/MichaelKinsy/PiG/chord/nextnode/plugins/model"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/build"
+	"github.com/Pi-in-Go/PiG/chord/nextnode/plugins/model"
 )
 
 func TestSeedPlatformP4Plugins(t *testing.T) {
@@ -53,7 +53,7 @@ func TestSeedPlatformP4Plugins(t *testing.T) {
 			id:         "providers",
 			pkg:        "@piggy/providers",
 			serverNeed: []string{`@piggy/app/v1`, `piggy.providers.catalog`, `defaultProvider`, `count`, `status`, `"pig"`, `"ready"`},
-			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 50`, `title: "Providers"`, `/api/providers`, `/api/models`, `/api/fleet`, `PUT`, `coding`, `planning`, `review`, `fast`, `xhigh`},
+			webNeed:    []string{`@piggy/app/v1/web`, `slot: "inspector"`, `order: 50`, `title: "Providers"`, `/api/providers`, `/api/providers/detected`, `providersDetected`, `providersSignIn`, `providersSecretToggle`, `/api/secrets`, `/api/models`, `/api/fleet`, `PUT`, `coding`, `planning`, `review`, `fast`, `xhigh`},
 		},
 		{
 			id:         "secrets",

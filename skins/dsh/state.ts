@@ -78,6 +78,7 @@ export interface DshUIState {
 
   // Composer & conversation controls
   drafts: Record<string, string>;
+  composerShellMode: boolean;
   promptHistory: string[];
   historyIndex: number;
   busyEnterMode: BusyEnterMode;
@@ -91,6 +92,9 @@ export interface DshUIState {
   projects: ProjectEntry[];
   worktrees: WorktreeEntry[];
   workspacePickerOpen: boolean;
+  gitCommitMessage: string;
+  connectProviderKey: string;
+  connectApiKey: string;
 
   // Trajectory view
   trajectorySearch: string;
@@ -157,6 +161,7 @@ export class DshStore {
       footerMoreOpen: false,
 
       drafts: {},
+      composerShellMode: false,
       promptHistory: [],
       historyIndex: -1,
       busyEnterMode: (saved.busyEnterMode as BusyEnterMode) ?? "queue",
@@ -170,6 +175,9 @@ export class DshStore {
       projects: [],
       worktrees: [],
       workspacePickerOpen: false,
+      gitCommitMessage: "",
+      connectProviderKey: "OPENAI_API_KEY",
+      connectApiKey: "",
 
       trajectorySearch: "",
       trajectoryShowTurns: true,

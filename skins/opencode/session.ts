@@ -437,8 +437,8 @@ export async function uploadFilesToComposer(
 export function addFileSelectionToContext(shell: PiggyShell, store: OpenCodeStore): boolean {
   const st = shell.getState();
   const selText = (window.getSelection()?.toString() || "").trim();
-  const activeFile = st.activeFilePath || "";
-  const fileText = selText || (st.activeFileContent ? st.activeFileContent.split("\n").slice(0, 20).join("\n") : "");
+  const activeFile = st.selectedFile || "";
+  const fileText = selText || (st.selectedFileContent ? st.selectedFileContent.split("\n").slice(0, 20).join("\n") : "");
   if (!activeFile || !fileText) return false;
   const id = `ctx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   store.set((p) => ({
@@ -1009,6 +1009,18 @@ export function renderComposer(
     attachBtn.onclick = () => fileInput.click();
     leftChips.append(fileInput, attachBtn);
   }
+  if (typeof shell.runShellCommand === "function") {
+    const shChip = document.createElement("button");
+    shChip.type = "button";
+    shChip.className = "oc-chip-btn";
+    shChip.dataset.active = String(ui.composerMode === "shell");
+    shChip.setAttribute("data-opencode-shell-chip", "1");
+    shChip.setAttribute("aria-pressed", String(ui.composerMode === "shell"));
+    shChip.title = "Toggle shell command mode (⌘⇧X or !)";
+    shChip.innerHTML = `${iconSvg("terminal", 12)}<span>Shell</span>`;
+    shChip.onclick = () => store.set((p) => ({ composerMode: p.composerMode === "shell" ? "normal" : "shell" }));
+    leftChips.appendChild(shChip);
+  }
 
   footer.appendChild(leftChips);
 
@@ -1073,18 +1085,89 @@ export function renderSessionScreen(
   const loadingBadge = st.loadingSession
     ? `<span class="oc-session-loading-pill" data-opencode-session-loading="1">Loading…</span>`
     : "";
-  const parentBadge = st.parentSessionId
-    ? `<span class="oc-session-fork-pill" data-opencode-fork-badge="1">Forked</span>`
-    : "";
   hdrLeft.innerHTML = `
     <span class="oc-avatar oc-avatar-sm">${escapeHtml(cwdName.slice(0, 1).toUpperCase())}</span>
     <span class="oc-session-crumb-proj">${escapeHtml(cwdName)}</span>
     <span class="oc-session-crumb-sep">/</span>
     <h1 class="oc-session-title">${escapeHtml(sessionTitle)}</h1>
-    ${parentBadge}${loadingBadge}
+    ${loadingBadge}
   `;
+  if (st.parentSessionId) {
+    if (typeof shell.selectDurableConversation === "function") {
+      const parentBtn = document.createElement("button");
+      parentBtn.type = "button";
+      parentBtn.className = "oc-session-fork-btn";
+      parentBtn.setAttribute("data-opencode-fork-badge", "1");
+      parentBtn.title = `Open parent session (${st.parentSessionId})`;
+      parentBtn.innerHTML = `${iconSvg("fork", 11)}<span>Forked</span>`;
+      parentBtn.onclick = () => {
+        void shell.selectDurableConversation(st.parentSessionId!);
+      };
+      hdrLeft.appendChild(parentBtn);
+    } else {
+      const parentSpan = document.createElement("span");
+      parentSpan.className = "oc-session-fork-pill";
+      parentSpan.setAttribute("data-opencode-fork-badge", "1");
+      parentSpan.textContent = "Forked";
+      hdrLeft.appendChild(parentSpan);
+    }
+  }
   const hdrRight = document.createElement("div");
   hdrRight.className = "oc-session-header-right";
+  const convId = st.activeDurableId || st.activeSessionId;
+  if (convId && typeof shell.forkSession === "function") {
+    const forkBtn = document.createElement("button");
+    forkBtn.type = "button";
+    forkBtn.className = "oc-tb-btn";
+    forkBtn.setAttribute("data-opencode-header-fork", "1");
+    forkBtn.setAttribute("aria-label", "Fork session");
+    forkBtn.title = "Fork session";
+    forkBtn.innerHTML = iconSvg("fork", 15);
+    forkBtn.onclick = async () => {
+      try {
+        const forked = await shell.forkSession(convId);
+        if (forked?.id) {
+          const title = forked.title || `${sessionTitle} (fork)`;
+          store.set((prev) => ({
+            tabs: prev.tabs.some((t) => t.id === forked.id)
+              ? prev.tabs
+              : [...prev.tabs, { id: forked.id, kind: "session" as const, title, sessionId: forked.id }],
+            activeTabId: forked.id,
+            view: "session",
+          }));
+        }
+        store.toast("Session forked", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    };
+    hdrRight.appendChild(forkBtn);
+  }
+  if (convId && typeof shell.exportSession === "function") {
+    const expBtn = document.createElement("button");
+    expBtn.type = "button";
+    expBtn.className = "oc-tb-btn";
+    expBtn.setAttribute("data-opencode-header-export", "1");
+    expBtn.setAttribute("aria-label", "Export session");
+    expBtn.title = "Export session as Markdown";
+    expBtn.innerHTML = iconSvg("arrow-up-right", 15);
+    expBtn.onclick = async () => {
+      try {
+        const md = await shell.exportSession(convId, "markdown");
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${sessionTitle.replace(/[^a-zA-Z0-9._-]+/g, "-")}.md`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        store.toast("Session exported as Markdown", "success");
+      } catch (err) {
+        store.toast(err instanceof Error ? err.message : String(err), "danger");
+      }
+    };
+    hdrRight.appendChild(expBtn);
+  }
   const reviewBtn = document.createElement("button");
   reviewBtn.type = "button";
   reviewBtn.className = "oc-tb-btn";
@@ -1503,7 +1586,7 @@ export function renderSessionScreen(
         };
         fileActions.appendChild(newBtn);
       }
-      if (st.activeFilePath) {
+      if (st.selectedFile) {
         const addCtxBtn = document.createElement("button");
         addCtxBtn.type = "button";
         addCtxBtn.className = "oc-btn-neutral";
@@ -1560,11 +1643,11 @@ export function renderSessionScreen(
         }
         content.appendChild(rowWrap);
       }
-      if (st.activeFilePath && st.activeFileContent !== undefined) {
+      if (st.selectedFile && st.selectedFileContent !== null && st.selectedFileContent !== undefined) {
         const prev = document.createElement("pre");
         prev.className = "oc-side-diff-pre";
-        prev.setAttribute("data-opencode-file-preview", st.activeFilePath);
-        prev.textContent = st.activeFileContent.slice(0, 8000);
+        prev.setAttribute("data-opencode-file-preview", st.selectedFile);
+        prev.textContent = st.selectedFileContent.slice(0, 8000);
         content.appendChild(prev);
       }
     } else if (ui.sidePanelTab === "context") {

@@ -3,7 +3,7 @@ package providers
 import (
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
 )
 
 // TableItem is one entry kept by FirstByKey, paired with its contributing plugin name.

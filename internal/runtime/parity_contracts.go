@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )

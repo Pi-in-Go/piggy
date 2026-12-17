@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
 	"github.com/Pi-in-Go/piggy/internal/base"
 )
 

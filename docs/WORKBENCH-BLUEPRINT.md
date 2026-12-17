@@ -1,5 +1,7 @@
 # PiG Native Go Desktop Workbench Blueprint (`Chord v2` + `apps/p3 v1.7.0` + `mygo v0.10.0`)
 
+> **Status Update (`cmd/piggy-desktop`, `apps/p4`):** `cmd/piggy-desktop` now builds and tests directly against official upstream `github.com/egoist/mygo v1.0.0-beta.13` (bringing `golang.org/x/net v0.64.0` via root/module resolution while keeping auto-updates disabled/omitted). `Pi-in-Go/mygo-pig` has `0` commits ahead of upstream (`1,588` behind) and is unused (`#31`).
+
 ## Summary
 
 - **`mygo v0.8.3 → v0.10.0` upgrade is clean for our shell and native UI**: zero breaking Go API changes affect `apps/p2desktop/shell/mygoshell` or `shell/mygoshell/native` (the only breaking change in `v0.9.0`–`v0.10.0` is the removal of `sqlite.LibraryPath` / `MYGO_SQLITE_LIBRARY`, which we do not use). Both fork patches from `handoffs/0.8.0/mygo-upstream/` (`ExtractArchive` symlink escape and `golang.org/x/net v0.62.0`) are **still unfixed in `v0.10.0`**, so we keep `golang.org/x/net v0.62.0` via MVS in our module's `go.mod` and keep the updater disabled (or carry the 1-file `ExtractArchive` patch in `mygo-pig`).

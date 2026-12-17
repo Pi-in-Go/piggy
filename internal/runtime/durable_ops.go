@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
-	durablesqlite "github.com/MichaelKinsy/PiG/durable/storage/sqlite"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
+	durablesqlite "github.com/Pi-in-Go/PiG/durable/storage/sqlite"
 )
 
 const (
@@ -499,6 +499,80 @@ func (r *Runtime) ForkDurableConversation(ctx context.Context, convID, entryID s
 	}
 	summary, _, err := r.buildDurableConversationSummary(ctx, h, rec)
 	return summary, err
+}
+
+// RewindDurableConversation rewinds a Durable conversation to just before entryID (forking from its
+// parent entry, or starting a clean conversation with the same title/cwd when entryID is the first entry)
+// and optionally appends the replacement user prompt text.
+func (r *Runtime) RewindDurableConversation(ctx context.Context, convID, entryID, newText string) (DurableConversationSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h, storage, err := r.durableHandles()
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	id, err := parseDurableConversationID(convID)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	if _, err := parseDurableEntryID(entryID); err != nil {
+		return DurableConversationSummary{}, err
+	}
+	conv, err := h.Conversation(ctx, id)
+	if err != nil {
+		return DurableConversationSummary{}, fmt.Errorf("lookup durable conversation %d: %w", id, err)
+	}
+	if conv == nil {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+	rec := r.findDurableConversationRecord(ctx, storage, id)
+	origSummary, deleted, err := r.buildDurableConversationSummary(ctx, h, rec)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	if deleted {
+		return DurableConversationSummary{}, fmt.Errorf("durable conversation %d not found", id)
+	}
+
+	entries, err := r.DurableConversationEntries(ctx, convID, defaultDurableEntryLimit)
+	if err != nil {
+		return DurableConversationSummary{}, err
+	}
+	var target *DurableEntryView
+	for i := range entries {
+		if entries[i].ID == strings.TrimSpace(entryID) {
+			target = &entries[i]
+			break
+		}
+	}
+	if target == nil {
+		return DurableConversationSummary{}, fmt.Errorf("entry %s not found in durable conversation %d", entryID, id)
+	}
+
+	var rewound DurableConversationSummary
+	if target.ParentID != "" {
+		rewound, err = r.ForkDurableConversation(ctx, convID, target.ParentID)
+		if err != nil {
+			return DurableConversationSummary{}, err
+		}
+	} else {
+		rewound, err = r.CreateDurableConversation(ctx, origSummary.Title, origSummary.CWD)
+		if err != nil {
+			return DurableConversationSummary{}, err
+		}
+	}
+	if strings.TrimSpace(newText) != "" {
+		if _, err := r.AppendDurableMessage(ctx, rewound.ID, "user", newText); err != nil {
+			return DurableConversationSummary{}, err
+		}
+		newID, _ := parseDurableConversationID(rewound.ID)
+		newRec := r.findDurableConversationRecord(ctx, storage, newID)
+		if updated, _, err := r.buildDurableConversationSummary(ctx, h, newRec); err == nil {
+			rewound = updated
+		}
+	}
+	return rewound, nil
 }
 
 // RenameDurableConversation updates the title of an existing Durable conversation

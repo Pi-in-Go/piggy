@@ -5,16 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordsqlitenode "github.com/MichaelKinsy/PiG/chord/sqlite/node"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordsqlitenode "github.com/Pi-in-Go/PiG/chord/sqlite/node"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
 
@@ -462,4 +463,43 @@ func TestNotesWorkerTools(t *testing.T) {
 	if _, err := byName["notes_read"].Execute(ctx, map[string]any{"notebook": nb1}); err == nil || !strings.Contains(err.Error(), "may not read") {
 		t.Fatalf("read after live revoke err = %v, want forbidden", err)
 	}
+}
+
+func TestNotesKindHooksOnLockedOSThread(t *testing.T) {
+	ctx := context.Background()
+	_, world, svc, cleanup := openTestNotesEnv(t, nil)
+	defer cleanup()
+
+	owner := things.PersonCaller(world.MachineOwner())
+	pi := world.Pi()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		nbID, err := world.MakeThing(owner, pi, NotesKind.Name, "Locked Notes", map[string]any{"text": "Hello from locked OS thread"}, things.Without{}, false)
+		if err != nil {
+			t.Errorf("MakeThing NotesKind on locked OS thread: %v", err)
+			return
+		}
+		page, err := svc.Page(ctx, owner, pi, nbID, nil)
+		if err != nil {
+			t.Errorf("svc.Page: %v", err)
+			return
+		}
+		if len(page.Rows) != 1 || page.Rows[0].Text != "Hello from locked OS thread" {
+			t.Errorf("unexpected rows: %+v", page.Rows)
+			return
+		}
+		if _, err := world.UnlinkThing(owner, pi, nbID, "delete"); err != nil {
+			t.Errorf("UnlinkThing NotesKind on locked OS thread: %v", err)
+			return
+		}
+		if err := things.NewJobRunner(world, nil).RunPending(ctx); err != nil {
+			t.Errorf("JobRunner.RunPending (Deleted hook) on locked OS thread: %v", err)
+		}
+	}()
+	<-done
 }

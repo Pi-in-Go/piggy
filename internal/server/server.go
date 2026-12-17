@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/Pi-in-Go/piggy/internal/fleet"
 	"github.com/Pi-in-Go/piggy/internal/harness"
+	"github.com/Pi-in-Go/piggy/internal/providers"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/signin"
 	"io"
@@ -21,13 +22,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Version is the Piggy server version.
-const Version = "0.2.0"
+// Version and Build are stamped into release binaries with Go's -X flag.
+var (
+	Version = "0.2.0"
+	Build   = "dev"
+)
 
-//go:embed static/index.html static/logo.png
+//go:embed static/index.html static/classic.css static/classic.js static/logo.png
 var staticFS embed.FS
 
 // Config configures the Piggy HTTP server.
@@ -39,6 +44,7 @@ type Config struct {
 	CWD                 string
 	HomeDir             string
 	IsolatedRoot        string
+	SSHConfigPath       string
 	BinDirs             []string
 	Runtime             *runtime.Runtime
 	OnStop              func()
@@ -60,6 +66,10 @@ type Server struct {
 	chordProxy *httputil.ReverseProxy
 	extrasOnce sync.Once
 	extras     *skinExtrasState
+	startedAt  time.Time
+	batchOnce  sync.Once
+	batch      *shellBatchState
+	bgRunsWg   sync.WaitGroup
 }
 
 // ValidateBind checks that non-loopback binds are rejected unless AllowRemote is true.
@@ -126,6 +136,7 @@ func New(cfg Config) (*Server, error) {
 		runner:    harness.NewRunner(),
 		terminals: newTerminalManager(defaultMaxTerminals),
 		mux:       http.NewServeMux(),
+		startedAt: time.Now(),
 	}
 	s.cleanAttachmentsAtStart()
 	s.registerRoutes()
@@ -209,9 +220,20 @@ func (s *Server) Serve(ln net.Listener) error {
 
 // Shutdown cancels active harness runs and gracefully shuts down the HTTP server.
 func (s *Server) Shutdown(ctx context.Context) error {
+	s.cancelAllRuns()
 	s.runner.Stop("")
 	s.terminals.closeAll()
-	return s.http.Shutdown(ctx)
+	err := s.http.Shutdown(ctx)
+	waitDone := make(chan struct{})
+	go func() {
+		s.bgRunsWg.Wait()
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+	case <-ctx.Done():
+	}
+	return err
 }
 func (s *Server) registerRoute(pattern string, audience RouteAudience, handler http.HandlerFunc) {
 	s.routes = append(s.routes, RegisteredRoute{Pattern: pattern, Audience: audience})
@@ -234,8 +256,11 @@ func (s *Server) registerRoutes() {
 	// Public shell, static bundle/asset, health, and sign-in/sign-out routes.
 	s.registerRoute("/", AudiencePublic, s.handleIndex)
 	s.registerRoute("/classic", AudiencePublic, s.handleClassicIndex)
+	s.registerRoute("/classic.css", AudiencePublic, s.handleClassicCSS)
+	s.registerRoute("/classic.js", AudiencePublic, s.handleClassicJS)
 	s.registerRoute("/p4", AudiencePublic, s.handleChordWeb)
 	s.registerRoute("/p4/", AudiencePublic, s.handleChordWeb)
+	s.registerRoute("/w/", AudiencePublic, s.handleChordWeb)
 	s.registerRoute("/_chord/web/", AudiencePublic, s.handleChordWebBundle)
 	s.registerRoute("/tokens.css", AudiencePublic, s.handleChordWebAsset)
 	s.registerRoute("/fonts/inter/", AudiencePublic, s.handleChordWebAsset)
@@ -261,7 +286,14 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/things/picker", AudienceSignedIn, s.handleThingsPicker)
 	s.registerRoute("/api/things/workspaces", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
 	s.registerRoute("/api/things/workspaces/", AudienceSignedIn, s.guardMutation(s.handleThingsWorkspaces))
+	s.registerRoute("/api/things/workspaces/follow-folder", AudienceSignedIn, s.guardMutation(s.handleWorkspacesFollowFolder))
 	s.registerRoute("/api/things/managed", AudienceSignedIn, s.guardMutation(s.handleThingsManaged))
+	s.registerRoute("/api/sessions/defaults", AudienceSignedIn, s.guardMutation(s.handleSessionsDefaults))
+	s.registerRoute("/api/notes/notebooks", AudienceSignedIn, s.guardMutation(s.handleNotesNotebooks))
+	s.registerRoute("/api/notes", AudienceSignedIn, s.guardMutation(s.handleNotesItems))
+	s.registerRoute("/api/notes/order", AudienceSignedIn, s.guardMutation(s.handleNotesOrder))
+	s.registerRoute("/api/backup/settings", AudienceSignedIn, s.guardMutation(s.handleBackupSettings))
+	s.registerRoute("/api/backup/sessions", AudienceSignedIn, s.handleBackupSessions)
 
 	// Owner-only routes (default audience).
 	s.registerRoute("/_chord/", AudienceOwner, s.handleChordProxy)
@@ -276,6 +308,7 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/models", AudienceOwner, s.handleModels)
 	s.registerRoute("/api/workspace/files", AudienceOwner, s.handleWorkspaceFiles)
 	s.registerRoute("/api/workspace/file", AudienceOwner, s.handleWorkspaceFile)
+	s.registerRoute("/api/workspace/file/download", AudienceOwner, s.handleWorkspaceFileDownload)
 	s.registerRoute("/api/workspace/file/create", AudienceOwner, s.guardMutation(s.handleWorkspaceFileCreate))
 	s.registerRoute("/api/workspace/file/rename", AudienceOwner, s.guardMutation(s.handleWorkspaceFileRename))
 	s.registerRoute("/api/workspace/file/delete", AudienceOwner, s.guardMutation(s.handleWorkspaceFileDelete))
@@ -296,9 +329,42 @@ func (s *Server) registerRoutes() {
 	}
 	s.registerRoute("/api/chat/stream", AudienceOwner, s.guardMutation(s.handleChatStream))
 	s.registerRoute("/api/chat/stop", AudienceOwner, s.guardMutation(s.handleChatStop))
+	s.registerRoute("/api/chat/background", AudienceOwner, s.guardMutation(s.handleChatBackground))
 	s.registerRoute("/api/chat/pending", AudienceOwner, s.handleChatPending)
 	s.registerRoute("/api/chat/respond", AudienceOwner, s.guardMutation(s.handleChatRespond))
 	s.registerRoute("/api/chat/steer", AudienceOwner, s.guardMutation(s.handleChatSteer))
+	s.registerRoute("/api/runs", AudienceOwner, s.handleRuns)
+	s.registerRoute("/api/mcp/servers", AudienceOwner, s.guardMutation(s.handleMCPServers))
+	s.registerRoute("/api/mcp/servers/", AudienceOwner, s.guardMutation(s.handleMCPServers))
+	s.registerRoute("/api/mcp/config", AudienceOwner, s.handleMCPConfig)
+	s.registerRoute("/api/ssh/config-hosts", AudienceOwner, s.handleSSHConfigHosts)
+	s.registerRoute("/api/ssh/hosts", AudienceOwner, s.guardMutation(s.handleSSHHosts))
+	s.registerRoute("/api/ssh/hosts/", AudienceOwner, s.guardMutation(s.handleSSHHosts))
+	s.registerRoute("/api/ssh/test", AudienceOwner, s.guardMutation(s.handleSSHTest))
+	s.registerRoute("/api/ports/forwards", AudienceOwner, s.guardMutation(s.handlePortsForwards))
+	s.registerRoute("/api/ports/forwards/", AudienceOwner, s.guardMutation(s.handlePortsForwards))
+	s.registerRoute("/api/skills", AudienceOwner, s.handleSkills)
+	s.registerRoute("/api/logs", AudienceOwner, s.handleLogs)
+	s.registerRoute("/api/logs/stream", AudienceOwner, s.handleLogsStream)
+	s.registerRoute("/api/prefs", AudienceOwner, s.guardMutation(s.handlePrefs))
+	s.registerRoute("/api/preferences", AudienceSignedIn, s.guardMutation(s.handlePreferences))
+	s.registerRoute("/api/preferences/views", AudienceSignedIn, s.handlePreferencesViews)
+	s.registerRoute("/api/i18n/de", AudienceSignedIn, s.handleI18nDE)
+	s.registerRoute("/api/session/permissions", AudienceSignedIn, s.handleSessionPermissions)
+	s.registerRoute("/api/workspace/prompt-sources", AudienceOwner, s.handleWorkspacePromptSources)
+	s.registerRoute("/api/files/index", AudienceOwner, s.handleFilesIndex)
+	s.registerRoute("/api/files/complete", AudienceOwner, s.handleFilesComplete)
+	s.registerRoute("/api/files/viewer-pick", AudienceOwner, s.handleFilesViewerPick)
+	s.registerRoute("/api/mentions/complete", AudienceOwner, s.guardMutation(s.handleMentionsComplete))
+	s.registerRoute("/api/mentions/expand", AudienceOwner, s.guardMutation(s.handleMentionsExpand))
+	s.registerRoute("/api/login-import/sources", AudienceOwner, s.handleLoginImportSources)
+	s.registerRoute("/api/shell-env/status", AudienceOwner, s.handleShellEnvStatus)
+	s.registerRoute("/api/feedback", AudienceOwner, s.guardMutation(s.handleFeedback))
+	s.registerRoute("/api/schedules", AudienceOwner, s.guardMutation(s.handleSchedules))
+	s.registerRoute("/api/schedules/", AudienceOwner, s.guardMutation(s.handleSchedules))
+	s.registerRoute("/api/system/resources", AudienceOwner, s.handleSystemResources)
+	s.registerRoute("/api/config", AudienceOwner, s.guardMutation(s.handleConfig))
+	s.registerRoute("/api/config/open", AudienceOwner, s.guardMutation(s.handleConfig))
 	s.registerRoute("/api/terminals", AudienceOwner, s.handleTerminals)
 	s.registerRoute("/api/terminals/", AudienceOwner, s.handleTerminalSubroute)
 	s.registerRoute("/api/durable/conversations", AudienceOwner, s.guardMutation(s.handleDurableConversations))
@@ -306,6 +372,7 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/workers", AudienceOwner, s.handleWorkers)
 	s.registerRoute("/api/secrets", AudienceOwner, s.guardMutation(s.handleSecrets))
 	s.registerRoute("/api/providers", AudienceOwner, s.guardMutation(s.handleProviders))
+	s.registerRoute("/api/providers/detected", AudienceOwner, s.handleProvidersDetected)
 	s.registerRoute("/api/things", AudienceOwner, s.guardMutation(s.handleThings))
 	s.registerRoute("/api/things/", AudienceOwner, s.guardMutation(s.handleThings))
 	s.registerRoute("/api/coding/projects", AudienceOwner, s.guardMutation(s.handleCodingProjects))
@@ -316,6 +383,31 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/tools", AudienceOwner, s.guardMutation(s.handleTools))
 	s.registerRoute("/api/backup/export", AudienceOwner, s.handleBackupExport)
 	s.registerRoute("/api/backup/import", AudienceOwner, s.guardMutation(s.handleBackupImport))
+	s.registerRoute("/api/p4/mcp/status", AudienceOwner, s.handleP4MCPStatus)
+	s.registerRoute("/api/p4/mcp/command-line", AudienceOwner, s.guardMutation(s.handleP4MCPCommandLine))
+	s.registerRoute("/api/p4/ssh/targets", AudienceOwner, s.handleP4SSHTargets)
+	s.registerRoute("/api/p4/ssh/parse-config", AudienceOwner, s.guardMutation(s.handleP4SSHParseConfig))
+	s.registerRoute("/api/p4/prompt/context", AudienceOwner, s.handleP4PromptContext)
+	s.registerRoute("/api/p4/prompt/template-fill", AudienceOwner, s.guardMutation(s.handleP4PromptTemplateFill))
+	s.registerRoute("/api/p4/terminals/state", AudienceOwner, s.handleP4TerminalsState)
+	s.registerRoute("/api/p4/terminals/keys", AudienceOwner, s.guardMutation(s.handleP4TerminalsKeys))
+	s.registerRoute("/api/p4/coding/layout", AudienceOwner, s.handleP4CodingLayout)
+	s.registerRoute("/api/p4/control/tools", AudienceOwner, s.handleP4ControlTools)
+	s.registerRoute("/api/p4/chrome/state", AudienceSignedIn, s.handleP4ChromeState)
+	s.registerRoute("/api/p4/auth/texts", AudienceSignedIn, s.handleP4AuthTexts)
+	s.registerRoute("/api/p4/transcript/summary", AudienceOwner, s.handleP4TranscriptSummary)
+	s.registerRoute("/api/p4/things/summary", AudienceSignedIn, s.handleP4ThingsSummary)
+	s.registerRoute("/api/p4/api-v1/info", AudienceSignedIn, s.handleP4APIV1Info)
+	s.registerRoute("/api/p4/core/daemons", AudienceOwner, s.handleP4CoreDaemons)
+	s.registerRoute("/api/p4/harness/tools", AudienceOwner, s.handleP4HarnessTools)
+	s.registerRoute("/api/p4/sessions/naming", AudienceOwner, s.guardMutation(s.handleP4SessionsNaming))
+	s.registerRoute("/api/p4/providers/offers", AudienceOwner, s.handleP4ProvidersOffers)
+	s.registerRoute("/api/p4/secrets/vault-selection", AudienceOwner, s.handleP4SecretsVaultSelection)
+	s.registerRoute("/api/p4/host-bridge/spec", AudienceSignedIn, s.handleP4HostBridgeSpec)
+	s.registerRoute("/api/p4/environments/local", AudienceOwner, s.handleP4EnvironmentsLocal)
+	s.registerRoute("/api/p4/backup/commands", AudienceOwner, s.handleP4BackupCommands)
+	s.registerRoute("/api/p4/subagents/tasks", AudienceOwner, s.handleP4SubagentsTasks)
+	s.registerRoute("/api/p4/sign-in/summary", AudienceSignedIn, s.handleP4SignInSummary)
 }
 
 func (s *Server) getChordProxy() (*httputil.ReverseProxy, string) {
@@ -455,6 +547,43 @@ func (s *Server) serveStaticIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleClassicCSS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	data, err := staticFS.ReadFile("static/classic.css")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleClassicJS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	data, err := staticFS.ReadFile("static/classic.js")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(data)
 }
 func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
@@ -503,6 +632,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok":           true,
 		"service":      "piggy",
 		"version":      Version,
+		"build":        Build,
 		"cwd":          s.currentCWD(),
 		"harnessCount": len(harnesses),
 		"activeRuns":   s.runner.ActiveCount(),
@@ -994,6 +1124,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if canSend, _, status, msg := s.callerCanSend(r); !canSend {
+		writeJSONError(w, status, msg)
+		return
+	}
 
 	var req struct {
 		Harness               string `json:"harness"`
@@ -1090,6 +1224,20 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var fileArgs []string
+	if len(req.Attachments) > 0 && harness.SupportsFileArgs(h.ID, h.BinaryPath) {
+		ex := s.ensureSkinExtras()
+		ex.mu.Lock()
+		for _, att := range req.Attachments {
+			if rec, ok := ex.attachments[strings.TrimSpace(att.ID)]; ok && rec.Path != "" {
+				if strings.HasPrefix(strings.ToLower(rec.Mime), "image/") {
+					fileArgs = append(fileArgs, rec.Path)
+				}
+			}
+		}
+		ex.mu.Unlock()
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeJSONError(w, http.StatusInternalServerError, "streaming unsupported")
@@ -1104,6 +1252,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	runID := s.runner.NextRunID()
+	s.recordLog("info", "chat", fmt.Sprintf("start run %s harness=%s", runID, h.ID))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -1111,11 +1260,14 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	var assistantText strings.Builder
-	var assistantThinking strings.Builder
-	var assistantError string
-	var assistantStopped bool
-	var toolOrder []string
+	var (
+		stateMu           sync.Mutex
+		assistantText     strings.Builder
+		assistantThinking strings.Builder
+		assistantError    string
+		assistantStopped  bool
+		toolOrder         []string
+	)
 	toolByID := map[string]*runtime.DurableToolCallView{}
 	thinkingLevel := strings.TrimSpace(req.ThinkingLevel)
 	if thinkingLevel != "" && len(h.ThinkingLevels) > 0 {
@@ -1133,14 +1285,15 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	} else if len(h.ThinkingLevels) == 0 {
 		thinkingLevel = ""
 	}
-	runCtx, cancelRun := context.WithCancel(r.Context())
-	defer cancelRun()
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	s.registerRunCancel(runID, cancelRun)
+	var dropSignInLink func()
 	if r.RemoteAddr != "" && !isLoopbackRemoteAddr(r.RemoteAddr) && s.cfg.Runtime != nil {
 		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
 			if _, p, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && p != nil && p.SignIn != "" {
 				if links := s.cfg.Runtime.SignInLinks(); links != nil {
-					drop := links.Record(p.SignIn, cancelRun)
-					defer drop()
+					dropSignInLink = links.Record(p.SignIn, cancelRun)
 					if !ctrl.IsSignInActive(r.Context(), p.SignIn) {
 						cancelRun()
 					}
@@ -1154,141 +1307,199 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		effectiveCWD = s.cfg.Runtime.DurableConversationCWD(cwdCtx, durableConvID)
 		cwdCancel()
 	}
-	_ = s.runner.Run(runCtx, harness.RunRequest{
-		RunID:         runID,
-		HarnessID:     h.ID,
-		BinaryPath:    h.BinaryPath,
-		Prompt:        req.Prompt,
-		CWD:           s.resolveRequestCWD(effectiveCWD),
-		SessionPath:   strings.TrimSpace(req.SessionPath),
-		Model:         strings.TrimSpace(req.Model),
-		ThinkingLevel: thinkingLevel,
-		ExtraArgs:     h.Args,
-		Interactive:   req.Interactive,
-	}, func(ev harness.StreamEvent) {
-		switch ev.Type {
-		case "text_delta":
-			if ev.Text != "" {
-				assistantText.WriteString(ev.Text)
-			}
-		case "thinking_delta":
-			if ev.Text != "" {
-				assistantThinking.WriteString(ev.Text)
-			}
-		case "tool_start":
-			id := strings.TrimSpace(ev.ToolID)
-			if id == "" {
-				id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
-			}
-			tc, ok := toolByID[id]
-			if !ok {
-				tc = &runtime.DurableToolCallView{
-					ID:        id,
-					Name:      ev.ToolName,
-					Args:      ev.Args,
-					Status:    "running",
-					StartedAt: ev.StartedAt,
+	resolvedCWD := s.resolveRequestCWD(effectiveCWD)
+
+	var streamClosed atomic.Bool
+	var sseMu sync.Mutex
+	runDone := make(chan struct{})
+	s.bgRunsWg.Add(1)
+	go func() {
+		defer s.bgRunsWg.Done()
+		defer close(runDone)
+		defer s.unregisterRunCancel(runID)
+		if dropSignInLink != nil {
+			defer dropSignInLink()
+		}
+		defer cancelRun()
+
+		_ = s.runner.Run(runCtx, harness.RunRequest{
+			RunID:         runID,
+			HarnessID:     h.ID,
+			BinaryPath:    h.BinaryPath,
+			Prompt:        req.Prompt,
+			CWD:           resolvedCWD,
+			SessionPath:   strings.TrimSpace(req.SessionPath),
+			Model:         strings.TrimSpace(req.Model),
+			ThinkingLevel: thinkingLevel,
+			ExtraArgs:     h.Args,
+			FileArgs:      fileArgs,
+			Interactive:   req.Interactive,
+		}, func(ev harness.StreamEvent) {
+			stateMu.Lock()
+			switch ev.Type {
+			case "text_delta":
+				if ev.Text != "" {
+					assistantText.WriteString(ev.Text)
 				}
-				toolByID[id] = tc
-				toolOrder = append(toolOrder, id)
-			} else {
-				if ev.ToolName != "" {
-					tc.Name = ev.ToolName
+			case "thinking_delta":
+				if ev.Text != "" {
+					assistantThinking.WriteString(ev.Text)
 				}
-				if ev.Args != "" {
-					tc.Args = ev.Args
+			case "tool_start":
+				id := strings.TrimSpace(ev.ToolID)
+				if id == "" {
+					id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
 				}
-				if tc.StartedAt == "" && ev.StartedAt != "" {
-					tc.StartedAt = ev.StartedAt
-				}
-			}
-		case "tool_end":
-			id := strings.TrimSpace(ev.ToolID)
-			if id == "" && len(toolOrder) > 0 {
-				id = toolOrder[len(toolOrder)-1]
-			}
-			if id == "" {
-				id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
-			}
-			tc, ok := toolByID[id]
-			if !ok {
-				tc = &runtime.DurableToolCallView{ID: id, Name: ev.ToolName}
-				toolByID[id] = tc
-				toolOrder = append(toolOrder, id)
-			}
-			if ev.ToolName != "" && tc.Name == "" {
-				tc.Name = ev.ToolName
-			}
-			if ev.Result != "" {
-				tc.Result = ev.Result
-			}
-			if ev.IsError || ev.Error != "" {
-				tc.Status = "err"
-			} else {
-				tc.Status = "ok"
-			}
-			if ev.DurationMs != nil {
-				d := *ev.DurationMs
-				tc.DurationMs = &d
-			}
-			if ev.EndedAt != "" {
-				tc.EndedAt = ev.EndedAt
-			}
-			if tc.DurationMs == nil && tc.StartedAt != "" && tc.EndedAt != "" {
-				if st, err1 := time.Parse(time.RFC3339Nano, tc.StartedAt); err1 == nil {
-					if et, err2 := time.Parse(time.RFC3339Nano, tc.EndedAt); err2 == nil {
-						d := et.Sub(st).Milliseconds()
-						if d < 0 {
-							d = 0
-						}
-						tc.DurationMs = &d
+				tc, ok := toolByID[id]
+				if !ok {
+					tc = &runtime.DurableToolCallView{
+						ID:        id,
+						Name:      ev.ToolName,
+						Args:      ev.Args,
+						Status:    "running",
+						StartedAt: ev.StartedAt,
+					}
+					toolByID[id] = tc
+					toolOrder = append(toolOrder, id)
+				} else {
+					if ev.ToolName != "" {
+						tc.Name = ev.ToolName
+					}
+					if ev.Args != "" {
+						tc.Args = ev.Args
+					}
+					if tc.StartedAt == "" && ev.StartedAt != "" {
+						tc.StartedAt = ev.StartedAt
 					}
 				}
-			}
-		case "error":
-			if ev.Error != "" {
-				assistantError = ev.Error
-			} else if ev.Text != "" {
-				assistantError = ev.Text
-			}
-		case "done":
-			if ev.Error == "cancelled" {
-				assistantStopped = true
-			}
-		}
-		payload, err := json.Marshal(ev)
-		if err != nil {
-			return
-		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, payload)
-		flusher.Flush()
-	})
-
-	if durableConvID != "" && s.cfg.Runtime != nil {
-		reply := strings.TrimSpace(assistantText.String())
-		thought := strings.TrimSpace(assistantThinking.String())
-		tools := make([]runtime.DurableToolCallView, 0, len(toolOrder))
-		for _, tid := range toolOrder {
-			if tc := toolByID[tid]; tc != nil {
-				if tc.Status == "running" {
+			case "tool_end":
+				id := strings.TrimSpace(ev.ToolID)
+				if id == "" && len(toolOrder) > 0 {
+					id = toolOrder[len(toolOrder)-1]
+				}
+				if id == "" {
+					id = fmt.Sprintf("tool-%d", len(toolOrder)+1)
+				}
+				tc, ok := toolByID[id]
+				if !ok {
+					tc = &runtime.DurableToolCallView{ID: id, Name: ev.ToolName}
+					toolByID[id] = tc
+					toolOrder = append(toolOrder, id)
+				}
+				if ev.ToolName != "" && tc.Name == "" {
+					tc.Name = ev.ToolName
+				}
+				if ev.Result != "" {
+					tc.Result = ev.Result
+				}
+				if ev.IsError || ev.Error != "" {
+					tc.Status = "err"
+				} else {
 					tc.Status = "ok"
 				}
-				tools = append(tools, *tc)
+				if ev.DurationMs != nil {
+					d := *ev.DurationMs
+					tc.DurationMs = &d
+				}
+				if ev.EndedAt != "" {
+					tc.EndedAt = ev.EndedAt
+				}
+				if tc.DurationMs == nil && tc.StartedAt != "" && tc.EndedAt != "" {
+					if st, err1 := time.Parse(time.RFC3339Nano, tc.StartedAt); err1 == nil {
+						if et, err2 := time.Parse(time.RFC3339Nano, tc.EndedAt); err2 == nil {
+							d := et.Sub(st).Milliseconds()
+							if d < 0 {
+								d = 0
+							}
+							tc.DurationMs = &d
+						}
+					}
+				}
+			case "error":
+				rawErr := ev.Error
+				if rawErr == "" {
+					rawErr = ev.Text
+				}
+				if rawErr != "" {
+					provName := h.Name
+					if provName == "" {
+						provName = h.ID
+					}
+					notice := providers.RewriteAuthProviderError(provName, rawErr)
+					if notice.Category != providers.AuthErrorUnknown {
+						rewritten := notice.Message + " " + notice.Action
+						if ev.Error != "" {
+							ev.Error = rewritten
+						} else {
+							ev.Text = rewritten
+						}
+						assistantError = rewritten
+					} else {
+						assistantError = rawErr
+					}
+					s.recordLog("error", "chat", fmt.Sprintf("run %s error: %s", runID, providers.ScrubPublicAuthError(rawErr)))
+				}
+			case "done":
+				if ev.Error == "cancelled" {
+					assistantStopped = true
+				}
+			}
+			stateMu.Unlock()
+
+			payload, err := json.Marshal(ev)
+			if err != nil {
+				return
+			}
+			sseMu.Lock()
+			if !streamClosed.Load() {
+				_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, payload)
+				flusher.Flush()
+			}
+			sseMu.Unlock()
+		})
+
+		if durableConvID != "" && s.cfg.Runtime != nil {
+			stateMu.Lock()
+			reply := strings.TrimSpace(assistantText.String())
+			thought := strings.TrimSpace(assistantThinking.String())
+			tools := make([]runtime.DurableToolCallView, 0, len(toolOrder))
+			for _, tid := range toolOrder {
+				if tc := toolByID[tid]; tc != nil {
+					if tc.Status == "running" {
+						tc.Status = "ok"
+					}
+					tools = append(tools, *tc)
+				}
+			}
+			errText := assistantError
+			stopped := assistantStopped
+			stateMu.Unlock()
+			if reply != "" || thought != "" || len(tools) > 0 || errText != "" || stopped {
+				persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_, _ = s.cfg.Runtime.AppendDurableAssistantTurn(persistCtx, durableConvID, runtime.DurableAssistantTurn{
+					Text:     reply,
+					Thinking: thought,
+					Tools:    tools,
+					Error:    errText,
+					Stopped:  stopped,
+					Harness:  h.ID,
+				})
+				cancel()
 			}
 		}
-		if reply != "" || thought != "" || len(tools) > 0 || assistantError != "" || assistantStopped {
-			persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_, _ = s.cfg.Runtime.AppendDurableAssistantTurn(persistCtx, durableConvID, runtime.DurableAssistantTurn{
-				Text:     reply,
-				Thinking: thought,
-				Tools:    tools,
-				Error:    assistantError,
-				Stopped:  assistantStopped,
-				Harness:  h.ID,
-			})
-			cancel()
+	}()
+
+	select {
+	case <-runDone:
+	case <-r.Context().Done():
+		if !s.runner.IsBackgrounded(runID) {
+			cancelRun()
+			<-runDone
 		}
 	}
+	sseMu.Lock()
+	streamClosed.Store(true)
+	sseMu.Unlock()
 }
 
 func (s *Server) handleChatStop(w http.ResponseWriter, r *http.Request) {
@@ -1403,6 +1614,8 @@ func (s *Server) handleDurableConversationSubroute(w http.ResponseWriter, r *htt
 		s.handleDurableConversationEntries(w, r, convID)
 	case "fork":
 		s.handleDurableConversationFork(w, r, convID)
+	case "rewind":
+		s.handleDurableConversationRewind(w, r, convID)
 	case "archive":
 		s.handleDurableConversationArchive(w, r, convID)
 	case "pin":

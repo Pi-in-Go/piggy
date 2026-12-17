@@ -5,8 +5,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // Interfaces declaration, evolution, identity fingerprinting, and edit forwarding/replay.
@@ -179,53 +179,34 @@ func buildRemoteContract(
 	events map[string]contracts.Schema,
 	ticks map[string]TickInfo,
 ) (*contracts.Contract, error) {
-	// Determine which members are given by any tick (grantable in Chord).
-	givenMembers := map[string]bool{}
-	for _, t := range ticks {
-		for _, g := range t.Gives {
-			givenMembers[g] = true
-		}
-	}
-
 	stateEntries := make([]contracts.RemoteStateEntry, 0, len(state)+1)
 	for _, k := range sortedKeys(state) {
-		s := state[k]
-		if givenMembers[k] {
-			stateEntries = append(stateEntries, contracts.StateEntry(k, contracts.NewGrantable(s)))
-		} else {
-			stateEntries = append(stateEntries, contracts.StateEntry(k, s))
-		}
+		stateEntries = append(stateEntries, contracts.StateEntry(k, state[k]))
 	}
 	stateEntries = append(stateEntries, contracts.StateEntry("name", contracts.Str()))
 
 	methodEntries := make([]contracts.RemoteMethodEntry, 0, len(methods))
 	for _, k := range sortedKeys(methods) {
-		m := methods[k]
-		if givenMembers[k] {
-			methodEntries = append(methodEntries, contracts.Meth(k, contracts.NewGrantable(m)))
-		} else {
-			methodEntries = append(methodEntries, contracts.Meth(k, m))
-		}
+		methodEntries = append(methodEntries, contracts.Meth(k, methods[k]))
 	}
 
 	eventEntries := make([]contracts.RemoteEventEntry, 0, len(events))
 	for _, k := range sortedKeys(events) {
-		ev := events[k]
-		if givenMembers[k] {
-			eventEntries = append(eventEntries, contracts.EventEntry(k, contracts.NewGrantable(ev)))
-		} else {
-			eventEntries = append(eventEntries, contracts.EventEntry(k, ev))
-		}
+		eventEntries = append(eventEntries, contracts.EventEntry(k, events[k]))
 	}
 
-	// Represent ticks as flags on the remote contract when they have valid labels so
-	// Chord fingerprints tick names too.
-	flagEntries := make([]contracts.FlagEntry, 0, len(ticks))
+	tickEntries := make([]contracts.TickEntry, 0, len(ticks))
 	for _, k := range sortedKeys(ticks) {
 		t := ticks[k]
+		var label *contracts.MessageData
 		if t.Label != nil && contracts.IsMessageData(*t.Label) {
-			flagEntries = append(flagEntries, contracts.Flag(k, *t.Label))
+			l := *t.Label
+			label = &l
 		}
+		tickEntries = append(tickEntries, contracts.Tick(k, contracts.TickDeclaration{
+			Label: label,
+			Gives: t.Gives,
+		}))
 	}
 
 	adm := ThingAdmissionSchema
@@ -237,7 +218,7 @@ func buildRemoteContract(
 		State:       stateEntries,
 		Methods:     methodEntries,
 		Events:      eventEntries,
-		Flags:       flagEntries,
+		Ticks:       tickEntries,
 	})
 }
 

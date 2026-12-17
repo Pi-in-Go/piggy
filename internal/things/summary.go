@@ -5,8 +5,8 @@ import (
 	"math"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 )
 
 // Summary declarations and evolution checks ported from apps/p4/plugins/things/summary.ts.

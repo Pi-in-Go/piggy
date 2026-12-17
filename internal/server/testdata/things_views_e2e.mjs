@@ -8,7 +8,12 @@ import path from "node:path";
 import net from "node:net";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
-const chromeBin = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chromeBin = process.env.CHROME_BIN || [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].find((p) => fs.existsSync(p)) || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 function getFreePort(host = "127.0.0.1") {
   return new Promise((resolve, reject) => {
@@ -63,14 +68,14 @@ class CDPClient {
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
-  async eval(expression) {
+  async evaluateInPage(expression) {
     const res = await this.send("Runtime.evaluate", {
       expression,
       awaitPromise: true,
       returnByValue: true,
     });
     if (res.exceptionDetails) {
-      throw new Error("eval exception: " + JSON.stringify(res.exceptionDetails));
+      throw new Error("evaluateInPage exception: " + JSON.stringify(res.exceptionDetails));
     }
     return res.result?.value;
   }
@@ -82,7 +87,7 @@ class CDPClient {
 async function waitFor(cdp, expr, label, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const val = await cdp.eval(expr);
+    const val = await cdp.evaluateInPage(expr);
     if (val) return val;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -170,14 +175,14 @@ try {
   await waitFor(cdp, `Boolean(window.__piggyShell && document.querySelector('[data-slot="main"]'))`, "shell loaded");
 
   // Navigate to Admin & Settings route via shell API.
-  await cdp.eval(`window.__piggyShell.setRoute("admin")`);
+  await cdp.evaluateInPage(`window.__piggyShell.setRoute("admin")`);
 
   // 1. SettingsButton + SettingsView (WorkspaceSettings: Rename, Opens with, Sections, Archive).
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-settings-button="${subId}"]'))`, "SettingsButton on Studio in AdminTree");
-  await cdp.eval(`document.querySelector('[data-things-settings-button="${subId}"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-settings-button="${subId}"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-settings="workspace"] [data-things-rename-input]'))`, "WorkspaceSettings General RenameField");
 
-  await cdp.eval(`(() => {
+  await cdp.evaluateInPage(`(() => {
     const inp = document.querySelector('[data-things-settings="workspace"] [data-things-rename-input]');
     inp.value = 'Studio Renamed';
     inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -186,7 +191,7 @@ try {
   await waitFor(cdp, `document.querySelector('[data-admin-workspace="${subId}"]')?.textContent?.includes('Studio Renamed')`, "Studio renamed in AdminTree");
 
   // Test Opens with dropdown.
-  await cdp.eval(`(() => {
+  await cdp.evaluateInPage(`(() => {
     const sel = document.querySelector('[data-things-opens-with]');
     if (!sel) throw new Error('opens-with select missing');
     sel.value = 'coding';
@@ -194,11 +199,11 @@ try {
   })()`);
 
   // Open AddThing from WorkspaceSettings "What is here" section and create a child workspace.
-  await cdp.eval(`document.querySelector('[data-things-section="what"] [data-things-add]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-section="what"] [data-things-add]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-add-thing][data-things-held] [data-things-make="p4.things.plain"]'))`, "AddThing MakeChoices");
-  await cdp.eval(`document.querySelector('[data-things-make="p4.things.plain"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-make="p4.things.plain"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-make-step="p4.things.plain"] [data-things-make-name]'))`, "AddThing MakeStep");
-  await cdp.eval(`(() => {
+  await cdp.evaluateInPage(`(() => {
     const inp = document.querySelector('[data-things-make-name]');
     inp.value = 'Lab';
     inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -207,37 +212,37 @@ try {
   await waitFor(cdp, `!document.querySelector('[data-things-add-thing]')`, "AddThing sheet closed after Make");
 
   // Close Settings sheet.
-  await cdp.eval(`document.querySelector('[data-sheet-close]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-sheet-close]').click()`);
   await waitFor(cdp, `!document.querySelector('[data-things-settings]')`, "Settings sheet closed");
 
   // 2. Open Pi Settings -> Who is here -> Add someone (PartyPicker) -> PersonView (owner) -> Account link, and GroupView (Builders) -> Add member (PartyPicker) -> Remove member.
-  await cdp.eval(`document.querySelector('[data-things-settings-button="${piId}"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-settings-button="${piId}"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-section="who"] button'))`, "Who is here button inside Pi Settings");
-  await cdp.eval(`document.querySelector('[data-things-section="who"] button').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-section="who"] button').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-who-is-here] [data-things-open-person]'))`, "Person row button in Who is here");
 
   // Test PartyPicker via Add someone sheet.
-  await cdp.eval(`document.querySelector('[data-things-add-person]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-add-person]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-add-person-sheet] [data-things-picker="people"] [data-things-picker-query]'))`, "Add someone PartyPicker");
-  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+  await cdp.evaluateInPage(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
 
   // Open PersonView for owner.
-  await cdp.eval(`document.querySelector('[data-things-open-person]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-open-person]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-person] [data-things-person-mark="you"]') && document.querySelector('[data-things-person-account]'))`, "PersonView with You mark and account link");
-  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+  await cdp.evaluateInPage(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
 
   // Open GroupView for Builders, add owner via PartyPicker(parties="persons"), then remove.
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-open-group="${groupId}"]'))`, "Builders group link in Who is here");
-  await cdp.eval(`document.querySelector('[data-things-open-group="${groupId}"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-open-group="${groupId}"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-group="${groupId}"] [data-things-add-member]'))`, "GroupView with Add member button");
-  await cdp.eval(`document.querySelector('[data-things-add-member]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-add-member]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-add-member-sheet] [data-things-pick]'))`, "AddMember PartyPicker rows");
-  await cdp.eval(`document.querySelector('[data-things-add-member-sheet] [data-things-pick]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-add-member-sheet] [data-things-pick]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-group="${groupId}"] [data-things-member-remove]'))`, "Added member row with Remove button");
-  await cdp.eval(`document.querySelector('[data-things-group="${groupId}"] [data-things-member-remove]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-group="${groupId}"] [data-things-member-remove]').click()`);
   await waitFor(cdp, `document.querySelector('[data-things-group="${groupId}"]')?.textContent?.includes('Nobody in this group yet.')`, "Member removed and empty state restored");
   // Close GroupView sheet.
-  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+  await cdp.evaluateInPage(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
 
   // 6. Create and redeem a guest invite on Pi so the Guests group has 1 member, then test TakeOutGuests confirm sheet.
   const invRes = await fetch(`${baseUrl}/api/things/invites`, {
@@ -255,39 +260,39 @@ try {
   });
   if (!redeemRes.ok) throw new Error(`guest redeem failed: ${redeemRes.status} ${await redeemRes.text()}`);
   // Re-open Who is here so Guests row is loaded.
-  await cdp.eval(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
+  await cdp.evaluateInPage(`document.querySelectorAll('[data-sheet-close]')[document.querySelectorAll('[data-sheet-close]').length - 1].click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-section="who"] button'))`, "Who is here button inside Pi Settings");
-  await cdp.eval(`document.querySelector('[data-things-section="who"] button').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-section="who"] button').click()`);
   const guestsPartyKey = await waitFor(cdp, `(() => {
-    const btn = Array.from(document.querySelectorAll('[data-things-who-is-here] tr')).find((tr) => tr.textContent?.includes('Everyone who joined by a guest link'))?.querySelector('[data-things-take-out]');
+    const btn = Array.from(document.querySelectorAll('[data-things-who-is-here] tr, [data-things-who-is-here] li')).find((tr) => tr.textContent?.includes('Everyone who joined by a guest link'))?.querySelector('[data-things-take-out]');
     return btn ? btn.getAttribute('data-things-take-out') : null;
   })()`, "Guests row Take out button");
-  await cdp.eval(`document.querySelector('[data-things-take-out="${guestsPartyKey}"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-take-out="${guestsPartyKey}"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-take-out-guests] [data-things-take-out-guests-count="1"]') && !document.querySelector('[data-things-take-out-guests-go]').disabled)`, "TakeOutGuests confirm sheet with 1 member enabled");
-  await cdp.eval(`document.querySelector('[data-things-take-out-guests-cancel]').click()`);
-  await cdp.eval(`Array.from(document.querySelectorAll('[data-things-who-is-here] button')).find((b) => b.textContent === 'Who may').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-take-out-guests-cancel]').click()`);
+  await cdp.evaluateInPage(`Array.from(document.querySelectorAll('[data-things-who-is-here] button')).find((b) => b.textContent === 'Who may').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-manage="share"] [data-things-make]'))`, "Who may MakeCell button");
-  await cdp.eval(`document.querySelector('[data-things-manage="share"] [data-things-make]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-manage="share"] [data-things-make]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-make-grants] [data-things-make-grant="@make:*"]'))`, "MakeCell popover with @make:* grant");
   // Close all open sheets.
-  await cdp.eval(`while (document.querySelector('[data-sheet-close]')) { const bs = document.querySelectorAll('[data-sheet-close]'); bs[bs.length - 1].click(); }`);
+  await cdp.evaluateInPage(`while (document.querySelector('[data-sheet-close]')) { const bs = document.querySelectorAll('[data-sheet-close]'); bs[bs.length - 1].click(); }`);
 
   // 8. Test ManageDialog(part="what") and FoldedRows via Things inspector tab.
-  await cdp.eval(`(() => {
+  await cdp.evaluateInPage(`(() => {
     const chip = Array.from(document.querySelectorAll('div[draggable="true"] span')).find((el) => el.textContent?.trim() === 'Things');
     if (chip) { chip.click(); return; }
     const sel = document.querySelector('select[title="Add tab to pane"]');
     if (sel) { sel.value = 'things'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
   })()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-open-what]'))`, "Things inspector What is here button");
-  await cdp.eval(`document.querySelector('[data-things-open-what]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-open-what]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-manage="what"] [data-things-shows-things]'))`, "ManageDialog(part='what') sheet");
-  await cdp.eval(`document.querySelector('[data-sheet-close]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-sheet-close]').click()`);
 
   // 9. Verify WorkspaceSettings Opens with dropdown populates registered views via resolveViewChoices.
-  await cdp.eval(`document.querySelector('[data-things-settings-button="${subId}"]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-things-settings-button="${subId}"]').click()`);
   await waitFor(cdp, `Boolean(document.querySelector('[data-things-opens-with] option[value="things.what"]'))`, "WorkspaceSettings Opens with includes things.what from resolveViewChoices");
-  await cdp.eval(`document.querySelector('[data-sheet-close]').click()`);
+  await cdp.evaluateInPage(`document.querySelector('[data-sheet-close]').click()`);
 
   // Collect console/network errors from CDP events.
   for (const ev of cdp.events) {
@@ -308,7 +313,7 @@ try {
   console.error("THINGS_VIEWS_E2E_FAILED:", err);
   if (cdp) {
     try {
-      const diag = await cdp.eval(`(async () => {
+      const diag = await cdp.evaluateInPage(`(async () => {
         const wsResp = await fetch('/api/things/workspaces').then(async (r) => ({ status: r.status, text: (await r.text()).slice(0, 300) }));
         return {
           url: location.href,

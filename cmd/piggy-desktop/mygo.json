@@ -1,0 +1,17 @@
+{
+  "name": "Piggy",
+  "identifier": "dev.piingo.piggy",
+  "license": "MIT",
+  "urlSchemes": ["piggy"],
+  "icon": "logo.png",
+  "ios": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "Connect to the Piggy server you choose on your network.",
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+    }
+  },
+  "android": {
+    "abis": ["arm64", "amd64"],
+    "cleartextLocalhost": true
+  }
+}

@@ -430,3 +430,69 @@ func TestM2SecretsProvidersBackupAndSignInEndpoints(t *testing.T) {
 		t.Fatalf("expected ownerLink redacted without ?reveal=1, got %+v", signInResp)
 	}
 }
+
+func TestFallbackIndexSecurityHeaders(t *testing.T) {
+	srv, err := New(Config{
+		Host: "127.0.0.1",
+		Port: 0,
+		CWD:  t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	h := srv.Handler()
+
+	for _, path := range []string{"/", "/index.html", "/classic", "/p4", "/p4/", "/w/pi/view/things.what"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		if csp == "" {
+			t.Fatalf("GET %s missing Content-Security-Policy", path)
+		}
+		if strings.Contains(csp, scriptEval) || strings.Contains(csp, "unsafe-inline") {
+			t.Fatalf("GET %s unsafe CSP %q", path, csp)
+		}
+		for _, want := range []string{
+			"script-src 'self'",
+			"style-src 'self'",
+			"img-src 'self' data:",
+			"font-src 'self'",
+			"frame-ancestors 'none'",
+			"base-uri 'none'",
+			"form-action 'self'",
+		} {
+			if !strings.Contains(csp, want) {
+				t.Fatalf("GET %s CSP %q missing %q", path, csp, want)
+			}
+		}
+		if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Fatalf("GET %s X-Frame-Options = %q, want DENY", path, got)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("GET %s X-Content-Type-Options = %q, want nosniff", path, got)
+		}
+	}
+
+	for _, asset := range []struct {
+		path string
+		want string
+	}{
+		{"/classic.css", "text/css"},
+		{"/classic.js", "application/javascript"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, asset.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", asset.path, rec.Code)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), asset.want) {
+			t.Fatalf("GET %s Content-Type = %q, want %q", asset.path, rec.Header().Get("Content-Type"), asset.want)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("GET %s missing nosniff", asset.path)
+		}
+	}
+}

@@ -15,10 +15,10 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/registries"
-	"github.com/MichaelKinsy/PiG/durable"
-	durableharness "github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/registries"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
 	"github.com/Pi-in-Go/piggy/internal/base"
 )
 
@@ -236,7 +236,7 @@ var Messages = map[string]string{
 	"ownFolder":         "A folder of its own on this device",
 	"folder":            "Folder",
 	"folderPlaceholder": "/home/you/project",
-	"fullPath":          "A full path, starting with /.",
+	"fullPath":          "A full path, such as /work or C:\\work.",
 	"shared":            "People from above see new sessions",
 	"markFailed":        "Failed",
 	"markUnread":        "Unread",

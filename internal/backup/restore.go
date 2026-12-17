@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordsqlitenode "github.com/MichaelKinsy/PiG/chord/sqlite/node"
-	chordsync "github.com/MichaelKinsy/PiG/chord/sync"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordsqlitenode "github.com/Pi-in-Go/PiG/chord/sqlite/node"
+	chordsync "github.com/Pi-in-Go/PiG/chord/sync"
 )
 
 const serverStorePrefix = "server-"

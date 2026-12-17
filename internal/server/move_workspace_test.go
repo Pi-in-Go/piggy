@@ -7,11 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
 	"github.com/Pi-in-Go/piggy/internal/runtime"
 	"github.com/Pi-in-Go/piggy/internal/signin"
 	"github.com/Pi-in-Go/piggy/internal/things"
@@ -622,5 +623,113 @@ func TestThingsManagedNonOwnerRemoteAuthorization(t *testing.T) {
 	}
 	if err := rt.SetThingHidden(things.Caller{}, wsHideOnly, inheritedThingID, true); err == nil {
 		t.Fatalf("SetThingHidden with empty caller succeeded, want error")
+	}
+}
+
+func TestThingsManagedPaginationAndWorkspacePageRoute(t *testing.T) {
+	isolatedRoot := t.TempDir()
+	workDir := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	rt, err := runtime.Start(ctx, runtime.Options{
+		Name:         "e2e-managed-page",
+		IsolatedRoot: isolatedRoot,
+		CWD:          workDir,
+		URL:          "http://127.0.0.1:18831",
+	})
+	if err != nil {
+		t.Fatalf("runtime.Start: %v", err)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer closeCancel()
+		_ = rt.Close(closeCtx)
+	}()
+
+	srv, err := New(Config{
+		Host:         "127.0.0.1",
+		Port:         0,
+		CWD:          workDir,
+		IsolatedRoot: isolatedRoot,
+		Runtime:      rt,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+
+	world := rt.ThingsWorld()
+	ownerID := world.MachineOwner()
+	piID := world.Pi()
+	ownerCaller := things.PersonCaller(ownerID)
+
+	itemKind, err := things.DefineThing("test.paged.item", things.ThingDeclaration{
+		Version: 1,
+		Makers:  things.MakersAnyone,
+	})
+	if err != nil {
+		t.Fatalf("DefineThing: %v", err)
+	}
+	world.RegisterKind(itemKind)
+	for _, name := range []string{"ItemOne", "ItemTwo", "ItemThree"} {
+		if _, err := world.MakeThing(ownerCaller, piID, "test.paged.item", name, nil, things.Without{}, false); err != nil {
+			t.Fatalf("MakeThing %s: %v", name, err)
+		}
+	}
+
+	getJSON := func(path string) (int, map[string]any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080"+path, nil)
+		req.RemoteAddr = "127.0.0.1:54321"
+		srv.Handler().ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+
+	codeFull, pFull := getJSON("/api/things/managed?workspace=" + piID)
+	if codeFull != http.StatusOK {
+		t.Fatalf("full managed status = %d", codeFull)
+	}
+	fullHere, _ := pFull["here"].([]any)
+	if len(fullHere) < 3 {
+		t.Fatalf("expected at least 3 here items, got %d", len(fullHere))
+	}
+
+	code1, p1 := getJSON("/api/things/managed?workspace=" + piID + "&limit=2&hereOffset=0")
+	if code1 != http.StatusOK {
+		t.Fatalf("page1 status = %d", code1)
+	}
+	here1, _ := p1["here"].([]any)
+	if len(here1) != 2 || p1["hereMoreAfter"] != true || p1["hereNextOffset"] != float64(2) {
+		t.Fatalf("unexpected page1 response: len=%d hereMoreAfter=%v hereNextOffset=%v", len(here1), p1["hereMoreAfter"], p1["hereNextOffset"])
+	}
+
+	lastOff := len(fullHere) - 1
+	codeLast, pLast := getJSON("/api/things/managed?workspace=" + piID + "&limit=2&hereOffset=" + strconv.Itoa(lastOff))
+	if codeLast != http.StatusOK {
+		t.Fatalf("last page status = %d", codeLast)
+	}
+	hereLast, _ := pLast["here"].([]any)
+	if len(hereLast) != 1 || pLast["hereMoreAfter"] != false {
+		t.Fatalf("unexpected last page response: len=%d hereMoreAfter=%v", len(hereLast), pLast["hereMoreAfter"])
+	}
+
+	// Verify /w/... workspace PageView route serves strict-CSP SPA HTML on loopback.
+	recW := httptest.NewRecorder()
+	reqW := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/w/"+piID+"/view/things.what", nil)
+	reqW.RemoteAddr = "127.0.0.1:54321"
+	srv.Handler().ServeHTTP(recW, reqW)
+	if recW.Code != http.StatusOK {
+		t.Fatalf("GET /w/... status = %d, want 200", recW.Code)
+	}
+	csp := recW.Header().Get("Content-Security-Policy")
+	if csp == "" || strings.Contains(csp, wasmEval) {
+		t.Fatalf("unexpected CSP on /w/...: %q", csp)
+	}
+	if !strings.Contains(recW.Body.String(), "/_chord/web/base.") {
+		t.Fatalf("expected SPA shell /_chord/web/base. bundle on /w/..., got body=%q", recW.Body.String())
 	}
 }

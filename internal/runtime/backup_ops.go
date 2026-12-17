@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordapp "github.com/MichaelKinsy/PiG/chord/nextnode/app"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordapp "github.com/Pi-in-Go/PiG/chord/nextnode/app"
 )
 
 const backupBundleFormat = "piggy-backup/v1"

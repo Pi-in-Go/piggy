@@ -12,13 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/chord/delta"
-	"github.com/MichaelKinsy/PiG/chord/next/contracts"
-	"github.com/MichaelKinsy/PiG/chord/next/data"
-	"github.com/MichaelKinsy/PiG/chord/next/host"
-	"github.com/MichaelKinsy/PiG/chord/next/store"
-	chordhttp "github.com/MichaelKinsy/PiG/chord/nextnode/http"
-	chordsqlitenode "github.com/MichaelKinsy/PiG/chord/sqlite/node"
+	"github.com/Pi-in-Go/PiG/chord/delta"
+	"github.com/Pi-in-Go/PiG/chord/next/contracts"
+	"github.com/Pi-in-Go/PiG/chord/next/data"
+	"github.com/Pi-in-Go/PiG/chord/next/host"
+	"github.com/Pi-in-Go/PiG/chord/next/store"
+	chordhttp "github.com/Pi-in-Go/PiG/chord/nextnode/http"
+	chordsqlitenode "github.com/Pi-in-Go/PiG/chord/sqlite/node"
 	"github.com/Pi-in-Go/piggy/internal/base"
 	"github.com/Pi-in-Go/piggy/internal/things"
 )
@@ -582,6 +582,12 @@ func TestSignInPageSecurityHeaders(t *testing.T) {
 		}
 		if rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("GET %s Cache-Control = %q, want no-store", p, rec.Header().Get("Cache-Control"))
+		}
+		body := rec.Body.String()
+		for _, want := range []string{"pi-host", "signedOut", "signIn", "piHost"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("GET %s body missing host-bridge signed-out handshake token %q", p, want)
+			}
 		}
 	}
 }

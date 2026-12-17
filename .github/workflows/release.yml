@@ -256,7 +256,7 @@ jobs:
   assemble:
     needs: [evidence, smoke]
     runs-on: ubuntu-24.04
-    environment: signing
+    environment: release
     outputs:
       digest: ${{ steps.seal.outputs.digest }}
     steps:

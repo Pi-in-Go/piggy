@@ -7,7 +7,7 @@ The source job archives the dispatch commit. Each platform verifies its SHA-256 
 ## One-time organization setup
 
 1. Create the `signing` environment in Piggy and, if using the companion workflow, PiG. Restrict deployments to approved branches and protected release tags, require independent reviewers, prevent self-review and restrict bypass. Allow only reviewed native builds to run with credentials. Use environment secrets or organization secrets restricted to these repositories. A secret set in `release` alone is not visible to the signing jobs. The `candidate` environment needs no secrets.
-2. Separately protect the `release` environment. Only the draft job has contents write. Allow only reviewed version tags. Enable Actions OIDC and GitHub artifact attestations. Never approve a rerun of an unreviewed workflow revision with signing credentials.
+2. Separately protect `release` for manifest signing and draft creation. Require independent approval, block self-review and administrator bypass, and restrict deployments to `main` for rehearsals. Protect `main` before dispatch. Add an exact reviewed, protected version tag to the allowlist only when authorized to draft. Only the draft job has contents write. Enable Actions OIDC and GitHub artifact attestations. Never approve a rerun of an unreviewed workflow revision with signing credentials.
 3. For a dry run, leave **all** credentials of an unconfigured platform unset. Its step prints a skip notice. Partial configuration, failed signing, verification or notarization fails the build. `require_signing: true` requires both native platforms. It does not configure update signing.
 
 ### Developer ID and notarization
@@ -24,11 +24,11 @@ Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNIN
 
 ### Update metadata
 
-Generate an Ed25519 PKCS#8 key offline (`openssl genpkey -algorithm ed25519 -out update.pem`, OpenSSL 3). Store the **PEM text** in `PIGGY_UPDATE_SIGNING_KEY`. Export its public key with `openssl pkey -in update.pem -pubout -out update.pub` and distribute the public key independently. The packet always contains `update.json`; when configured it also contains `update.json.sig`, a base64 signature over the exact bytes. Verify with:
+`automation/release/update-trust.pem` pins one Ed25519 public key (SubjectPublicKeyInfo PEM, the same public format as PiG). Distribute this file independently of the packet. Set `PIGGY_UPDATE_SIGNING_KEY` in the `release` environment to the matching PKCS#8 PEM text. Never commit private key material. An unset secret skips manifest signing; a mismatched key fails assembly. The packet always contains `update.json`; when configured it also contains `update.json.sig`, a base64 signature over the exact bytes. With the trusted public file alongside the packet, verify using OpenSSL 3:
 
 ```sh
 openssl base64 -d -in update.json.sig -out update.sig
-openssl pkeyutl -verify -pubin -inkey update.pub -rawin -in update.json -sigfile update.sig
+openssl pkeyutl -verify -pubin -inkey update-trust.pem -rawin -in update.json -sigfile update.sig
 ```
 
 ## Evidence and human release gate

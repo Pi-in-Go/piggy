@@ -420,41 +420,34 @@ func (k *Keeper) runConnect(machine MachineId, entry *keeperEntry) {
 		err = fmt.Errorf("environments: connector for %q returned nil connection", entry.connector.Kind)
 	}
 
-	if err == nil {
-		if k.entries[machine] != entry {
-			var toClose *MachineConnection
-			if !entry.closed {
-				entry.closed = true
-				toClose = conn
-			}
-			k.mu.Unlock()
-			if toClose != nil {
-				k.closeConnection(toClose)
-			}
-			return
+	if k.entries[machine] != entry {
+		closeConn := err == nil && !entry.closed
+		if closeConn {
+			entry.closed = true
 		}
-		entry.host = conn.Host
-		publishVal := k.setStatusLocked(machine, MachineStatusReady)
-		settleWaitersLocked(entry, keeperResult{host: conn.Host})
 		k.mu.Unlock()
-		if publishVal != nil {
-			k.publish(publishVal)
+		if closeConn {
+			k.closeConnection(conn)
 		}
 		return
 	}
 
-	// Failed connect: if already dropped, do nothing; otherwise remove entry, mark unavailable, refuse waiters.
-	if k.entries[machine] != entry {
+	status := MachineStatusReady
+	if err != nil {
+		delete(k.entries, machine)
+		status = MachineStatusUnavailable
+	} else {
+		entry.host = conn.Host
+	}
+	if snap := k.setStatusLocked(machine, status); snap != nil {
+		// Reach callers read the registry as soon as they wake. Publish first,
+		// outside mu because synchronous observers can drop the connection.
 		k.mu.Unlock()
-		return
+		k.publish(snap)
+		k.mu.Lock()
 	}
-	delete(k.entries, machine)
-	publishVal := k.setStatusLocked(machine, MachineStatusUnavailable)
-	settleWaitersLocked(entry, keeperResult{err: err})
+	settleWaitersLocked(entry, keeperResult{host: entry.host, err: err})
 	k.mu.Unlock()
-	if publishVal != nil {
-		k.publish(publishVal)
-	}
 }
 
 func (k *Keeper) waitFor(ctx context.Context, entry *keeperEntry, w *keeperWaiter) (*MachineHost, error) {

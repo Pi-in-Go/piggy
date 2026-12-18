@@ -44,18 +44,18 @@ func TestModelList(t *testing.T) {
 			listed[0].Models[1].Info.Name != "Claude Sonnet 5" {
 			t.Fatalf("unexpected first group: %+v", listed[0])
 		}
-		if listed[3].ProviderLabel != "OpenRouter" || !slices.Equal(listed[3].ProviderWords, []string{"openrouter"}) {
+		if listed[3].ProviderLabel != "OpenRouter" || listed[3].ProviderText != "openrouter" {
 			t.Fatalf("unexpected OpenRouter group: %+v", listed[3])
 		}
 	})
 
 	t.Run("folds words once and keeps two accounts of one provider apart", func(t *testing.T) {
 		opus := listed[0].Models[0]
-		if !slices.Equal(opus.NameWords, SearchWords("Claude Opus 4.1")) {
-			t.Fatalf("NameWords = %v", opus.NameWords)
+		if opus.NameText != "claude opus 4 1" {
+			t.Fatalf("NameText = %q", opus.NameText)
 		}
-		if !slices.Equal(opus.IDWords, SearchWords("opus-4-1")) {
-			t.Fatalf("IDWords = %v", opus.IDWords)
+		if opus.IDText != "opus 4 1" {
+			t.Fatalf("IDText = %q", opus.IDText)
 		}
 		withSecond := append(slices.Clone(sampleRows), testRows("a2", "Personal Anthropic", "Anthropic", sampleRows[0].Models...))
 		listed2 := ListedProviders(withSecond)
@@ -63,8 +63,8 @@ func TestModelList(t *testing.T) {
 		if last.ProviderLabel != "Personal Anthropic" {
 			t.Fatalf("last.ProviderLabel = %q", last.ProviderLabel)
 		}
-		if !slices.Equal(last.ProviderWords, []string{"personal", "anthropic"}) {
-			t.Fatalf("last.ProviderWords = %v", last.ProviderWords)
+		if last.AccountText != "personal anthropic" || last.ProviderText != "anthropic" {
+			t.Fatalf("last provider texts = %q / %q", last.AccountText, last.ProviderText)
 		}
 		seenKeys := map[int]bool{}
 		for _, g := range listed2 {
@@ -95,21 +95,30 @@ func TestModelList(t *testing.T) {
 		}
 	})
 
-	t.Run("RankedModels matches words at start and ranks accurately", func(t *testing.T) {
+	t.Run("RankedModels matches terms independently and prefers full names", func(t *testing.T) {
 		groups := GroupedModels(listed, nil, "a")
 		rankIDs := func(q string) []ModelID {
-			res := RankedModels(groups, SearchWords(q))
+			res := RankedModels(groups, q)
 			out := make([]ModelID, len(res))
 			for i, m := range res {
 				out[i] = m.Info.Model
 			}
 			return out
 		}
+		for query, want := range map[string][]ModelID{
+			"snnt/anth": {"sonnet-5"}, "anth snnt": {"sonnet-5"},
+			"snnt openai": {}, "anthsnnt": {}, "gpt 5": {"gpt-5"},
+			"c": {"opus-4-1", "sonnet-5", "claude-opus"},
+		} {
+			if got := rankIDs(query); !slices.Equal(got, want) {
+				t.Errorf("%q = %v, want %v", query, got, want)
+			}
+		}
 		if got := rankIDs("opus 4"); !slices.Equal(got, []ModelID{"opus-4-1"}) {
 			t.Fatalf("opus 4 = %v", got)
 		}
-		if got := rankIDs("pus"); len(got) != 0 {
-			t.Fatalf("pus = %v, want empty", got)
+		if got := rankIDs("pus"); !slices.Equal(got, []ModelID{"opus-4-1", "claude-opus"}) {
+			t.Fatalf("pus = %v, want [opus-4-1 claude-opus]", got)
 		}
 		if got := rankIDs("openrouter"); !slices.Equal(got, []ModelID{"claude-opus"}) {
 			t.Fatalf("openrouter = %v", got)
@@ -119,19 +128,92 @@ func TestModelList(t *testing.T) {
 		}
 		// Even with OpenRouter first, Anthropic models starting with "claude" rank ahead.
 		groupsOR := GroupedModels(listed, nil, "r")
-		resOR := RankedModels(groupsOR, SearchWords("claude"))
+		resOR := RankedModels(groupsOR, "claude")
 		gotOR := []ModelID{resOR[0].Info.Model, resOR[1].Info.Model, resOR[2].Info.Model}
 		if !slices.Equal(gotOR, []ModelID{"opus-4-1", "sonnet-5", "claude-opus"}) {
 			t.Fatalf("claude (OR first) = %v", gotOR)
 		}
-		if got := rankIDs("anthropic"); !slices.Equal(got, []ModelID{"claude-opus", "opus-4-1", "sonnet-5"}) {
-			t.Fatalf("anthropic = %v", got)
+		if got := rankIDs("anthropic"); !slices.Equal(got, []ModelID{"opus-4-1", "sonnet-5", "claude-opus"}) {
+			t.Fatalf("anthropic = %v, want [opus-4-1 sonnet-5 claude-opus]", got)
 		}
 		if got := rankIDs("large"); !slices.Equal(got, []ModelID{"large"}) {
 			t.Fatalf("large = %v", got)
 		}
 		if got := rankIDs("SÖNNET"); !slices.Equal(got, []ModelID{"sonnet-5"}) {
 			t.Fatalf("SÖNNET = %v", got)
+		}
+	})
+
+	t.Run("fuzzy ranking matches account, model name, and ID", func(t *testing.T) {
+		rows := []ProviderRows{
+			testRows("router", "Personal OpenRouter", "OpenRouter",
+				testModel("anthropic/claude-sonnet-4.6", "Anthropic: Claude Sonnet 4.6"),
+				testModel("anthropic/claude-opus-4.6", "Anthropic: Claude Opus 4.6"),
+				testModel("gpt-5.2-codex", "GPT-5.2 Codex"),
+				testModel("vendor/alpha-code-3", "Alpha Code"),
+			),
+		}
+		groups := ListedProviders(rows)
+		modelIDs := func(query string) []ModelID {
+			results := RankedModels(groups, query)
+			ids := make([]ModelID, len(results))
+			for i, result := range results {
+				ids[i] = result.Info.Model
+			}
+			return ids
+		}
+		if got := modelIDs("personal"); len(got) != 4 {
+			t.Fatalf("account query returned %v, want all account models", got)
+		}
+		if got := modelIDs("vendor"); len(got) != 1 || got[0] != "vendor/alpha-code-3" {
+			t.Fatalf("ID-only query = %v, want vendor/alpha-code-3", got)
+		}
+		if got := modelIDs("openrouter/opus46"); len(got) == 0 || got[0] != "anthropic/claude-opus-4.6" {
+			t.Fatalf("openrouter/opus46 = %v, want Opus first", got)
+		}
+		if got := modelIDs("46opus"); len(got) == 0 || got[0] != "anthropic/claude-opus-4.6" {
+			t.Fatalf("46opus = %v, want Opus first", got)
+		}
+		if got := modelIDs("gpt52"); len(got) == 0 || got[0] != "gpt-5.2-codex" {
+			t.Fatalf("gpt52 = %v, want GPT-5.2 Codex first", got)
+		}
+		if got := modelIDs("codex52"); len(got) == 0 || got[0] != "gpt-5.2-codex" {
+			t.Fatalf("codex52 = %v, want GPT-5.2 Codex first", got)
+		}
+		if got := modelIDs("snnt"); len(got) == 0 || got[0] != "anthropic/claude-sonnet-4.6" {
+			t.Fatalf("snnt = %v, want Sonnet first", got)
+		}
+	})
+
+	t.Run("literal beats scattered and version digits stay together", func(t *testing.T) {
+		groups := ListedProviders([]ProviderRows{testRows("p", "Work", "Router",
+			testModel("glm-5.3:batch", "GLM"), testModel("ministral-3b", "Ministral 3B"),
+			testModel("opus-4-5", "Claude Opus 4.5"), testModel("opus-5-5", "Claude Opus 5.5"),
+			testModel("gpt-5.2-codex", "Code"))})
+		for query, want := range map[string][]ModelID{
+			"3b":       {"ministral-3b", "glm-5.3:batch"},
+			"opus 5.5": {"opus-5-5"}, "52codex": {"gpt-5.2-codex"},
+		} {
+			var got []ModelID
+			for _, model := range RankedModels(groups, query) {
+				got = append(got, model.Info.Model)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%q = %v, want %v", query, got, want)
+			}
+		}
+	})
+
+	t.Run("fuzzy ranking keeps provider order for equal scores", func(t *testing.T) {
+		rows := []ProviderRows{
+			testRows("first", "First Account", "Provider", testModel("same-id", "Shared Model")),
+			testRows("second", "Second Account", "Provider", testModel("same-id", "Shared Model")),
+		}
+		listed := ListedProviders(rows)
+		groups := []ModelGroup{listed[1], listed[0]}
+		got := RankedModels(groups, "shared")
+		if len(got) != 2 || got[0].Provider != "second" || got[1].Provider != "first" {
+			t.Fatalf("equal-score results = %+v, want input provider order", got)
 		}
 	})
 

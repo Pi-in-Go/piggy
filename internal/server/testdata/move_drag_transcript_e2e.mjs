@@ -95,6 +95,18 @@ fs.mkdirSync(workDir, { recursive: true });
 fs.mkdirSync(isolatedRoot, { recursive: true });
 fs.mkdirSync(chromeProfile, { recursive: true });
 
+// Feed deterministic offers through the same CLI discovery as /api/models.
+const bin = path.join(isolatedRoot, "home", ".local", "bin");
+fs.mkdirSync(bin, { recursive: true });
+fs.writeFileSync(path.join(bin, "pig"), `#!/bin/sh
+[ "$1" = --list-models ] || exit 1
+cat <<'MODELS'
+openrouter anthropic/claude-sonnet-4.6
+openrouter anthropic/claude-opus-4.6
+openai gpt-5.2-codex
+MODELS
+`, { mode: 0o700 });
+
 const piggyBin = path.join(tmpDir, "piggy");
 const build = spawnSync("go", ["build", "-o", piggyBin, "./cmd/piggy"], {
   cwd: repoRoot,
@@ -190,18 +202,52 @@ try {
         conversationId: ${JSON.stringify(convId || "conv-1")},
         loadState: "ready",
         messages: [
-          { id: "m-1", role: "user", text: "Hello from model" },
+          { id: "m-1", role: "user", text: "Hello from model\\n> [**Docs**](url) \\x60__init__\\x60\\n~~~\\n> literal\\n~~~" },
           { id: "m-2", role: "assistant", text: "Answer from model", timestamp: new Date().toISOString() },
         ],
       },
     }));
     await new Promise((r) => setTimeout(r, 200));
     const turns = Array.from(document.querySelectorAll('[data-turn-id]')).map((el) => el.textContent || "");
-    return { count: turns.length, hasUser: turns.some((t) => t.includes("Hello from model")), hasAssistant: turns.some((t) => t.includes("Answer from model")) };
+    return { count: turns.length, hasUser: turns.some((t) => t.includes("Hello from model") && t.includes("> literal")), hasAssistant: turns.some((t) => t.includes("Answer from model")),
+      quote: document.querySelector("[data-message-quote]")?.textContent };
   })()`);
-  if (!transcriptCheck.hasUser || !transcriptCheck.hasAssistant) {
+  if (!transcriptCheck.hasUser || !transcriptCheck.hasAssistant || transcriptCheck.quote !== "Docs __init__") {
     throw new Error("ConversationTranscriptModel render check failed: " + JSON.stringify(transcriptCheck));
   }
+
+  const modelCheck = await cdp.evaluateInPage(`(async () => {
+    const shell = window.__piggyShell;
+    const trigger = document.querySelector("[data-composer] [data-model-picker-trigger]");
+    if (!trigger) throw new Error("missing composer picker");
+    for (let i = 0; i < 60 && !shell.getState().models.length; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const search = (query) => {
+      const field = document.querySelector("[data-composer] [data-model-picker-search]");
+      field.value = query;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return Array.from(document.querySelectorAll("[data-composer] [data-model-option]"), (el) => el.dataset.modelOption);
+    };
+    trigger.click();
+    const grouped = search(" / ... ");
+    const first = search("openrouter/opus46")[0];
+    const crossed = search("openroutersnnt");
+    document.querySelector("[data-model-picker-search]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.dispatchEvent(new CustomEvent("piggy:open-palette"));
+    const command = document.querySelector("#piggy-cmdk-overlay input");
+    command.value = "Change model";
+    command.dispatchEvent(new Event("input"));
+    command.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    const matches = search("codex52");
+    document.querySelector("[data-model-picker-search]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    return { grouped, first, crossed, matches, selected: shell.getState().activeModel };
+  })()`);
+  if (modelCheck.grouped[0] !== "" || modelCheck.first !== "openrouter/anthropic/claude-opus-4.6" ||
+      modelCheck.crossed.length || modelCheck.matches.length !== 1 || modelCheck.selected !== "openai/gpt-5.2-codex") {
+    throw new Error("model ranking failed: " + JSON.stringify(modelCheck));
+  }
+  console.log("MODEL_PICKER_OK", JSON.stringify(modelCheck));
 
   // 2. Navigate to Admin route and verify AdminTree workspace drag-and-drop:
   //    - dragging a child workspace marks self/parent refused and valid target allowed

@@ -229,3 +229,38 @@ func TestPlainText(t *testing.T) {
 		}
 	})
 }
+
+func TestPlainTextLinearTimeCases(t *testing.T) {
+	t.Run("adversarial long input", func(t *testing.T) {
+		words := strings.Repeat("a", 100_000)
+		if got := PlainText("[" + strings.Repeat("`a", 100_000)); got != "["+words {
+			t.Fatalf("unmatched code-span label changed")
+		}
+		ticks := "[" + strings.Repeat("``a`", 100_000)
+		if got := PlainText(ticks); !strings.HasPrefix(got, "[``aaa") {
+			t.Fatalf("unmatched mixed backticks = %.8q", got)
+		}
+		openers := strings.Repeat(" _a", 100_000)
+		if got := PlainText(openers); got != strings.TrimSpace(openers) {
+			t.Fatalf("unmatched emphasis changed")
+		}
+		brackets := strings.Repeat("[", 100_000) + "a](b"
+		if got := PlainText(brackets); got != brackets {
+			t.Fatalf("unmatched link labels changed")
+		}
+	})
+}
+
+func TestPlainTextEqualLengthBacktickRuns(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{"a `` b", "a `` b"},
+		{"`a``b`", "a``b"},
+		{"``a ` b``", "a ` b"},
+		{"[``x`](y)", "[``x`](y)"},
+	}
+	for _, tc := range cases {
+		if got := PlainText(tc.input); got != tc.want {
+			t.Errorf("PlainText(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}

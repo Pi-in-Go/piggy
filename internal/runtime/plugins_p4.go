@@ -3303,6 +3303,198 @@ function escapeHTML(raw: string): string {
 		.replace(/"/g, "&quot;");
 }
 
+// apps/p4/plugins/transcript/quote-text.ts (1b51f64c7). Offsets are UTF-16.
+type MessagePart =
+	| { readonly kind: "text"; readonly text: string; readonly at: number }
+	| { readonly kind: "quote"; readonly text: string; readonly lines: readonly QuotedLine[] };
+
+type QuotedLine = { readonly text: string; readonly at: number };
+
+const FENCE = /^ {0,3}(\x60{3,}|~{3,})/;
+
+function quoteMessageParts(text: string): MessagePart[] {
+	const parts: MessagePart[] = [];
+	let lines: QuotedLine[] = [];
+	let start = 0;
+	let next = 0;
+	let quoting: boolean | undefined;
+	let fence: string | undefined;
+	const close = () => {
+		const whole = lines.map((line) => line.text).join("\n");
+		const joined = whole.trim();
+		if (quoting === true && joined) parts.push({ kind: "quote", text: joined, lines });
+
+		else if (quoting === false && joined)
+			parts.push({ kind: "text", text: joined, at: start + whole.length - whole.trimStart().length });
+		lines = [];
+		start = next;
+	};
+	for (const line of text.split("\n")) {
+		const marker = FENCE.exec(line)?.[1];
+		if (fence === undefined && marker !== undefined) fence = marker;
+		else if (fence !== undefined && marker !== undefined && quoteFenceCloses(marker, fence, line)) fence = undefined;
+		const quoted = fence === undefined && marker === undefined && /^ {0,3}>/.test(line);
+
+		if (quoted !== quoting && (line.trim() !== "" || quoting)) {
+			close();
+			quoting = quoted;
+		}
+		const words = quoted ? line.replace(/^ {0,3}> ?/, "") : line;
+		lines.push({ text: words, at: next + line.length - words.length });
+		next += line.length + 1;
+	}
+	close();
+	return parts;
+}
+
+function quoteFenceCloses(marker: string, opener: string, line: string): boolean {
+	return marker[0] === opener[0] && marker.length >= opener.length && line.trim() === marker;
+}
+
+function quotePlainText(markdown: string): string {
+	const joined = markdown
+		.split("\n")
+		.filter((line) => !FENCE.test(line))
+		.map((line) =>
+			line
+				.replace(/^\s{0,3}#{1,6}\s+/, "")
+				.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "")
+				.replace(/^\s*(?:>\s?)+/, ""),
+		)
+		.join(" ");
+
+	const linked = withLinkLabels(joined);
+	const spans = new CodeSpans(linked);
+	let plain = "";
+	let at = 0;
+	for (let i = 0; i < linked.length; ) {
+		if (linked[i] !== "\x60") {
+			i += 1;
+			continue;
+		}
+		const span = spans.at(i);
+		if (span === undefined) {
+			i += runAt(linked, i);
+			continue;
+		}
+		plain += unemphasized(linked.slice(at, i)) + linked.slice(i + span.ticks, span.end - span.ticks);
+		i = span.end;
+		at = i;
+	}
+	return (plain + unemphasized(linked.slice(at))).replace(/\s+/g, " ").trim();
+}
+
+function withLinkLabels(text: string): string {
+	const spans = new CodeSpans(text);
+	const lastParen = text.lastIndexOf(")");
+		let failedUntil = -1;
+	let out = "";
+	let at = 0;
+	for (let i = 0; i < text.length; ) {
+		const char = text[i];
+		if (char === "\x60") {
+			i = spans.at(i)?.end ?? i + runAt(text, i);
+			continue;
+		}
+		const open = char === "[" ? i : char === "!" && text[i + 1] === "[" ? i + 1 : -1;
+		if (open < 0 || open < failedUntil) {
+			i += 1;
+			continue;
+		}
+		const link = linkAt(text, open, spans, lastParen);
+		if (link.kind === "none") {
+			failedUntil = link.until;
+			i += 1;
+			continue;
+		}
+		out += text.slice(at, i) + text.slice(open + 1, link.labelEnd);
+		i = link.end;
+		at = i;
+	}
+	return out + text.slice(at);
+}
+
+type LinkScan =
+	| { readonly kind: "link"; readonly labelEnd: number; readonly end: number }
+	| { readonly kind: "none"; readonly until: number };
+
+function linkAt(text: string, open: number, spans: CodeSpans, lastParen: number): LinkScan {
+	for (let i = open + 1; i < text.length; ) {
+		const char = text[i];
+		if (char === "\x60") {
+			const span = spans.at(i);
+			if (span === undefined) return { kind: "none", until: i };
+			i = span.end;
+		} else if (char === "]") {
+			if (text[i + 1] !== "(" || lastParen < i + 2) return { kind: "none", until: i };
+			return { kind: "link", labelEnd: i, end: text.indexOf(")", i + 2) + 1 };
+		} else i += 1;
+	}
+	return { kind: "none", until: text.length };
+}
+
+// Index adjacent runs of equal length so each span lookup is constant time.
+class CodeSpans {
+	readonly #ends = new Map<number, { ticks: number; end: number }>();
+	constructor(text: string) {
+		const last = new Map<number, number>();
+		for (let i = text.indexOf("\x60"); i >= 0; ) {
+			const ticks = runAt(text, i);
+			const start = last.get(ticks);
+			if (start !== undefined) this.#ends.set(start, { ticks, end: i + ticks });
+			last.set(ticks, i);
+			i = text.indexOf("\x60", i + ticks);
+		}
+	}
+	at(start: number) { return this.#ends.get(start); }
+}
+
+function runAt(text: string, start: number): number {
+	let end = start;
+	while (text[end] === "\x60") end += 1;
+	return end - start;
+}
+
+function unemphasized(text: string): string {
+
+	return withoutEmphasis(text.replace(/(\*\*|__|~~)(.+?)\1/g, "$2"));
+}
+
+const LINE_END = /[\n\r\u2028\u2029]/;
+
+function withoutEmphasis(text: string): string {
+
+	const closer = new Int32Array(text.length + 1).fill(-1);
+	for (let k = text.length - 1; k >= 0; k -= 1) {
+		if (closesAt(text, k)) closer[k] = k;
+		else if (!LINE_END.test(text[k]!)) closer[k] = closer[k + 1]!;
+	}
+	let out = "";
+	let at = 0;
+	for (let i = 0; i < text.length; ) {
+		const marker = i === 0 && isMarker(text[0]) ? 0 : !/[\w*]/.test(text[i]!) && isMarker(text[i + 1]) ? i + 1 : -1;
+		const first = text[marker + 1];
+		const end = marker < 0 || first === undefined || /\s/.test(first) ? -1 : (closer[marker + 2] ?? -1);
+		if (end < 0) {
+			i += 1;
+			continue;
+		}
+		out += text.slice(at, marker) + text.slice(marker + 1, end);
+		i = end + 1;
+		at = i;
+	}
+	return out + text.slice(at);
+}
+
+function closesAt(text: string, k: number): boolean {
+	const after = text[k + 1];
+	return isMarker(text[k]) && k > 0 && !/\s/.test(text[k - 1]!) && (after === undefined || !/[\w*]/.test(after));
+}
+
+function isMarker(char: string | undefined): boolean {
+	return char === "*" || char === "_";
+}
+
 function renderBasicMarkdown(text: string): string {
 	const normalized = text.replace(/\r\n/g, "\n");
 	const codeBlocks: string[] = [];
@@ -5188,28 +5380,19 @@ export default defineFacet(() => {
 						"padding:8px 14px;border-radius:14px 14px 4px 14px;" +
 						"background:var(--bg-hover);border:1px solid var(--border);" +
 						"color:var(--text);font-size:16px;line-height:24px;word-break:break-word;display:flex;flex-direction:column;gap:2px;";
-					// Upstream quote-text.ts: split leading > quote lines into styled quote reference
-					const rawLines = turn.text.split("\n");
-					let qi = 0;
-					const quoteLines: string[] = [];
-					while (qi < rawLines.length && /^ {0,3}>/.test(rawLines[qi])) {
-						quoteLines.push(rawLines[qi].replace(/^ {0,3}> ?/, ""));
-						qi++;
-					}
-					while (qi < rawLines.length && rawLines[qi].trim() === "") qi++;
-					if (quoteLines.length > 0) {
-						const qEl = document.createElement("blockquote");
-						qEl.className = "pg-user-quote";
-						qEl.dataset.messageQuote = "";
-						qEl.textContent = quoteLines.join(" ").replace(/\s+/g, " ").trim();
-						bubble.append(qEl);
-					}
-					const bodyText = quoteLines.length > 0 ? rawLines.slice(qi).join("\n") : turn.text;
-					if (bodyText) {
-						const body = document.createElement("p");
-						body.style.cssText = "margin:0;white-space:pre-wrap;";
-						body.textContent = bodyText;
-						bubble.append(body);
+					for (const part of quoteMessageParts(turn.text)) {
+						if (part.kind === "quote") {
+							const quote = document.createElement("blockquote");
+							quote.className = "pg-user-quote";
+							quote.dataset.messageQuote = "";
+							quote.textContent = quotePlainText(part.text);
+							bubble.append(quote);
+						} else {
+							const body = document.createElement("p");
+							body.style.cssText = "margin:0;white-space:pre-wrap;";
+							body.textContent = part.text;
+							bubble.append(body);
+						}
 					}
 					if (Array.isArray(turn.images) && turn.images.length > 0) {
 						const grid = createTranscriptImageGrid(turn.images);
@@ -6138,6 +6321,7 @@ export default defineFacet(() => {
 			modelLabel.style.cssText = "font-size:11.5px;color:var(--text-muted);font-weight:600;flex-shrink:0;";
 
 			const modelPicker = createSearchableModelPicker({
+				fuzzy: true,
 				onSelect(val: string) {
 					if (sh && typeof sh.setModel === "function") {
 						sh.setModel(val);
@@ -6152,6 +6336,11 @@ export default defineFacet(() => {
 					const isCoarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 					if (!isCoarse) textarea.focus();
 				},
+			});
+
+			const removeChangeModel = sh.registerPaletteAction({
+				id: "change-model", label: "Change model…", category: "Session",
+				run: () => modelPicker.open(),
 			});
 
 			const harnessWrap = document.createElement("div");
@@ -6360,7 +6549,7 @@ export default defineFacet(() => {
 				if (md.length > 200 || lines > 3) {
 					const id = "quote:" + key;
 					if (!chips.some((c) => c.id === id)) {
-						const plain = md.replace(/[#>*_~]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+						const plain = quotePlainText(md).slice(0, 120);
 						chips.push({ kind: "quote", id, label: "Quoted response: " + plain, text: md });
 						renderChips();
 						syncControls();
@@ -6580,6 +6769,7 @@ export default defineFacet(() => {
 			el.append(wrap);
 			return () => {
 				closeAc();
+				removeChangeModel();
 				modelPicker.dispose();
 				window.removeEventListener("piggy:composer-quote", onComposerQuote);
 				if (draftTimer !== null) {

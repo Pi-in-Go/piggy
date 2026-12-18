@@ -7,8 +7,8 @@ package transcript
 
 import (
 	"regexp"
+	"slices"
 	"strings"
-	"unicode/utf16"
 )
 
 // MessagePart is a message's text in its parts, in order: its own words (with where they start in the text: At), or
@@ -152,6 +152,7 @@ func PlainText(markdown string) string {
 	// Links first, read past the code spans (a span in a label stays in it, a link written inside a span stays code),
 	// then the line in code spans and text: only the text loses its emphasis.
 	linked := replaceLinks(joined)
+	spans := newCodeSpans(linked)
 	var plain strings.Builder
 	at := 0
 	for i := 0; i < len(linked); {
@@ -159,15 +160,16 @@ func PlainText(markdown string) string {
 			i++
 			continue
 		}
-		cs, ok := firstCodeSpan(linked, i)
+		end, ok := spans[i]
 		if !ok {
-			i++
+			i += backtickRun(linked, i)
 			continue
 		}
+		n := backtickRun(linked, i)
 		plain.WriteString(unemphasized(linked[at:i]))
-		plain.WriteString(string(linked[cs.contentStart:cs.contentEnd]))
-		at = cs.end
-		i = cs.end
+		plain.WriteString(string(linked[i+n : end-n]))
+		at = end
+		i = end
 	}
 	plain.WriteString(unemphasized(linked[at:]))
 	return jsTrim(collapseSpace(plain.String()))
@@ -190,9 +192,6 @@ func collapseSpace(s string) string {
 	return b.String()
 }
 
-// codeSpanMatch is a code span at a position: a run of backticks, its words, the same run.
-type codeSpanMatch struct{ contentStart, contentEnd, end int }
-
 func backtickRun(text []rune, i int) int {
 	n := 0
 	for i+n < len(text) && text[i+n] == '`' {
@@ -201,99 +200,105 @@ func backtickRun(text []rune, i int) int {
 	return n
 }
 
-func hasTicks(text []rune, j, n int) bool {
-	if j+n > len(text) {
-		return false
-	}
-	for k := 0; k < n; k++ {
-		if text[j+k] != '`' {
-			return false
-		}
-	}
-	return true
-}
+// Index consecutive whole runs of equal length. A failed label and the
+// outer scanner can then skip the same code span without searching twice.
+type codeSpans map[int]int
 
-// codeSpansAt calls try with each way a code span can match at i, in the order a backtracking engine finds them
-// (the run of backticks shortest last, its closing the nearest first), until try returns true.
-func codeSpansAt(text []rune, i int, try func(codeSpanMatch) bool) bool {
-	run := backtickRun(text, i)
-	for n := run; n >= 1; n-- {
-		for j := i + n; j+n <= len(text); j++ {
-			if hasTicks(text, j, n) && try(codeSpanMatch{contentStart: i + n, contentEnd: j, end: j + n}) {
-				return true
-			}
+func newCodeSpans(text []rune) codeSpans {
+	var spans codeSpans
+	var last map[int]int
+	for i := 0; i < len(text); {
+		if text[i] != '`' {
+			i++
+			continue
 		}
+		n := backtickRun(text, i)
+		if last == nil {
+			last = make(map[int]int)
+			spans = make(codeSpans)
+		}
+		if start, ok := last[n]; ok {
+			spans[start] = i + n
+		}
+		last[n] = i
+		i += n
 	}
-	return false
-}
-
-func firstCodeSpan(text []rune, i int) (codeSpanMatch, bool) {
-	var found codeSpanMatch
-	ok := codeSpansAt(text, i, func(m codeSpanMatch) bool { found = m; return true })
-	return found, ok
+	return spans
 }
 
 // replaceLinks replaces each link or image with its label, leaving code spans whole.
 func replaceLinks(text []rune) []rune {
-	out := make([]rune, 0, len(text))
+	if !slices.Contains(text, '[') {
+		return text
+	}
+	lastParen := -1
+	for i := len(text) - 1; i >= 0; i-- {
+		if text[i] == ')' {
+			lastParen = i
+			break
+		}
+	}
+	if lastParen < 0 {
+		return text
+	}
+	spans := newCodeSpans(text)
+	out := text[:0]
+	at, failedUntil := 0, -1
 	for i := 0; i < len(text); {
 		if text[i] == '`' {
-			if cs, ok := firstCodeSpan(text, i); ok {
-				out = append(out, text[i:cs.end]...)
-				i = cs.end
-				continue
+			if end, ok := spans[i]; ok {
+				i = end
+			} else {
+				i += backtickRun(text, i)
 			}
-		} else if label, end, ok := linkAt(text, i); ok {
-			out = append(out, label...)
-			i = end
 			continue
 		}
-		out = append(out, text[i])
-		i++
+		open := -1
+		if text[i] == '[' {
+			open = i
+		} else if text[i] == '!' && i+1 < len(text) && text[i+1] == '[' {
+			open = i + 1
+		}
+		if open < 0 || open < failedUntil {
+			i++
+			continue
+		}
+		labelEnd, end, until, ok := linkAt(text, open, spans, lastParen)
+		if !ok {
+			failedUntil = until
+			i++
+			continue
+		}
+		out = append(out, text[at:i]...)
+		out = append(out, text[open+1:labelEnd]...)
+		i, at = end, end
 	}
-	return out
+	return append(out, text[at:]...)
 }
 
-// linkAt matches `!?[label](target)` at i, whose label holds any characters but `]` and backtick, or code spans.
-func linkAt(text []rune, i int) (label []rune, end int, ok bool) {
-	p := i
-	if p < len(text) && text[p] == '!' {
-		p++
-	}
-	if p >= len(text) || text[p] != '[' {
-		return nil, 0, false
-	}
-	labelStart := p + 1
-	var labelEnd int
-	var tail func(pos int) bool
-	tail = func(pos int) bool {
-		if pos+1 < len(text) && text[pos] == ']' && text[pos+1] == '(' {
-			for q := pos + 2; q < len(text); q++ {
+func linkAt(text []rune, open int, spans codeSpans, lastParen int) (labelEnd, end, until int, ok bool) {
+	for i := open + 1; i < len(text); {
+		switch text[i] {
+		case '`':
+			spanEnd, found := spans[i]
+			if !found {
+				return 0, 0, i, false
+			}
+			i = spanEnd
+		case ']':
+			if i+1 >= len(text) || text[i+1] != '(' || lastParen < i+2 {
+				return 0, 0, i, false
+			}
+			for q := i + 2; q < len(text); q++ {
 				if text[q] == ')' {
-					labelEnd, end = pos, q+1
-					return true
+					return i, q + 1, 0, true
 				}
 			}
+		default:
+			i++
 		}
-		return false
 	}
-	var items func(pos int) bool
-	items = func(pos int) bool {
-		if pos < len(text) && text[pos] != ']' && text[pos] != '`' {
-			if items(pos + 1) {
-				return true
-			}
-		} else if pos < len(text) && text[pos] == '`' {
-			if codeSpansAt(text, pos, func(m codeSpanMatch) bool { return items(m.end) }) {
-				return true
-			}
-		}
-		return tail(pos)
-	}
-	if !items(labelStart) {
-		return nil, 0, false
-	}
-	return text[labelStart:labelEnd], end, true
+	return 0, 0, len(text), false
 }
 
 func isLineTerminator(r rune) bool { return r == '\n' || r == '\r' || r == 0x2028 || r == 0x2029 }
@@ -302,95 +307,76 @@ func isWordRune(r rune) bool {
 	return r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 }
 
-// unemphasized is text without the markers of emphasis.
+// Both passes compact their input in place, never writing ahead of the scanner.
 func unemphasized(text []rune) string {
-	return string(singleEmphasis([]rune(pairedEmphasis(text))))
+	if !slices.ContainsFunc(text, func(r rune) bool { return r == '*' || r == '_' || r == '~' }) {
+		return string(text)
+	}
+	return string(singleEmphasis(pairedEmphasis(text)))
 }
 
-// pairedEmphasis: /(\*\*|__|~~)(.+?)\1/g replaced by $2.
-func pairedEmphasis(text []rune) string {
-	var out []rune
+// pairedEmphasis removes paired strong and strike markers, stopping at line ends.
+func pairedEmphasis(text []rune) []rune {
+	out := text[:0]
 	for i := 0; i < len(text); {
 		if i+1 < len(text) && text[i] == text[i+1] && (text[i] == '*' || text[i] == '_' || text[i] == '~') {
 			m := text[i]
-			matched := false
-			for j := i + 3; j+1 < len(text) || j+1 == len(text)-0 && false; j++ {
+			for j := i + 3; j+1 < len(text); j++ {
 				if isLineTerminator(text[j-1]) {
 					break
 				}
-				if text[j] == m && j+1 < len(text) && text[j+1] == m {
+				if text[j] == m && text[j+1] == m {
 					out = append(out, text[i+2:j]...)
 					i = j + 2
-					matched = true
-					break
+					goto next
 				}
 			}
-			if matched {
-				continue
-			}
 		}
 		out = append(out, text[i])
 		i++
-	}
-	return string(out)
-}
-
-// singleEmphasis: /(^|[^\w*])[*_](?!\s)(.+?)(?<!\s)[*_](?=[^\w*]|$)/g replaced by $1$2.
-func singleEmphasis(text []rune) []rune {
-	var out []rune
-	for i := 0; i < len(text); {
-		if prefix, end, ok := singleEmphasisAt(text, i); ok {
-			out = append(out, prefix...)
-			out = append(out, end.content...)
-			i = end.next
-			continue
-		}
-		out = append(out, text[i])
-		i++
+	next:
 	}
 	return out
 }
 
-type emphasisEnd struct {
-	content []rune
-	next    int
+func singleEmphasis(text []rune) []rune {
+	closer := make([]int, len(text)+1)
+	closer[len(text)] = -1
+	for i := len(text) - 1; i >= 0; i-- {
+		closer[i] = -1
+		if singleClose(text, i) {
+			closer[i] = i
+		} else if !isLineTerminator(text[i]) {
+			closer[i] = closer[i+1]
+		}
+	}
+	out := text[:0]
+	at := 0
+	for i := 0; i < len(text); {
+		marker := -1
+		if i == 0 && (text[0] == '*' || text[0] == '_') {
+			marker = 0
+		} else if !isWordRune(text[i]) && text[i] != '*' && i+1 < len(text) && (text[i+1] == '*' || text[i+1] == '_') {
+			marker = i + 1
+		}
+		end := -1
+		if marker >= 0 && marker+1 < len(text) && !jsSpace(text[marker+1]) {
+			end = closer[marker+2]
+		}
+		if end < 0 {
+			i++
+			continue
+		}
+		out = append(out, text[at:marker]...)
+		out = append(out, text[marker+1:end]...)
+		i, at = end+1, end+1
+	}
+	return append(out, text[at:]...)
 }
 
-func singleEmphasisAt(text []rune, i int) (prefix []rune, end emphasisEnd, ok bool) {
-	body := func(open int) (emphasisEnd, bool) {
-		// text[open] is the opening marker.
-		if open >= len(text) || (text[open] != '*' && text[open] != '_') {
-			return emphasisEnd{}, false
-		}
-		a := open + 1
-		if a < len(text) && jsSpace(text[a]) {
-			return emphasisEnd{}, false
-		}
-		for k := a + 1; k < len(text); k++ {
-			if isLineTerminator(text[k-1]) {
-				return emphasisEnd{}, false
-			}
-			if (text[k] == '*' || text[k] == '_') && !jsSpace(text[k-1]) {
-				after := k + 1
-				if after == len(text) || !(isWordRune(text[after]) || text[after] == '*') {
-					return emphasisEnd{content: text[a:k], next: after}, true
-				}
-			}
-		}
-		return emphasisEnd{}, false
+func singleClose(text []rune, k int) bool {
+	if k == 0 || (text[k] != '*' && text[k] != '_') || jsSpace(text[k-1]) {
+		return false
 	}
-	if i == 0 {
-		if e, ok := body(0); ok {
-			return nil, e, true
-		}
-	}
-	if i < len(text) && !isWordRune(text[i]) && text[i] != '*' {
-		if e, ok := body(i + 1); ok {
-			return text[i : i+1], e, true
-		}
-	}
-	return nil, emphasisEnd{}, false
+	return k+1 == len(text) || !(isWordRune(text[k+1]) || text[k+1] == '*')
 }
-
-// compile-time use of utf16 for documentation of the unit convention.
-var _ = utf16.IsSurrogate

@@ -38,6 +38,12 @@ type workerQueue struct {
 	worker  *WorkerProcess
 	forking chan *WorkerProcess
 	failed  string
+
+	// Under mu: one timer, first for recovery, then for idle history expiry.
+	timer        *time.Timer
+	lastFailure  time.Time
+	lastRecovery time.Time
+	delay        time.Duration
 }
 
 // LocalRunner implements base.WorkerRunner on the local machine
@@ -100,7 +106,9 @@ func (r *LocalRunner) Start(address contracts.Address, ctx context.Context) (bas
 	prev := q.worker
 	q.mu.Unlock()
 	if prev != nil {
-		prev.Gone()
+		// The exit observer and this waiter wake together. Record the crash
+		// before testing the latch, whichever goroutine wins.
+		r.exited(q, prev, prev.Gone())
 	}
 
 	q.mu.Lock()
@@ -354,14 +362,15 @@ func (r *LocalRunner) Reload(ctx context.Context) (base.WorkerReloadResult, erro
 	for _, q := range queues {
 		q.mu.Lock()
 		hasFailed := q.failed != ""
-		sess := q.session
-		q.mu.Unlock()
-		if !hasFailed {
-			continue
+		if hasFailed {
+			q.resetFailure()
 		}
-		r.clearFailure(sess)
-		if rt.Sessions != nil {
-			rt.Sessions.Recover(base.SessionAddress(sess))
+		q.mu.Unlock()
+		if hasFailed {
+			r.forget(q)
+			if rt.Sessions != nil {
+				rt.Sessions.Recover(base.SessionAddress(q.session))
+			}
 		}
 	}
 
@@ -411,6 +420,9 @@ func (r *LocalRunner) Close() error {
 	r.closing = true
 	queues := make([]*workerQueue, 0, len(r.queues))
 	for _, q := range r.queues {
+		q.mu.Lock()
+		q.cancelTimer()
+		q.mu.Unlock()
 		queues = append(queues, q)
 	}
 	r.mu.Unlock()
@@ -429,6 +441,16 @@ func (r *LocalRunner) Close() error {
 			q.mu.Unlock()
 			if w != nil {
 				w.Stop()
+			}
+			// A fork can have passed its closing check but not published
+			// its worker yet. Wait behind it, after unblocking any waiter.
+			q.opMu.Lock()
+			q.mu.Lock()
+			next := q.worker
+			q.mu.Unlock()
+			q.opMu.Unlock()
+			if next != nil && next != w {
+				next.Stop()
 			}
 		}(q)
 	}
@@ -479,20 +501,100 @@ func (r *LocalRunner) fork(q *workerQueue, ctx context.Context) (*WorkerProcess,
 	q.worker = wp
 	q.mu.Unlock()
 
-	go func() {
-		exit := wp.Gone()
-		q.mu.Lock()
-		if q.worker == wp {
-			q.worker = nil
+	go func() { r.exited(q, wp, wp.Gone()) }()
+	return wp, nil
+}
+
+const (
+	maxBackoff    = 10 * time.Minute
+	failureWindow = time.Hour
+	linkWindow    = time.Minute
+)
+
+func (r *LocalRunner) exited(q *workerQueue, wp *WorkerProcess, exit Exit) {
+	r.mu.Lock()
+	q.mu.Lock()
+	if q.worker == wp {
+		q.worker = nil
+		if exit.Kind != ExitClean && !r.closing {
+			q.cancelTimer()
+			now := time.Now()
+			if exit.Kind == ExitLost && now.Sub(q.lastRecovery) >= linkWindow {
+				// A held route already resolves after a dropped link. Only
+				// repeats inside a minute need the crash backoff.
+				q.lastRecovery = now
+				r.arm(q, linkWindow)
+			} else {
+				q.failed = exit.Reason
+				if exit.Kind == ExitLost {
+					q.failed += " again within 60 s of the last"
+				}
+				if q.delay == 0 || now.Sub(q.lastFailure) >= failureWindow {
+					q.delay = time.Second
+				} else {
+					q.delay = min(2*q.delay, maxBackoff)
+				}
+				q.lastFailure = now
+				r.arm(q, q.delay)
+			}
 		}
-		if exit.Kind == ExitCrash {
-			q.failed = exit.Reason
+	}
+	q.mu.Unlock()
+	r.mu.Unlock()
+	r.forget(q)
+}
+
+// Called under both locks. Timer identity rejects callbacks already queued
+// when Stop loses the race with expiry, even after another crash.
+func (r *LocalRunner) arm(q *workerQueue, delay time.Duration) {
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		r.mu.Lock()
+		q.mu.Lock()
+		if r.closing || r.queues[q.session] != q || q.timer != timer {
+			q.mu.Unlock()
+			r.mu.Unlock()
+			return
+		}
+		q.timer = nil
+		recoverRoute := q.failed != ""
+		if recoverRoute {
+			q.failed = ""
+			q.lastRecovery = time.Now()
+			r.arm(q, linkWindow)
+		} else {
+			// Forget idle queues after a minute. A live worker still
+			// carries its failure count until the hour rolls over.
+			q.lastRecovery = time.Time{}
 		}
 		q.mu.Unlock()
-		r.forget(q)
-	}()
+		r.mu.Unlock()
+		// Resolving can re-enter Start. Recover, unlike Retry, never
+		// unsuspends a route that a holder explicitly stopped.
+		if recoverRoute {
+			if sessions := r.runtime().Sessions; sessions != nil {
+				sessions.Recover(base.SessionAddress(q.session))
+			}
+		} else {
+			r.forget(q)
+		}
+	})
+	q.timer = timer
+}
 
-	return wp, nil
+func (q *workerQueue) cancelTimer() {
+	if q.timer != nil {
+		q.timer.Stop()
+		q.timer = nil
+	}
+}
+
+func (q *workerQueue) resetFailure() {
+	q.cancelTimer()
+	q.failed = ""
+	q.delay = 0
+	q.lastFailure = time.Time{}
+	q.lastRecovery = time.Time{}
 }
 
 func (r *LocalRunner) clearFailure(session base.SessionId) {
@@ -503,7 +605,7 @@ func (r *LocalRunner) clearFailure(session base.SessionId) {
 		return
 	}
 	q.mu.Lock()
-	q.failed = ""
+	q.resetFailure()
 	q.mu.Unlock()
 	r.forget(q)
 }
@@ -529,7 +631,7 @@ func (r *LocalRunner) forget(q *workerQueue) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	q.mu.Lock()
-	empty := q.pending == 0 && q.worker == nil && q.failed == ""
+	empty := q.pending == 0 && q.worker == nil && q.failed == "" && q.timer == nil
 	q.mu.Unlock()
 	if empty && r.queues[q.session] == q {
 		delete(r.queues, q.session)

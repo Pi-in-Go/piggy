@@ -124,6 +124,22 @@ def find_package_tests(pkg_dir: str, cache: dict[str, list[tuple[str, str]]]) ->
     return tests
 
 
+# Several upstream helpers share a browser module. Cite the implementation
+# token and its corresponding server boundary rather than an arbitrary test
+# in the server package. Browser behavior is exercised by the Chromium job.
+TERMINAL_PROOFS = {
+    "contract.web.ts": ("TerminalsPane", "handleClassicJS", "TestFallbackIndexSecurityHeaders"),
+    "keyboard-input.ts": ("typedChange", "encodeEdit", "TestTerminalCellEdits"),
+    "list-width.ts": ("bindListWidth", "resizeBoth", "TestTerminalCellStream"),
+    "pane-controls.ts": ("bindPane", "handleTerminalSubroute", "TestTerminalPTYLifecycle"),
+    "pointer-input.ts": ("function mouse", "EncodeMouse", "TestGhosttyMouseReports"),
+    "row-drawing.ts": ("drawRow", "cellFrame", "TestTerminalCellStream"),
+    "screen.ts": ("class Screen", "cellFrame", "TestTerminalCellStream"),
+    "selection-hold.ts": ("function selected", "cellInput", "TestTerminalCellStream"),
+    "session-location.ts": ("sessionWhere", "resolveTerminalCWD", "TestTerminalPTYLifecycle"),
+}
+
+
 def category_of(upstream_path: str) -> str:
     parts = upstream_path.split("/")
     if len(parts) >= 4 and parts[2] == "plugins":
@@ -216,18 +232,21 @@ def main() -> int:
                 code_refs = []
                 unit_tests = []
                 seen_tests = set()
+                terminal = TERMINAL_PROOFS.get(name) if cat == "plugins/terminals" else None
                 for t in targets:
                     if t.endswith(".go"):
-                        sym = first_go_symbol(t)
+                        sym = terminal[1] if terminal else first_go_symbol(t)
                         if sym:
                             code_refs.append({"file": t, "symbol": sym})
                         for tf, tfn in find_package_tests(os.path.dirname(t), test_cache):
+                            if terminal and tfn != terminal[2]:
+                                continue
                             if (tf, tfn) not in seen_tests:
                                 seen_tests.add((tf, tfn))
                                 unit_tests.append({"file": tf, "symbol": tfn})
                                 break
                     else:
-                        code_refs.append({"file": t, "symbol": os.path.splitext(name)[0]})
+                        code_refs.append({"file": t, "symbol": terminal[0] if terminal else os.path.splitext(name)[0]})
                 if not code_refs:
                     errors.append(f"could not resolve Go symbol for PORTED row {upstream}: {targets}")
                 if not unit_tests:

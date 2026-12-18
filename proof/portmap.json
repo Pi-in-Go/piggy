@@ -10473,8 +10473,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/contract.web.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-pane.js",
+          "symbol": "TerminalsPane"
+        },
+        {
+          "file": "internal/server/server.go",
+          "symbol": "handleClassicJS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/server_test.go",
+          "symbol": "TestFallbackIndexSecurityHeaders"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/empty-pane.tsx",
@@ -10543,8 +10558,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/keyboard-input.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-input.js",
+          "symbol": "typedChange"
+        },
+        {
+          "file": "internal/server/terminal_cells.go",
+          "symbol": "encodeEdit"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_cells_test.go",
+          "symbol": "TestTerminalCellEdits"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/keys.ts",
@@ -10564,8 +10594,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/list-width.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-pane.js",
+          "symbol": "bindListWidth"
+        },
+        {
+          "file": "internal/server/terminal_cells.go",
+          "symbol": "resizeBoth"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_cells_test.go",
+          "symbol": "TestTerminalCellStream"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/location-words.ts",
@@ -10712,8 +10757,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/pane-controls.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-pane.js",
+          "symbol": "bindPane"
+        },
+        {
+          "file": "internal/server/terminal.go",
+          "symbol": "handleTerminalSubroute"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_test.go",
+          "symbol": "TestTerminalPTYLifecycle"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/plain-text.ts",
@@ -10749,13 +10809,43 @@
     },
     {
       "id": "apps/p4/plugins/terminals/pointer-input.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-input.js",
+          "symbol": "function mouse"
+        },
+        {
+          "file": "internal/terminals/terminal_mouse.go",
+          "symbol": "EncodeMouse"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/terminals/terminal_mouse_test.go",
+          "symbol": "TestGhosttyMouseReports"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/row-drawing.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-screen.js",
+          "symbol": "drawRow"
+        },
+        {
+          "file": "internal/server/terminal_cells.go",
+          "symbol": "cellFrame"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_cells_test.go",
+          "symbol": "TestTerminalCellStream"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/running.ts",
@@ -10799,13 +10889,43 @@
     },
     {
       "id": "apps/p4/plugins/terminals/screen.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-screen.js",
+          "symbol": "class Screen"
+        },
+        {
+          "file": "internal/server/terminal_cells.go",
+          "symbol": "cellFrame"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_cells_test.go",
+          "symbol": "TestTerminalCellStream"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/selection-hold.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-input.js",
+          "symbol": "function selected"
+        },
+        {
+          "file": "internal/server/terminal_cells.go",
+          "symbol": "cellInput"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_cells_test.go",
+          "symbol": "TestTerminalCellStream"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/server.ts",
@@ -10814,8 +10934,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/session-location.ts",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/server/static/terminal-pane.js",
+          "symbol": "sessionWhere"
+        },
+        {
+          "file": "internal/server/terminal.go",
+          "symbol": "resolveTerminalCWD"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/server/terminal_test.go",
+          "symbol": "TestTerminalPTYLifecycle"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/socket-protocol.ts",

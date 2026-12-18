@@ -78,7 +78,74 @@ type cellInput struct {
 	Type              string
 	Cols, Rows, Delta int
 	Key               terminals.KeyInput
-	Text              string
+	Mouse             terminals.MouseInput
+	Text, Scheme      string
+	Deleted           int
+	Hold              bool
+}
+
+type cellFrame struct {
+	terminals.Frame
+	Scrollbar       terminals.Scrollbar
+	MouseTracking   bool
+	AlternateScroll bool
+}
+
+// An input-method correction replaces a suffix with text or a modified key.
+// Queue it as one PTY write, never as paste or as one write per deletion.
+func (msg *cellInput) encodeEdit(vt terminals.VtTerminal) []byte {
+	if msg.Deleted < 0 || msg.Deleted > 4096 {
+		return nil
+	}
+	var key []byte
+	text := msg.Text
+	if msg.Type == "key" {
+		var ok bool
+		key, ok = vt.EncodeKey(msg.Key)
+		if !ok {
+			return nil
+		}
+		text = ""
+	}
+	if msg.Deleted == 0 {
+		if key != nil {
+			return key
+		}
+		return []byte(text)
+	}
+	backspace, ok := vt.EncodeKey(terminals.KeyInput{Code: "Backspace", Key: "Backspace"})
+	if !ok {
+		return nil
+	}
+	b := make([]byte, 0, len(backspace)*msg.Deleted+len(text)+len(key))
+	for range msg.Deleted {
+		b = append(b, backspace...)
+	}
+	b = append(b, key...)
+	return append(b, text...)
+}
+
+// The classic workbench's text and background tokens. Solve each ANSI
+// palette once; the VT copies these colors into its own state.
+var cellColors = sync.OnceValue(func() map[string]*terminals.Colors {
+	colors := func(fg, bg int) *terminals.Colors {
+		p := terminals.NewTerminalPalette(terminals.PageColors{Foreground: fg, Background: bg})
+		return &terminals.Colors{Foreground: p.Foreground, Background: p.Background, Cursor: &p.Cursor, Palette: p.Ansi}
+	}
+	return map[string]*terminals.Colors{
+		terminals.ColorSchemeDark:  colors(0xe8f4f0, 0x101c1a),
+		terminals.ColorSchemeLight: colors(0x18302c, 0xffffff),
+	}
+})
+
+func cellSchemeReport(vt terminals.VtTerminal, scheme string) []byte {
+	if !vt.Mode(2031, false) {
+		return nil
+	}
+	if scheme == terminals.ColorSchemeDark {
+		return []byte("\x1b[?997;1n")
+	}
+	return []byte("\x1b[?997;2n")
 }
 
 func (c *cellStream) run() {
@@ -161,17 +228,17 @@ func (c *cellStream) run() {
 		}
 		replies = append(replies, data...)
 	}
-	palette := terminals.NewTerminalPalette(terminals.DefaultPageColors)
+	scheme := terminals.ColorSchemeDark
 	vt := (terminals.WazeroGhostty{}).NewTerminal(terminals.TerminalOptions{
 		Cols: cols, Rows: rows, Scrollback: 10000, OnReply: reply,
-		ColorScheme: func() string { return string(palette.Scheme) },
-		Colors:      &terminals.Colors{Foreground: palette.Foreground, Background: palette.Background, Cursor: &palette.Cursor, Palette: palette.Ansi},
+		ColorScheme: func() string { return scheme },
+		Colors:      cellColors()[scheme],
 	})
 	defer vt.Free()
 	// Coalesce bursts into one frame. An idle terminal has no timer running.
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	pending, full := true, true
+	pending, full, held := true, true, false
 	for !overflow && vt.Err() == nil {
 		select {
 		case data, ok := <-out:
@@ -203,11 +270,38 @@ func (c *cellStream) run() {
 				full = true
 			case "scroll":
 				vt.Scroll(msg.Delta)
-			case "key":
-				if b, ok := vt.EncodeKey(msg.Key); ok {
-					vt.ScrollBottom()
-					send(b)
+			case "key", "text":
+				b := msg.encodeEdit(vt)
+				if len(b) == 0 {
+					continue
 				}
+				vt.ScrollBottom()
+				send(b)
+			case "mouse":
+				send(terminals.EncodeMouse(vt, msg.Mouse))
+				continue // Only the program's response can change the screen.
+			case "theme":
+				colors := cellColors()[msg.Scheme]
+				if colors == nil || msg.Scheme == scheme {
+					continue
+				}
+				scheme = msg.Scheme
+				vt.SetColors(*colors)
+				send(cellSchemeReport(vt, scheme))
+				full = true
+			case "hold":
+				// Keep consuming output and answering VT queries during
+				// selection, but leave the selected rows untouched.
+				if held == msg.Hold {
+					continue
+				}
+				held = msg.Hold
+				if held {
+					timer.Stop()
+					pending = false
+					continue
+				}
+				full = true
 			case "paste":
 				vt.ScrollBottom()
 				send(vt.EncodePaste(msg.Text))
@@ -221,7 +315,7 @@ func (c *cellStream) run() {
 			pending, full = false, false
 			continue
 		}
-		if !pending {
+		if !held && !pending {
 			timer.Reset(time.Second / 60)
 			pending = true
 		}
@@ -229,7 +323,15 @@ func (c *cellStream) run() {
 }
 
 func (c *cellStream) draw(vt terminals.VtTerminal, full bool) error {
-	frame := vt.Frame(full)
+	frame := cellFrame{
+		Frame:           vt.Frame(full),
+		Scrollbar:       vt.Scrollbar(),
+		MouseTracking:   terminals.UsesWazero(vt) && vt.MouseTracking(),
+		AlternateScroll: vt.AlternateScreen() && vt.Mode(1007, false),
+	}
+	if full {
+		frame.Dirty = "full"
+	}
 	if err := vt.Err(); err != nil {
 		return err
 	}

@@ -1,3 +1,5 @@
+import { bindPane } from './terminal-pane.js';
+
 (() => {
   const params = new URLSearchParams(window.location.search);
   if (params.get('embed') === '1') {
@@ -35,146 +37,7 @@
     localStorage.setItem('piggy-theme', next);
   });
 
-  // The server owns terminal state. Paint only data, never program output
-  // as HTML, CSS, URLs, or executable browser code.
-  const terminal = $('terminalDialog');
-  const grid = $('terminalGrid');
-  const status = $('terminalStatus');
-  const cellW = 9, cellH = 18;
-  const size = () => ({
-    cols: Math.max(2, Math.min(300, Math.floor(grid.clientWidth / cellW))),
-    rows: Math.max(2, Math.min(120, Math.floor(grid.clientHeight / cellH))),
-  });
-  let current = null;
-  function sendTerminal(msg) {
-    if (current?.ws?.readyState !== WebSocket.OPEN) return;
-    const payload = JSON.stringify(msg);
-    if (msg.type === 'paste') {
-      if (new Blob([payload]).size > 1024 * 1024) {
-        status.textContent = 'Paste too large. Paste less than 1 MiB at a time.';
-        return;
-      }
-      status.textContent = 'Terminal';
-    }
-    current.ws.send(payload);
-  }
-
-  function paintFrame(session, frame) {
-    const ctx = grid.getContext('2d');
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(grid.clientWidth * ratio);
-    const height = Math.round(grid.clientHeight * ratio);
-    const rgb = n => '#' + n.toString(16).padStart(6, '0');
-    const dirty = new Set();
-    if (grid.width !== width || grid.height !== height || frame.Dirty === 'full') {
-      grid.width = width;
-      grid.height = height;
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.fillStyle = rgb(frame.Background);
-      ctx.fillRect(0, 0, width, height);
-      for (let y = 0; y < frame.Rows; y++) dirty.add(y);
-    }
-    if (session.cursor) dirty.add(session.cursor.Y);
-    session.cursor = frame.Cursor;
-    if (frame.Cursor) dirty.add(frame.Cursor.Y);
-    for (const row of frame.Changed || []) {
-      session.lines[row.Y] = row.Cells;
-      dirty.add(row.Y);
-    }
-    for (const y of dirty) {
-      if (y >= frame.Rows || !session.lines[y]) continue;
-      const top = y * cellH;
-      session.lines[y].forEach((c, x) => {
-        if (!c.Width) return;
-        const left = x * cellW, w = c.Width * cellW, flags = c.Flags;
-        let fg = c.Fg < 0 ? frame.Foreground : c.Fg;
-        let bg = c.Bg < 0 ? frame.Background : c.Bg;
-        if (flags & 32) [fg, bg] = [bg, fg];
-        const cursor = frame.Cursor;
-        const here = cursor?.X === x && cursor.Y === y;
-        if (here && cursor.Style === 'block') [fg, bg] = [bg, cursor.Color ?? fg];
-        ctx.fillStyle = rgb(bg);
-        ctx.fillRect(left, top, w, cellH);
-        ctx.fillStyle = rgb(fg);
-        if (!(flags & 64)) {
-          ctx.globalAlpha = flags & 4 ? 0.6 : 1;
-          ctx.font = (flags & 2 ? 'italic ' : '') + (flags & 1 ? 'bold ' : '') + '14px monospace';
-          if (c.Text) ctx.fillText(c.Text, left, top + 14, w);
-          if (flags & 8) ctx.fillRect(left, top + 16, w, 1);
-          if (flags & 16) ctx.fillRect(left, top + 9, w, 1);
-          if (flags & 256) ctx.fillRect(left, top, w, 1);
-          ctx.globalAlpha = 1;
-        }
-        if (here) {
-          ctx.fillStyle = ctx.strokeStyle = rgb(cursor.Color ?? fg);
-          if (cursor.Style === 'bar') ctx.fillRect(left, top, 2, cellH);
-          if (cursor.Style === 'underline') ctx.fillRect(left, top + 16, w, 2);
-          if (cursor.Style === 'hollow') ctx.strokeRect(left, top, w, cellH);
-        }
-      });
-    }
-  }
-
-  $('terminalBtn').addEventListener('click', async () => {
-    const session = current = { lines: [] };
-    terminal.showModal();
-    grid.width = 0;
-    status.textContent = 'Connecting…';
-    try {
-      const headers = new Headers({ 'Content-Type': 'application/json' });
-      const token = (localStorage.getItem('p4.sign-in') || '').trim();
-      if (token) headers.set('Authorization', 'Bearer ' + token);
-      const res = await fetch('/api/terminals', {
-        // Default fetch mode preserves Origin under the no-referrer policy.
-        method: 'POST', headers, redirect: 'error', body: JSON.stringify(size()),
-      });
-      const opened = await res.json();
-      if (!res.ok) throw new Error(opened.error || 'Terminal unavailable');
-      if (current !== session) {
-        await fetch('/api/terminals/' + encodeURIComponent(opened.id), { method: 'DELETE', headers, redirect: 'error' });
-        return;
-      }
-      const url = new URL(opened.wsUrl, location.href);
-      if (url.origin !== location.origin) throw new Error('Invalid terminal address');
-      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      url.searchParams.set('format', 'cells');
-      const ws = session.ws = new WebSocket(url);
-      ws.onopen = () => {
-        if (current !== session) return;
-        status.textContent = 'Terminal';
-        grid.focus();
-        sendTerminal({ type: 'resize', ...size() });
-      };
-      ws.onmessage = e => {
-        if (current === session) paintFrame(session, JSON.parse(e.data));
-      };
-      ws.onclose = () => {
-        if (current === session) status.textContent = 'Terminal disconnected';
-      };
-    } catch (err) {
-      if (current === session) status.textContent = err.message;
-    }
-  });
-  terminal.addEventListener('close', () => {
-    current?.ws?.close();
-    current = null;
-  });
-  new ResizeObserver(() => {
-    if (terminal.open) sendTerminal({ type: 'resize', ...size() });
-  }).observe(grid);
-  grid.addEventListener('keydown', e => {
-    if (e.metaKey || (e.ctrlKey && e.code === 'KeyV') || (e.key === 'Tab' && e.shiftKey)) return;
-    e.preventDefault();
-    sendTerminal({ type: 'key', key: { code: e.code, key: e.key, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, repeat: e.repeat } });
-  });
-  grid.addEventListener('paste', e => {
-    e.preventDefault();
-    sendTerminal({ type: 'paste', text: e.clipboardData.getData('text/plain') });
-  });
-  grid.addEventListener('wheel', e => {
-    e.preventDefault();
-    sendTerminal({ type: 'scroll', delta: Math.sign(e.deltaY) * 3 });
-  }, { passive: false });
+  const terminal = bindPane(state);
 
   // Mobile drawers & DockKit collapse
   function closeDrawers() {
@@ -925,6 +788,7 @@
     if (health.cwd && !state.cwd) {
       state.cwd = health.cwd;
     }
+    terminal.ready();
     await Promise.all([loadFleet(), loadSessions(), loadFiles(), loadRuntime()]);
     renderHeader();
   }

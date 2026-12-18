@@ -737,7 +737,7 @@
 {"id": "apps/p4/plugins/terminals/color-levels.ts", "status": "ported", "piglet": "internal/terminals/color_levels.go"}
 {"id": "apps/p4/plugins/terminals/color-space.ts", "status": "ported", "piglet": "internal/terminals/color_space.go"}
 {"id": "apps/p4/plugins/terminals/contract.ts", "status": "ported", "piglet": "internal/terminals/contract.go"}
-{"id": "apps/p4/plugins/terminals/contract.web.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/contract.web.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/server.go"}
 {"id": "apps/p4/plugins/terminals/empty-pane.tsx", "status": "missing", "piglet": null}
 {"id": "apps/p4/plugins/terminals/ghostty-module.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/terminals/ghostty-wasm.ts", "status": "designed-out", "piglet": null}
@@ -745,9 +745,9 @@
 {"id": "apps/p4/plugins/terminals/host.ts", "status": "ported", "piglet": "internal/terminals/host.go, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/kept-tag.ts", "status": "ported", "piglet": "internal/terminals/kept_tag.go"}
 {"id": "apps/p4/plugins/terminals/key-row.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/keyboard-input.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/keyboard-input.ts", "status": "ported", "piglet": "internal/server/static/terminal-input.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/keys.ts", "status": "ported", "piglet": "internal/terminals/keys.go"}
-{"id": "apps/p4/plugins/terminals/list-width.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/list-width.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/location-words.ts", "status": "ported", "piglet": "internal/terminals/location_words.go"}
 {"id": "apps/p4/plugins/terminals/locations.ts", "status": "ported", "piglet": "internal/terminals/locations.go"}
 {"id": "apps/p4/plugins/terminals/machine-terminals-part.tsx", "status": "missing", "piglet": null}
@@ -759,17 +759,17 @@
 {"id": "apps/p4/plugins/terminals/output-wait.ts", "status": "ported", "piglet": "internal/terminals/output_wait.go"}
 {"id": "apps/p4/plugins/terminals/own.ts", "status": "ported", "piglet": "internal/terminals/own.go"}
 {"id": "apps/p4/plugins/terminals/pane-button.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/pane-controls.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/pane-controls.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/plain-text.ts", "status": "ported", "piglet": "internal/terminals/plain_text.go"}
 {"id": "apps/p4/plugins/terminals/plugin.ts", "status": "ported", "piglet": "internal/terminals/contract.go"}
-{"id": "apps/p4/plugins/terminals/pointer-input.ts", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/row-drawing.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/pointer-input.ts", "status": "ported", "piglet": "internal/server/static/terminal-input.js, internal/terminals/terminal_mouse.go"}
+{"id": "apps/p4/plugins/terminals/row-drawing.ts", "status": "ported", "piglet": "internal/server/static/terminal-screen.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/running.ts", "status": "ported", "piglet": "internal/terminals/running.go"}
 {"id": "apps/p4/plugins/terminals/screen-capture.ts", "status": "ported", "piglet": "internal/terminals/screen_capture.go, internal/terminals/vt.go"}
-{"id": "apps/p4/plugins/terminals/screen.ts", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/selection-hold.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/screen.ts", "status": "ported", "piglet": "internal/server/static/terminal-screen.js, internal/server/terminal_cells.go"}
+{"id": "apps/p4/plugins/terminals/selection-hold.ts", "status": "ported", "piglet": "internal/server/static/terminal-input.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/server.ts", "status": "partial", "piglet": "internal/server/terminal.go, internal/server/terminal_cells.go, internal/terminals/tools_server.go"}
-{"id": "apps/p4/plugins/terminals/session-location.ts", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/session-location.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/socket-protocol.ts", "status": "ported", "piglet": "internal/terminals/socket_protocol.go"}
 {"id": "apps/p4/plugins/terminals/store.ts", "status": "ported", "piglet": "internal/terminals/store.go"}
 {"id": "apps/p4/plugins/terminals/terminal-footer.tsx", "status": "missing", "piglet": null}

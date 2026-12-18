@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { terminalE2E } from "./terminal_e2e.mjs";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const chromeBin = process.env.CHROME_BIN || [
@@ -108,7 +109,7 @@ const baseUrl = `http://127.0.0.1:${port}`;
 
 const server = spawn(piggyBin, ["server", "--host", "127.0.0.1", "--port", String(port), "--isolated-root", isolatedRoot, "--cwd", workDir], {
   cwd: workDir,
-  env: { ...process.env, HOME: homeDir },
+  env: { ...process.env, HOME: homeDir, SHELL: "/bin/sh", LANG: "en_US.UTF-8" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let serverLog = "";
@@ -282,6 +283,7 @@ try {
     throw new Error("Expected SubItem parent=FolderA after Undo, got: " + JSON.stringify(dragCheck));
   }
   console.log("E2E_OK", JSON.stringify({ transcriptCheck, dragCheck }));
+  await terminalE2E(cdp, baseUrl, workDir);
 } finally {
   if (cdp) cdp.close();
   if (chrome) { try { chrome.kill("SIGKILL"); } catch {} }

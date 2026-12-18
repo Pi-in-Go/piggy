@@ -35,7 +35,8 @@ This document records intentional architectural and security divergences between
 
 9. **Server-only terminal emulation (3 rows)**
    - `plugins/terminals/{ghostty,ghostty-module,ghostty-wasm}.ts` are JavaScript bindings, a browser loader and a Node plugin-file loader. Strict CSP precludes browser WASM, and neither JS loader is part of the Go runtime. The VT behavior is required: both binaries embed libghostty-vt 1.0.1, run it with wazero on the server and fall back to a lightweight Go emulator if initialization fails.
-   - Classic requests JSON cell frames over the owner-only terminal socket. Existing byte-stream skins remain supported. The browser input, drawing, selection and layout helpers are still tracked separately. No UI view or PiG-blocked subagent row is excluded by this decision.
+   - Classic requests JSON cell frames over the owner-only terminal socket. Existing byte-stream skins remain supported. The browser draws and selects text, forwards keyboard, mouse and touch input, and asks the server to hold frames during selection. No UI view or PiG-blocked subagent row is excluded by this decision.
+   - Classic adapts the nine browser helpers to a dialog. Its session folder is the active session's own working directory or, for a new conversation, the workspace. The connected server is the only PTY machine; new and restarted shells remain subject to workspace containment. Hide keeps sockets open; Kill checks the foreground process group first. The `#~side/pi.terminals.pane/<id>` route can only select a terminal attached to this session in this page. Reload closes the sockets; a link never launches a shell or reuses a ticket.
 
 10. **Isolated `~/.piggy` Storage Root & `piggy eat` Migration (`D681`, `internal/base/`, `internal/cli/eat.go`, `internal/runtime/`)**
     - Upstream `apps/p4` writes instance directories, uploads, global `AGENTS.md`, `mcp.json`, prompts, and skills directly under `~/.pi/p4`.

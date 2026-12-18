@@ -32,7 +32,7 @@ var (
 	Build   = "dev"
 )
 
-//go:embed static/index.html static/classic.css static/classic.js static/logo.png
+//go:embed static/index.html static/classic.css static/classic.js static/terminal-*.js static/logo.png
 var staticFS embed.FS
 
 // Config configures the Piggy HTTP server.
@@ -257,7 +257,9 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/", AudiencePublic, s.handleIndex)
 	s.registerRoute("/classic", AudiencePublic, s.handleClassicIndex)
 	s.registerRoute("/classic.css", AudiencePublic, s.handleClassicCSS)
-	s.registerRoute("/classic.js", AudiencePublic, s.handleClassicJS)
+	for _, script := range []string{"/classic.js", "/terminal-input.js", "/terminal-screen.js", "/terminal-pane.js"} {
+		s.registerRoute(script, AudiencePublic, s.handleClassicJS)
+	}
 	s.registerRoute("/p4", AudiencePublic, s.handleChordWeb)
 	s.registerRoute("/p4/", AudiencePublic, s.handleChordWeb)
 	s.registerRoute("/w/", AudiencePublic, s.handleChordWeb)
@@ -576,7 +578,7 @@ func (s *Server) handleClassicJS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	data, err := staticFS.ReadFile("static/classic.js")
+	data, err := staticFS.ReadFile("static" + r.URL.Path)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -57,9 +57,30 @@
     <dialog id="terminalDialog" aria-labelledby="terminalStatus">
       <div class="terminal-toolbar">
         <strong id="terminalStatus" role="status">Terminal</strong>
-        <form method="dialog"><button class="btn">Close terminal</button></form>
+        <button class="btn" id="terminalNew">New</button>
+        <button class="btn" id="terminalAgain" hidden>Again</button>
+        <button class="btn" id="terminalKill">Kill</button>
+        <form method="dialog"><button class="btn">Hide</button></form>
       </div>
-      <canvas id="terminalGrid" tabindex="0" aria-label="Interactive terminal"></canvas>
+      <div class="terminal-body">
+        <div id="terminalGrid">
+          <canvas aria-hidden="true"></canvas>
+          <div id="terminalRows" role="log" aria-label="Terminal output" aria-live="off"></div>
+          <textarea id="terminalField" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        </div>
+        <div id="terminalSplitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Terminal list width" aria-controls="terminalList"></div>
+        <nav id="terminalList" aria-label="Terminals"></nav>
+      </div>
+      <div class="terminal-keys">
+        <button class="btn" data-mod="ctrl" aria-pressed="false">Ctrl</button>
+        <button class="btn" data-mod="alt" aria-pressed="false">Alt</button>
+        <button class="btn" data-key="Escape">Esc</button>
+        <button class="btn" data-key="Tab">Tab</button>
+        <button class="btn" data-key="ArrowUp">Up</button>
+        <button class="btn" data-key="ArrowDown">Down</button>
+        <button class="btn" data-key="Enter">Enter</button>
+        <span id="terminalLocation"></span>
+      </div>
     </dialog>
 
     <section class="timeline" id="timeline">
@@ -147,6 +168,6 @@
 </div>
 
 
-<script src="/classic.js" defer></script>
+<script type="module" src="/classic.js"></script>
 </body>
 </html>

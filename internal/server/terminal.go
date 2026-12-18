@@ -488,6 +488,12 @@ func (s *Server) handleTerminalSubroute(w http.ResponseWriter, r *http.Request) 
 		if !s.requireMutationGuard(w, r) {
 			return
 		}
+		if r.URL.Query().Get("ifIdle") == "1" {
+			if ts, ok := s.terminals.get(id); ok && ts.pty.busy() {
+				writeJSON(w, http.StatusConflict, map[string]string{"kind": "busy"})
+				return
+			}
+		}
 		if !s.terminals.closeByID(id) {
 			writeJSONError(w, http.StatusNotFound, fmt.Sprintf("terminal %q not found", id))
 			return

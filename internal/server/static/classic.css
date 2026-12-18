@@ -50,12 +50,68 @@
     padding: 0 12px;
     height: 48px;
   }
+  #terminalDialog[open] { display: flex; flex-direction: column; }
+  #terminalDialog [hidden] { display: none; }
+  .terminal-toolbar, .terminal-keys { gap: 6px; flex: none; }
+  #terminalStatus, #terminalLocation {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .terminal-body { display: flex; min-height: 0; flex: 1; }
   #terminalGrid {
-    display: block;
-    width: 100%;
-    height: calc(100% - 48px);
-    background: #141414;
-    outline-offset: -2px;
+    position: relative;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    background: var(--bg);
+    font: 14px/18px var(--mono);
+    font-variant-ligatures: none;
+    touch-action: none;
+  }
+  #terminalGrid:focus-within { outline: 1px solid var(--accent); outline-offset: -1px; }
+  #terminalGrid canvas, #terminalRows { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #terminalGrid canvas { pointer-events: none; }
+  #terminalRows {
+    color: transparent;
+    white-space: pre;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+  #terminalRows > div { height: 18px; }
+  #terminalRows ::selection { color: transparent; background: rgb(70 150 240 / 36%); }
+  .terminal-probe { position: absolute; visibility: hidden; width: 100ch; white-space: pre; }
+  .terminal-cell { display: inline-block; vertical-align: top; overflow: hidden; width: 1ch; }
+  .terminal-wide { width: 2ch; }
+  #terminalField {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 18px;
+    font-size: 16px;
+    resize: none;
+    padding: 0;
+    border: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #terminalField[data-native-menu] { width: 44px; height: 44px; pointer-events: auto; }
+  #terminalSplitter { width: 8px; cursor: col-resize; touch-action: none; background: var(--border); }
+  #terminalSplitter:is(:hover, :focus-visible) { background: var(--accent); }
+  #terminalList { width: 128px; min-width: 56px; max-width: 40%; overflow: auto; padding: 4px; }
+  #terminalList button { width: 100%; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
+  .terminal-keys { display: flex; align-items: center; padding: 8px; overflow-x: auto; }
+  .terminal-keys [aria-pressed="true"], #terminalList [aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+  #terminalLocation { color: var(--text-muted); font: 12px var(--mono); text-align: right; }
+  @media (max-width: 600px) {
+    #terminalDialog { width: 98vw; }
+    .terminal-toolbar { padding: 0 4px; }
+    #terminalDialog .btn { padding: 6px; flex-shrink: 0; }
+    #terminalList { max-width: 24%; }
+    #terminalLocation { min-width: 12ch; }
   }
 
   @media (prefers-color-scheme: light) {

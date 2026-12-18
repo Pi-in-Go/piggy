@@ -129,21 +129,24 @@ func (WazeroGhostty) NewTerminal(opts TerminalOptions) VtTerminal {
 func UsesWazero(v VtTerminal) bool { _, ok := v.(*wasmVT); return ok }
 
 type wasmVT struct {
-	mu                  sync.Mutex
-	ctx                 context.Context
-	guest, bridge       api.Module
-	mem                 api.Memory
-	funcs               map[string]api.Function
-	stack               [6]uint64
-	err                 error
-	cols, rows          int
-	handle, scratch     uint32
-	render, iter, cells uint32
-	encoder, event      uint32
-	reply               func([]byte)
-	schemeOf            func() string
-	scheme              string
-	replies             [][]byte
+	mu                       sync.Mutex
+	ctx                      context.Context
+	guest, bridge            api.Module
+	mem                      api.Memory
+	funcs                    map[string]api.Function
+	stack                    [6]uint64
+	err                      error
+	cols, rows               int
+	handle, scratch          uint32
+	render, iter, cells      uint32
+	encoder, event           uint32
+	mouseEncoder, mouseEvent uint32
+	mouseSize                [4]uint32
+	mouseModesDirty          bool
+	reply                    func([]byte)
+	schemeOf                 func() string
+	scheme                   string
+	replies                  [][]byte
 }
 
 func newWasmVT(opts TerminalOptions) (*wasmVT, error) {
@@ -285,6 +288,7 @@ func (t *wasmVT) Write(data []byte) {
 	if t.err == nil {
 		t.mem.Write(ptr, data)
 		t.call("terminal_vt_write", t.handle, ptr, n)
+		t.mouseModesDirty = true
 	}
 	if n > 1024 {
 		t.call("wasm_free", ptr, n)
@@ -356,6 +360,9 @@ func (t *wasmVT) AlternateScreen() bool {
 func (t *wasmVT) MouseTracking() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.mouseTracking()
+}
+func (t *wasmVT) mouseTracking() bool {
 	return t.get(11) && t.flag(0)
 }
 func (t *wasmVT) Title() string {

@@ -10,7 +10,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 ## Summary
 
 - **Total upstream `apps/p4` non-test files (`v1.10.0`):** 1193
-- **Status breakdown:** `✅` 848 · `🟡` 56 · `⬜` 129 · `n/a` 160
+- **Status breakdown:** `✅` 857 · `🟡` 56 · `⬜` 120 · `n/a` 160
 
 ## `apps/p4/bench/`
 
@@ -895,7 +895,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/color-levels.ts` | `internal/terminals/color_levels.go` | ✅ |
 | `apps/p4/plugins/terminals/color-space.ts` | `internal/terminals/color_space.go` | ✅ |
 | `apps/p4/plugins/terminals/contract.ts` | `internal/terminals/contract.go` | ✅ |
-| `apps/p4/plugins/terminals/contract.web.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/contract.web.ts` | `internal/server/static/terminal-pane.js`, `internal/server/server.go` | ✅ |
 | `apps/p4/plugins/terminals/empty-pane.tsx` | (not ported yet) | ⬜ |
 | `apps/p4/plugins/terminals/ghostty-module.ts` | (JS/WASM glue; server-side Go binding; see DIVERGENCES.md) | n/a |
 | `apps/p4/plugins/terminals/ghostty-wasm.ts` | (JS/WASM glue; server-side Go binding; see DIVERGENCES.md) | n/a |
@@ -903,9 +903,9 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/host.ts` | `internal/terminals/host.go`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/kept-tag.ts` | `internal/terminals/kept_tag.go` | ✅ |
 | `apps/p4/plugins/terminals/key-row.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/keyboard-input.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/keyboard-input.ts` | `internal/server/static/terminal-input.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/keys.ts` | `internal/terminals/keys.go` | ✅ |
-| `apps/p4/plugins/terminals/list-width.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/list-width.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/location-words.ts` | `internal/terminals/location_words.go` | ✅ |
 | `apps/p4/plugins/terminals/locations.ts` | `internal/terminals/locations.go` | ✅ |
 | `apps/p4/plugins/terminals/machine-terminals-part.tsx` | (not ported yet) | ⬜ |
@@ -917,17 +917,17 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/output-wait.ts` | `internal/terminals/output_wait.go` | ✅ |
 | `apps/p4/plugins/terminals/own.ts` | `internal/terminals/own.go` | ✅ |
 | `apps/p4/plugins/terminals/pane-button.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/pane-controls.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/pane-controls.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/plain-text.ts` | `internal/terminals/plain_text.go` | ✅ |
 | `apps/p4/plugins/terminals/plugin.ts` | `internal/terminals/contract.go` | ✅ |
-| `apps/p4/plugins/terminals/pointer-input.ts` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/row-drawing.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/pointer-input.ts` | `internal/server/static/terminal-input.js`, `internal/terminals/terminal_mouse.go` | ✅ |
+| `apps/p4/plugins/terminals/row-drawing.ts` | `internal/server/static/terminal-screen.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/running.ts` | `internal/terminals/running.go` | ✅ |
 | `apps/p4/plugins/terminals/screen-capture.ts` | `internal/terminals/screen_capture.go`, `internal/terminals/vt.go` | ✅ |
-| `apps/p4/plugins/terminals/screen.ts` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/selection-hold.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/screen.ts` | `internal/server/static/terminal-screen.js`, `internal/server/terminal_cells.go` | ✅ |
+| `apps/p4/plugins/terminals/selection-hold.ts` | `internal/server/static/terminal-input.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/server.ts` | `internal/server/terminal.go`, `internal/server/terminal_cells.go`, `internal/terminals/tools_server.go` | 🟡 |
-| `apps/p4/plugins/terminals/session-location.ts` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/session-location.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/socket-protocol.ts` | `internal/terminals/socket_protocol.go` | ✅ |
 | `apps/p4/plugins/terminals/store.ts` | `internal/terminals/store.go` | ✅ |
 | `apps/p4/plugins/terminals/terminal-footer.tsx` | (not ported yet) | ⬜ |

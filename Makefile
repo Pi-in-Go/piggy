@@ -51,6 +51,7 @@ test:
 	cd cmd/piggy-desktop && go test -count=1 -race .
 
 test-e2e:
+	node --test internal/server/testdata/terminal-*.test.mjs
 	@set -eu; \
 	CHROME="$${CHROME_BIN:-}"; \
 	if [ -z "$$CHROME" ]; then \

@@ -86,6 +86,21 @@ func (p *ptyHandle) Resize(cols, rows int) error {
 	return setPTYSize(p.master, cols, rows)
 }
 
+// A foreground process group other than the shell is a running job.
+// Ask rather than silently kill when the tty cannot be queried.
+func (p *ptyHandle) busy() bool {
+	raw, err := p.master.SyscallConn()
+	if err != nil {
+		return true
+	}
+	busy := true
+	err = raw.Control(func(fd uintptr) {
+		group, err := unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
+		busy = err != nil || group != p.cmd.Process.Pid
+	})
+	return err != nil || busy
+}
+
 func (p *ptyHandle) Close() error {
 	if p.cmd != nil && p.cmd.Process != nil {
 		// Kill the process group created by Setsid so child processes exit too.

@@ -206,9 +206,13 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Test terminal browser helpers
+        run: node --test internal/server/testdata/terminal-*.test.mjs
+
       - name: Syntax-check browser E2E scripts
         run: |
           node --check internal/server/testdata/move_drag_transcript_e2e.mjs
+          node --check internal/server/testdata/terminal_e2e.mjs
           node --check internal/server/testdata/things_views_e2e.mjs
           node --check internal/server/testdata/remote_browser_e2e.mjs
 

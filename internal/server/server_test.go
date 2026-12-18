@@ -482,6 +482,9 @@ func TestFallbackIndexSecurityHeaders(t *testing.T) {
 	}{
 		{"/classic.css", "text/css"},
 		{"/classic.js", "application/javascript"},
+		{"/terminal-input.js", "application/javascript"},
+		{"/terminal-screen.js", "application/javascript"},
+		{"/terminal-pane.js", "application/javascript"},
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, newLoopbackRequest(http.MethodGet, asset.path, nil))

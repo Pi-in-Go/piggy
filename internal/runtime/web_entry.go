@@ -2904,6 +2904,8 @@ export interface SessionInfo {
 export interface ModelInfo {
   id: string;
   provider?: string;
+  providerName?: string;
+  name?: string;
   model?: string;
   context?: string;
   contextWindow?: number;
@@ -10101,12 +10103,7 @@ export interface RankedModelGroup {
   readonly models: ModelInfo[];
 }
 
-export function filterAndRankModels(
-  models: readonly ModelInfo[],
-  query: string,
-  currentModelId?: string,
-  recentMap?: Record<string, number>
-): { grouped: RankedModelGroup[]; ranked: ModelInfo[] } {
+function groupModels(models: readonly ModelInfo[], currentModelId?: string, recentMap?: Record<string, number>): RankedModelGroup[] {
   const byProvider = new Map<string, ModelInfo[]>();
   let currentProvider = "";
   for (const m of models || []) {
@@ -10126,17 +10123,153 @@ export function filterAndRankModels(
     const sa = providerScore(a);
     const sb = providerScore(b);
     if (sa !== sb) return sb > sa ? 1 : -1;
-    return a.localeCompare(b);
+    return 0;
   });
-  const grouped: RankedModelGroup[] = orderedProviders.map((provider) => ({
+  return orderedProviders.map((provider) => ({
     provider,
     models: (byProvider.get(provider) || []).slice().sort((a, b) => {
-      const an = String(a.model || a.id);
-      const bn = String(b.model || b.id);
+      const an = a.name || a.model || a.id;
+      const bn = b.name || b.model || b.id;
       return an.localeCompare(bn) || a.id.localeCompare(b.id);
     }),
   }));
 
+}
+
+// apps/p4/plugins/providers/model-list.ts: prepare the offered rows once per
+// picker list, not on each keystroke. Fleet IDs include the account prefix;
+// it must not provide the first half of a fuzzy match on the model ID.
+type SearchGroup = {
+  accountText: string;
+  providerText: string;
+  models: { info: ModelInfo; nameText: string; idText: string }[];
+};
+
+function prepareModelSearch(groups: RankedModelGroup[]): SearchGroup[] {
+  return groups.map(({ provider, models }) => ({
+    accountText: folded(provider),
+    providerText: folded(models[0].providerName || provider),
+    models: models.map((info) => {
+      const id = info.id.startsWith(provider + "/") ? info.id.slice(provider.length + 1) : info.id;
+      const idText = folded(id);
+      const name = info.name || info.model;
+      return { info, idText, nameText: name && name !== id ? folded(name) : idText };
+    }),
+  }));
+}
+
+function folded(text: string): string {
+  return foldModelSearchWords(text).join(" ");
+}
+
+/**
+ * The picker's ranked results, or undefined for the grouped list. Each term must match in one field: a match
+ * starting in a provider and finishing in a model could find "opus" in "OpenRouter" and "Claude Sonnet".
+ * Spaces and slashes separate terms, not dots: the two digits in "5.5" cannot both match the 5 in "4.5".
+ */
+function rankedModels(groups: readonly SearchGroup[], query: string): ModelInfo[] | undefined {
+  const words = query
+    .split(/[\s/]+/)
+    .map(folded)
+    .filter(Boolean);
+  if (words.length === 0) return undefined;
+  const phrase = words.join(" ");
+  const terms = words.map(searchTerm);
+  const found: { model: ModelInfo; rank: number; score: number }[] = [];
+  for (const group of groups) {
+    const provider = terms.map(({ word }) => {
+      const account = scoreOf(word, group.accountText);
+      return group.accountText === group.providerText
+        ? account
+        : Math.min(account, scoreOf(word, group.providerText));
+    });
+    // A named provider competes with a proxy whose displayed model name starts with that provider.
+    const named = words.includes(group.accountText) || words.includes(group.providerText);
+    for (const model of group.models) {
+      let score = 0;
+      for (let i = 0; i < terms.length; i++) {
+        const { word, swapped } = terms[i]!;
+        let best = Math.min(provider[i]!, scoreOf(word, model.nameText), scoreOf(word, model.idText));
+        if (best === Infinity && swapped !== undefined)
+          best = 5 + Math.min(scoreOf(swapped, model.nameText), scoreOf(swapped, model.idText));
+        score += best;
+        if (score === Infinity) break;
+      }
+      if (score === Infinity) continue;
+      const rank = model.nameText.startsWith(phrase) || named ? 0 : 1;
+      found.push({ model: model.info, rank, score });
+    }
+  }
+  // The stable sort keeps provider order, then model name, for ties.
+  found.sort((a, b) => a.rank - b.rank || a.score - b.score);
+  return found.map(({ model }) => model);
+}
+
+type SearchWord = { readonly text: string; readonly stem?: string };
+
+/** The version may come first in the model id: "codex52" for "gpt-5.2-codex", or the reverse. */
+function searchTerm(text: string): { word: SearchWord; swapped?: SearchWord } {
+  const forward = /^([a-z]+)([0-9]+)$/.exec(text);
+  const parts = forward ?? /^([0-9]+)([a-z]+)$/.exec(text);
+  if (!parts) return { word: { text } };
+  const swapped = parts[2]! + parts[1]!;
+  return forward
+    ? { word: { text, stem: parts[1]! }, swapped: { text: swapped } }
+    : { word: { text }, swapped: { text: swapped, stem: parts[2]! } };
+}
+
+/**
+ * Adapted from packages/tui/src/fuzzy.ts (lower is better). Start at a literal match when possible: a namespace
+ * early in an id can draw letters away from the actual model name. Prefer a word start to an embedded match.
+ */
+function scoreOf({ text: word, stem }: SearchWord, text: string): number {
+  if (word.length > text.length) return Infinity;
+  const literal = text.indexOf(word);
+  if (literal === -1) {
+    // For "opus46", try the whole "opus" as well as a greedy match starting at "op" in "Anthropic".
+    const greedy = scoreFrom(word, text, 0);
+    if (stem === undefined || greedy === Infinity) return greedy;
+    const start = text.indexOf(stem);
+    return start > 0 ? Math.min(greedy, scoreFrom(word, text, start)) : greedy;
+  }
+  let from = literal;
+  if (literal > 0 && text[literal - 1] !== " ") {
+    const boundary = text.indexOf(" " + word, literal);
+    if (boundary !== -1) from = boundary + 1;
+  }
+  // A literal like "3b" should outrank the same characters scattered over "5.3:batch".
+  return scoreFrom(word, text, from, text === word ? -100 : -20);
+}
+
+function scoreFrom(word: string, text: string, from: number, score = 0): number {
+  let previous = -1;
+  let consecutive = 0;
+  for (const char of word) {
+    const at = text.indexOf(char, from);
+    if (at === -1) return Infinity;
+    if (at === previous + 1) {
+      consecutive++;
+      score -= consecutive * 5;
+    } else {
+      consecutive = 0;
+      if (previous >= 0) score += (at - previous - 1) * 2;
+    }
+    if (at === 0 || text[at - 1] === " ") score -= 10;
+    score += at * 0.1;
+    from = at + char.length;
+    previous = from - 1;
+  }
+  return score;
+}
+
+// Settings retains its word-prefix search.
+export function filterAndRankModels(
+  models: readonly ModelInfo[],
+  query: string,
+  currentModelId?: string,
+  recentMap?: Record<string, number>
+): { grouped: RankedModelGroup[]; ranked: ModelInfo[] } {
+  const grouped = groupModels(models, currentModelId, recentMap);
   const typed = foldModelSearchWords(query);
   if (typed.length === 0) {
     return { grouped, ranked: grouped.flatMap((g) => g.models) };
@@ -10172,6 +10305,7 @@ export interface SearchableModelPickerSyncOptions {
 
 export interface SearchableModelPickerHandle {
   el: HTMLElement;
+  open(): void;
   sync(models: readonly ModelInfo[] | undefined, activeModel: string, opts?: SearchableModelPickerSyncOptions): void;
   close(): void;
   dispose(): void;
@@ -10194,6 +10328,7 @@ export function createSearchableModelPicker(opts: {
   onReturnFocus?: () => void;
   readOnly?: boolean;
   noProvidersLabel?: string;
+  fuzzy?: boolean;
 }): SearchableModelPickerHandle {
   const root = document.createElement("div");
   root.className = "pg-model-picker";
@@ -10212,7 +10347,8 @@ export function createSearchableModelPicker(opts: {
   live.className = "pg-sr-only";
   live.setAttribute("aria-live", "polite");
 
-  let curModels: ModelInfo[] | undefined = [];
+  let curModels: readonly ModelInfo[] | undefined = [];
+  let prepared: { grouped: RankedModelGroup[]; search: SearchGroup[] } | undefined;
   let curActive = "";
   let curReadOnly = Boolean(opts.readOnly);
   let popover: HTMLElement | null = null;
@@ -10273,6 +10409,7 @@ export function createSearchableModelPicker(opts: {
     if (!popover) return;
     popover.remove();
     popover = null;
+    prepared = undefined;
     searchInput = null;
     listEl = null;
     flatItems = [];
@@ -10303,9 +10440,20 @@ export function createSearchableModelPicker(opts: {
     if (!listEl) return;
     listEl.innerHTML = "";
     flatItems = [];
-    const modelsList = Array.isArray(curModels) ? curModels : [];
-    const trimmed = query.trim();
-    const { grouped, ranked } = filterAndRankModels(modelsList, trimmed, curActive);
+    let grouped: RankedModelGroup[];
+    let ranked: ModelInfo[] | undefined;
+    if (opts.fuzzy) {
+      if (!prepared) {
+        const groups = groupModels(curModels || [], curActive);
+        prepared = { grouped: groups, search: prepareModelSearch(groups) };
+      }
+      grouped = prepared.grouped;
+      ranked = rankedModels(prepared.search, query);
+    } else {
+      const result = filterAndRankModels(curModels || [], query, curActive);
+      grouped = result.grouped;
+      if (query.trim()) ranked = result.ranked;
+    }
 
     const addOption = (id: string, label: string, provider: string, badge?: string) => {
       const btn = document.createElement("button");
@@ -10337,7 +10485,7 @@ export function createSearchableModelPicker(opts: {
       listEl!.append(btn);
     };
 
-    if (!trimmed) {
+    if (!ranked) {
       addOption("", "Default", "");
       for (const grp of grouped) {
         const head = document.createElement("div");
@@ -10345,7 +10493,7 @@ export function createSearchableModelPicker(opts: {
         head.textContent = grp.provider;
         listEl.append(head);
         for (const m of grp.models) {
-          addOption(m.id, m.model || m.id, grp.provider, m.context || "");
+          addOption(m.id, m.name || m.model || m.id, grp.provider, m.context || "");
         }
       }
     } else if (ranked.length === 0) {
@@ -10357,7 +10505,7 @@ export function createSearchableModelPicker(opts: {
     } else {
       for (const m of ranked) {
         const prov = String(m.provider || (m.id.includes("/") ? m.id.split("/")[0] : "") || "");
-        addOption(m.id, m.model || m.id, prov, prov || m.context || "");
+        addOption(m.id, m.name || m.model || m.id, prov, prov || m.context || "");
       }
     }
     highlightIdx = 0;
@@ -10418,18 +10566,18 @@ export function createSearchableModelPicker(opts: {
 
   return {
     el: root,
+    open: () => popover ? searchInput?.focus() : open(),
     sync(models: readonly ModelInfo[] | undefined, activeModel: string, syncOpts?: SearchableModelPickerSyncOptions) {
-      if (syncOpts?.loading || models === undefined) {
-        curModels = undefined;
-      } else {
-        curModels = Array.isArray(models) ? [...models] : [];
-      }
+      const next = syncOpts?.loading ? undefined : models;
+      if (curModels !== next || curActive !== activeModel) prepared = undefined;
+      curModels = next;
       if (syncOpts && typeof syncOpts.readOnly === "boolean") {
         curReadOnly = syncOpts.readOnly;
       }
       curActive = String(activeModel || "");
       updateTrigger();
-      if (popover && searchInput) renderOptions(searchInput.value);
+      if (curReadOnly || !curModels) close(false);
+      else if (popover && searchInput) renderOptions(searchInput.value);
     },
     close: () => close(false),
     dispose: () => {

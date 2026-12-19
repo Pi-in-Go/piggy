@@ -3,9 +3,13 @@ package p4providers
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/Pi-in-Go/piggy/internal/providers"
 )
@@ -18,8 +22,8 @@ type ListedModel struct {
 	Provider      ProviderID
 	ProviderLabel string
 	Info          ModelInfo
-	NameWords     []string
-	IDWords       []string
+	NameText      string
+	IDText        string
 }
 
 // ModelGroup is one model provider's models as the picker lists them, sorted by name.
@@ -27,7 +31,8 @@ type ListedModel struct {
 type ModelGroup struct {
 	Provider      ProviderID
 	ProviderLabel string
-	ProviderWords []string
+	AccountText   string
+	ProviderText  string
 	Models        []ListedModel
 }
 
@@ -104,15 +109,7 @@ func ListedProviders(rows []ProviderRows) []ModelGroup {
 		if len(row.Models) == 0 {
 			continue
 		}
-		sorted := make([]ModelInfo, len(row.Models))
-		copy(sorted, row.Models)
-		slices.SortFunc(sorted, func(a, b ModelInfo) int {
-			if a.Name != b.Name {
-				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-			}
-			return strings.Compare(string(a.Model), string(b.Model))
-		})
-		// Ensure exact case ties fall back cleanly like JS localeCompare.
+		sorted := slices.Clone(row.Models)
 		slices.SortStableFunc(sorted, func(a, b ModelInfo) int {
 			la, lb := strings.ToLower(a.Name), strings.ToLower(b.Name)
 			if la != lb {
@@ -130,15 +127,16 @@ func ListedProviders(rows []ProviderRows) []ModelGroup {
 				Provider:      row.Provider,
 				ProviderLabel: row.Name,
 				Info:          info,
-				NameWords:     SearchWords(info.Name),
-				IDWords:       SearchWords(string(info.Model)),
+				NameText:      folded(info.Name),
+				IDText:        folded(string(info.Model)),
 			}
 			key++
 		}
 		groups = append(groups, ModelGroup{
 			Provider:      row.Provider,
 			ProviderLabel: row.Name,
-			ProviderWords: ProviderWords(row.Name, row.ProviderName),
+			AccountText:   folded(row.Name),
+			ProviderText:  folded(row.ProviderName),
 			Models:        models,
 		})
 	}
@@ -177,71 +175,197 @@ func GroupedModels(listed []ModelGroup, recent map[ProviderID]float64, current P
 	return out
 }
 
-// RankedModels returns models in `groups` matching `typed` (already folded by SearchWords),
-// ordered by rank (0: name starts word-by-word with last word prefix, 1: all words in name,
-// 2: at least one word in provider, 3: id match) and preserving group/model order within each rank.
-// Does NOT re-fold model names or IDs during search.
-// Upstream: apps/p4/plugins/providers/model-list.ts:98-118.
-func RankedModels(groups []ModelGroup, typed []string) []ListedModel {
-	lastTyped := len(typed) - 1
-	nameStarts := func(name []string) bool {
-		if len(typed) == 0 {
-			return true
+// RankedModels returns models matching a picker query, ordered by fuzzy match quality.
+// Equal scores preserve the groups' order, then each group's model order.
+func RankedModels(groups []ModelGroup, query string) []ListedModel {
+	var words []string
+	for _, part := range strings.FieldsFunc(query, func(r rune) bool {
+		return r == '/' || unicode.IsSpace(r)
+	}) {
+		if word := folded(part); word != "" {
+			words = append(words, word)
 		}
-		for at, word := range typed {
-			if at >= len(name) {
-				return false
-			}
-			if at == lastTyped {
-				if !strings.HasPrefix(name[at], word) {
-					return false
-				}
-			} else if name[at] != word {
-				return false
-			}
-		}
-		return true
 	}
-	allNameWords := func(name []string) bool {
-		for _, word := range typed {
-			if !providers.StartsOne(word, name) {
-				return false
-			}
+	if len(words) == 0 {
+		var out []ListedModel
+		for _, group := range groups {
+			out = append(out, group.Models...)
 		}
-		return true
-	}
-	anyProviderWord := func(providerWords []string) bool {
-		for _, word := range typed {
-			if providers.StartsOne(word, providerWords) {
-				return true
-			}
-		}
-		return false
+		return out
 	}
 
-	var ranks [4][]ListedModel
-	for _, group := range groups {
-		for _, model := range group.Models {
-			if !providers.Matches(typed, group.ProviderWords, model.NameWords, model.IDWords) {
-				continue
+	phrase := strings.Join(words, " ")
+	terms := make([]rankSearchTerm, len(words))
+	for i, word := range words {
+		forward := versionWord.FindStringSubmatch(word)
+		parts := forward
+		if parts == nil {
+			parts = reverseVersionWord.FindStringSubmatch(word)
+		}
+		if parts == nil {
+			terms[i].word.text = word
+			continue
+		}
+		swapped := parts[2] + parts[1]
+		if forward != nil {
+			terms[i] = rankSearchTerm{
+				word:    rankSearchWord{text: word, stem: parts[1]},
+				swapped: &rankSearchWord{text: swapped},
 			}
-			rank := 3
-			if nameStarts(model.NameWords) {
-				rank = 0
-			} else if allNameWords(model.NameWords) {
-				rank = 1
-			} else if anyProviderWord(group.ProviderWords) {
-				rank = 2
+		} else {
+			terms[i] = rankSearchTerm{
+				word:    rankSearchWord{text: word},
+				swapped: &rankSearchWord{text: swapped, stem: parts[2]},
 			}
-			ranks[rank] = append(ranks[rank], model)
 		}
 	}
-	total := len(ranks[0]) + len(ranks[1]) + len(ranks[2]) + len(ranks[3])
-	out := make([]ListedModel, 0, total)
-	for i := range ranks {
-		out = append(out, ranks[i]...)
+
+	type ranked struct {
+		model ListedModel
+		rank  int
+		score float64
+	}
+	found := make([]ranked, 0)
+	provider := make([]float64, len(terms))
+	for _, group := range groups {
+		for i, term := range terms {
+			account := scoreOf(term.word, group.AccountText)
+			provider[i] = account
+			if group.AccountText != group.ProviderText {
+				provider[i] = math.Min(account, scoreOf(term.word, group.ProviderText))
+			}
+		}
+		named := false
+		for _, word := range words {
+			if word == group.AccountText || word == group.ProviderText {
+				named = true
+				break
+			}
+		}
+		for _, model := range group.Models {
+			score := float64(0)
+			for i, term := range terms {
+				best := math.Min(provider[i], math.Min(scoreOf(term.word, model.NameText), scoreOf(term.word, model.IDText)))
+				if math.IsInf(best, 1) && term.swapped != nil {
+					best = 5 + math.Min(scoreOf(*term.swapped, model.NameText), scoreOf(*term.swapped, model.IDText))
+				}
+				score += best
+				if math.IsInf(score, 1) {
+					break
+				}
+			}
+			if math.IsInf(score, 1) {
+				continue
+			}
+			rank := 1
+			if strings.HasPrefix(model.NameText, phrase) || named {
+				rank = 0
+			}
+			found = append(found, ranked{model: model, rank: rank, score: score})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b ranked) int {
+		if a.rank != b.rank {
+			return a.rank - b.rank
+		}
+		if a.score < b.score {
+			return -1
+		}
+		if a.score > b.score {
+			return 1
+		}
+		return 0
+	})
+	out := make([]ListedModel, len(found))
+	for i, result := range found {
+		out[i] = result.model
 	}
 	return out
+}
+
+type rankSearchWord struct {
+	text string
+	stem string
+}
+
+type rankSearchTerm struct {
+	word    rankSearchWord
+	swapped *rankSearchWord
+}
+
+var (
+	versionWord        = regexp.MustCompile(`^([a-z]+)([0-9]+)$`)
+	reverseVersionWord = regexp.MustCompile(`^([0-9]+)([a-z]+)$`)
+)
+
+// folded folds accents as the server does and joins words so punctuation and spaces share a separator.
+func folded(text string) string {
+	return strings.Join(SearchWords(text), " ")
+}
+
+// scoreOf adapts the TUI fuzzy scorer: lower is better, with literal and word-boundary matches preferred.
+func scoreOf(word rankSearchWord, text string) float64 {
+	if len(word.text) > len(text) {
+		return math.Inf(1)
+	}
+	literal := strings.Index(text, word.text)
+	if literal == -1 {
+		greedy := scoreFrom(word.text, text, 0, 0)
+		if word.stem == "" || math.IsInf(greedy, 1) {
+			return greedy
+		}
+		start := strings.Index(text, word.stem)
+		if start > 0 {
+			return math.Min(greedy, scoreFrom(word.text, text, start, 0))
+		}
+		return greedy
+	}
+	from := literal
+	if literal > 0 && text[literal-1] != ' ' {
+		if boundary := strings.Index(text[literal:], " "+word.text); boundary >= 0 {
+			from = literal + boundary + 1
+		}
+	}
+	score := float64(-20)
+	if text == word.text {
+		score = -100
+	}
+	return scoreFrom(word.text, text, from, score)
+}
+
+func scoreFrom(word, text string, from int, score float64) float64 {
+	// The browser scores positions in UTF-16 units. Keep byte offsets only
+	// for slicing; a multibyte match can follow an ASCII character.
+	at, previous, consecutive := 0, -1, 0
+	start := 0
+	for _, char := range word {
+		offset := strings.IndexRune(text[from:], char)
+		if offset < 0 {
+			return math.Inf(1)
+		}
+		offset += from
+		for _, skipped := range text[start:offset] {
+			at += utf16.RuneLen(skipped)
+		}
+		if at == previous+1 {
+			consecutive++
+			score -= float64(consecutive * 5)
+		} else {
+			consecutive = 0
+			if previous >= 0 {
+				score += float64(at-previous-1) * 2
+			}
+		}
+		if offset == 0 || text[offset-1] == ' ' {
+			score -= 10
+		}
+		score += float64(at) * 0.1
+		from = offset + utf8.RuneLen(char)
+		start = from
+		at += utf16.RuneLen(char)
+		previous = at - 1
+	}
+	return score
 }
 
 // RecentStorageKey is the storage key for recent provider choices (`pi.providers.recent-providers`).

@@ -7160,13 +7160,21 @@
       "code": [
         {
           "file": "internal/p4providers/model_list.go",
-          "symbol": "ListedModel"
+          "symbol": "RankedModels"
+        },
+        {
+          "file": "internal/runtime/web_entry.go",
+          "symbol": "piggyWebAPITS"
         }
       ],
       "unitTests": [
         {
-          "file": "internal/p4providers/contract_test.go",
-          "symbol": "TestBuiltInKindsContract"
+          "file": "internal/p4providers/model_list_offer_test.go",
+          "symbol": "TestModelList"
+        },
+        {
+          "file": "internal/runtime/plugins_p4_test.go",
+          "symbol": "TestSlice2WebEntryAndRuntimeHelpers"
         }
       ]
     },
@@ -7221,7 +7229,7 @@
     {
       "id": "apps/p4/plugins/providers/model-picker.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/providers/model-provider-account.ts",
@@ -7764,29 +7772,13 @@
       "code": [
         {
           "file": "internal/runner/local_runner.go",
-          "symbol": "sessionIDPattern"
-        },
-        {
-          "file": "internal/runtime/runtime.go",
-          "symbol": "piggyAPIv1MJS"
-        },
-        {
-          "file": "internal/runtime/workers.go",
-          "symbol": "SessionHostKind"
+          "symbol": "LocalRunner"
         }
       ],
       "unitTests": [
         {
           "file": "internal/runner/runner_test.go",
-          "symbol": "TestLocalRunnerLifecycleAndProcessProtocol"
-        },
-        {
-          "file": "internal/runtime/durable_engine_test.go",
-          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
-        },
-        {
-          "file": "internal/runtime/durable_engine_test.go",
-          "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
+          "symbol": "TestLocalRunnerCrashRecovery"
         }
       ]
     },
@@ -7830,7 +7822,7 @@
       "unitTests": [
         {
           "file": "internal/runner/runner_test.go",
-          "symbol": "TestLocalRunnerLifecycleAndProcessProtocol"
+          "symbol": "TestLocalRunnerCrashRecovery"
         },
         {
           "file": "internal/runtime/durable_engine_test.go",
@@ -7844,21 +7836,13 @@
       "code": [
         {
           "file": "internal/runner/worker_process.go",
-          "symbol": "PluginNamespace"
-        },
-        {
-          "file": "internal/runtime/workers.go",
-          "symbol": "SessionHostKind"
+          "symbol": "WorkerProcess"
         }
       ],
       "unitTests": [
         {
           "file": "internal/runner/runner_test.go",
-          "symbol": "TestLocalRunnerLifecycleAndProcessProtocol"
-        },
-        {
-          "file": "internal/runtime/durable_engine_test.go",
-          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+          "symbol": "TestLocalRunnerCrashRecovery"
         }
       ]
     },
@@ -7878,7 +7862,7 @@
       "unitTests": [
         {
           "file": "internal/runner/runner_test.go",
-          "symbol": "TestLocalRunnerLifecycleAndProcessProtocol"
+          "symbol": "TestLocalRunnerCrashRecovery"
         },
         {
           "file": "internal/runtime/durable_engine_test.go",
@@ -12779,21 +12763,21 @@
       "code": [
         {
           "file": "internal/transcript/quote_text.go",
-          "symbol": "MessagePart"
+          "symbol": "PlainText"
         },
         {
           "file": "internal/runtime/plugins_p4.go",
-          "symbol": "CoreP4PluginSpec"
+          "symbol": "p4TranscriptWebTS"
         }
       ],
       "unitTests": [
         {
-          "file": "internal/transcript/arrivals_test.go",
-          "symbol": "TestArrivalsScriptCallSeenRunningToldOnce"
+          "file": "internal/transcript/quote_text_test.go",
+          "symbol": "TestPlainTextLinearTimeCases"
         },
         {
-          "file": "internal/runtime/durable_engine_test.go",
-          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+          "file": "internal/runtime/plugins_p4_test.go",
+          "symbol": "TestSeedCoreP4Plugins"
         }
       ]
     },

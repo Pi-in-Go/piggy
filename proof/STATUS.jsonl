@@ -512,11 +512,11 @@
 {"id": "apps/p4/plugins/providers/list-offers.ts", "status": "ported", "piglet": "internal/p4providers/list_offers.go, internal/server/slice8_api.go"}
 {"id": "apps/p4/plugins/providers/messages.ts", "status": "ported", "piglet": "internal/providers/messages.go"}
 {"id": "apps/p4/plugins/providers/model-expansion.ts", "status": "ported", "piglet": "internal/p4providers/model_expansion.go"}
-{"id": "apps/p4/plugins/providers/model-list.ts", "status": "ported", "piglet": "internal/p4providers/model_list.go"}
+{"id": "apps/p4/plugins/providers/model-list.ts", "status": "ported", "piglet": "internal/p4providers/model_list.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/providers/model-mention-web.ts", "status": "ported", "piglet": "internal/p4providers/model_mention_web.go"}
 {"id": "apps/p4/plugins/providers/model-mention.ts", "status": "ported", "piglet": "internal/p4providers/model_mention.go"}
 {"id": "apps/p4/plugins/providers/model-offer.ts", "status": "ported", "piglet": "internal/p4providers/model_offer.go"}
-{"id": "apps/p4/plugins/providers/model-picker.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/providers/model-picker.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/providers/model-provider-account.ts", "status": "ported", "piglet": "internal/providers/credential_flows_and_account.go"}
 {"id": "apps/p4/plugins/providers/model-provider-models.ts", "status": "ported", "piglet": "internal/p4providers/model_provider_models.go"}
 {"id": "apps/p4/plugins/providers/model-provider-settings.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_platform.go"}
@@ -584,10 +584,10 @@
 {"id": "apps/p4/plugins/radius/web.tsx", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/radius/worker.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/radius/works.ts", "status": "designed-out", "piglet": null}
-{"id": "apps/p4/plugins/runner/local-runner.ts", "status": "ported", "piglet": "internal/runner/local_runner.go, internal/runtime/runtime.go, internal/runtime/workers.go"}
+{"id": "apps/p4/plugins/runner/local-runner.ts", "status": "ported", "piglet": "internal/runner/local_runner.go"}
 {"id": "apps/p4/plugins/runner/plugin.ts", "status": "ported", "piglet": "internal/p4core/plugin_runner.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/runner/server.ts", "status": "ported", "piglet": "internal/runner/local_runner.go, internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/runner/worker-process.ts", "status": "ported", "piglet": "internal/runner/worker_process.go, internal/runtime/workers.go"}
+{"id": "apps/p4/plugins/runner/worker-process.ts", "status": "ported", "piglet": "internal/runner/worker_process.go"}
 {"id": "apps/p4/plugins/runner/worker.ts", "status": "ported", "piglet": "internal/runner/local_runner.go, internal/runtime/workers.go"}
 {"id": "apps/p4/plugins/secrets/contract.server.ts", "status": "ported", "piglet": "internal/runtime/secrets_vault.go, internal/secrets/contract.go, internal/secrets/server.go"}
 {"id": "apps/p4/plugins/secrets/contract.ts", "status": "ported", "piglet": "internal/secrets/plugin.go"}

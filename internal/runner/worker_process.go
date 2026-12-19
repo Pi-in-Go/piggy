@@ -52,6 +52,7 @@ type ExitKind string
 
 const (
 	ExitClean ExitKind = "clean"
+	ExitLost  ExitKind = "lost"
 	ExitCrash ExitKind = "crash"
 )
 
@@ -161,6 +162,8 @@ type WorkerProcess struct {
 	exited      bool
 	exit        Exit
 	cause       string
+	lostBy      string
+	lostDecided bool
 	proc        ManagedProcess
 	startTimer  *time.Timer
 	graceTimer  *time.Timer
@@ -220,8 +223,8 @@ func NewWorkerProcess(
 
 	hooks := SpawnHooks{
 		OnControl:    wp.handleControl,
-		OnLinkLost:   func() { wp.handleLinkGone("server") },
-		OnLinkClosed: func() { wp.handleLinkGone("worker") },
+		OnLinkLost:   func() { wp.handleLinkGone("server", ctx.Err() != nil) },
+		OnLinkClosed: func() { wp.handleLinkGone("worker", false) },
 		OnExit:       wp.handleExit,
 	}
 
@@ -513,13 +516,18 @@ func (wp *WorkerProcess) handleControl(msg FromWorker) {
 	}
 }
 
-func (wp *WorkerProcess) handleLinkGone(by string) {
+func (wp *WorkerProcess) handleLinkGone(by string, closing bool) {
 	wp.mu.Lock()
 	if wp.exited {
 		wp.mu.Unlock()
 		return
 	}
-	if by == "server" && wp.status != "stopping" && wp.cause == "" {
+	if closing {
+		wp.status = "stopping"
+	} else if wp.status == "running" && !wp.lostDecided {
+		wp.lostBy = by
+		wp.lostDecided = by == "server"
+	} else if by == "server" && wp.status == "starting" && wp.cause == "" {
 		wp.cause = "its link was lost (closed by the server)"
 	}
 	if wp.graceTimer == nil {
@@ -529,7 +537,9 @@ func (wp *WorkerProcess) handleLinkGone(by string) {
 				wp.mu.Unlock()
 				return
 			}
-			if wp.status != "stopping" && wp.cause == "" {
+			if wp.status == "running" && wp.lostBy != "" {
+				wp.lostDecided = true
+			} else if wp.status != "stopping" && wp.cause == "" {
 				wp.cause = fmt.Sprintf("its link closed and it did not exit within %v s", wp.graceMs.Seconds())
 			}
 			p := wp.proc
@@ -554,6 +564,12 @@ func (wp *WorkerProcess) handleExit(code int, signal string, spawnErr error) {
 		ex = Exit{Kind: ExitCrash, Reason: fmt.Sprintf("fork failed: %v", spawnErr)}
 	case wp.status == "stopping" && (code == 0 || signal != ""):
 		ex = Exit{Kind: ExitClean}
+	case wp.status == "running" && wp.cause == "" && (code == 0 || wp.lostDecided):
+		by := wp.lostBy
+		if by == "" {
+			by = "worker"
+		}
+		ex = Exit{Kind: ExitLost, Reason: "lost its link (closed by the " + by + ")"}
 	default:
 		reason := wp.cause
 		if reason == "" {

@@ -625,11 +625,11 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/providers/list-offers.ts` | `internal/p4providers/list_offers.go`, `internal/server/slice8_api.go` | ✅ |
 | `apps/p4/plugins/providers/messages.ts` | `internal/providers/messages.go` | ✅ |
 | `apps/p4/plugins/providers/model-expansion.ts` | `internal/p4providers/model_expansion.go` | ✅ |
-| `apps/p4/plugins/providers/model-list.ts` | `internal/p4providers/model_list.go` | ✅ |
+| `apps/p4/plugins/providers/model-list.ts` | `internal/p4providers/model_list.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/providers/model-mention-web.ts` | `internal/p4providers/model_mention_web.go` | ✅ |
 | `apps/p4/plugins/providers/model-mention.ts` | `internal/p4providers/model_mention.go` | ✅ |
 | `apps/p4/plugins/providers/model-offer.ts` | `internal/p4providers/model_offer.go` | ✅ |
-| `apps/p4/plugins/providers/model-picker.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/providers/model-picker.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/providers/model-provider-account.ts` | `internal/providers/credential_flows_and_account.go` | ✅ |
 | `apps/p4/plugins/providers/model-provider-models.ts` | `internal/p4providers/model_provider_models.go` | ✅ |
 | `apps/p4/plugins/providers/model-provider-settings.tsx` | `internal/runtime/plugins_p4_platform.go` | 🟡 |
@@ -707,10 +707,10 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 
 | upstream | piggy | status |
 |---|---|---|
-| `apps/p4/plugins/runner/local-runner.ts` | `internal/runner/local_runner.go`, `internal/runtime/runtime.go`, `internal/runtime/workers.go` | ✅ |
+| `apps/p4/plugins/runner/local-runner.ts` | `internal/runner/local_runner.go` | ✅ |
 | `apps/p4/plugins/runner/plugin.ts` | `internal/p4core/plugin_runner.go`, `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/runner/server.ts` | `internal/runner/local_runner.go`, `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/runner/worker-process.ts` | `internal/runner/worker_process.go`, `internal/runtime/workers.go` | ✅ |
+| `apps/p4/plugins/runner/worker-process.ts` | `internal/runner/worker_process.go` | ✅ |
 | `apps/p4/plugins/runner/worker.ts` | `internal/runner/local_runner.go`, `internal/runtime/workers.go` | ✅ |
 
 ## `apps/p4/plugins/secrets/`

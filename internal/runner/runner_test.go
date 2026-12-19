@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/chord/next/contracts"
@@ -67,6 +68,157 @@ func (f *fakeManagedProc) Send(msg ToWorker) error {
 		cb(msg)
 	}
 	return nil
+}
+
+// A held route resolves synchronously on recovery, except while suspended.
+type heldSession struct {
+	fakeRouteControl
+	start func(contracts.Address)
+}
+
+func (h *heldSession) Recover(addr contracts.Address) {
+	h.fakeRouteControl.Recover(addr)
+	if !slices.Contains(h.suspended, addr.Key) {
+		h.start(addr)
+	}
+}
+
+func TestLocalRunnerCrashRecovery(t *testing.T) {
+	for _, action := range []string{"backoff", "retry", "reload", "stop", "close", "lost", "replacement"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			synctest.Test(t, func(t *testing.T) {
+				route := &heldSession{}
+				addr := base.SessionAddress("held")
+				var proc *fakeManagedProc
+				var count atomic.Int64
+				starts := func() int { return int(count.Load()) }
+				rt := RunnerRuntime{
+					DataDir: dir, Sessions: route,
+					ClearStaleLock: func(context.Context, string) error { return nil },
+					SpawnProcess: func(_ context.Context, _ ToWorker, hooks SpawnHooks) (ManagedProcess, error) {
+						proc = &fakeManagedProc{pid: int(count.Add(1)), hooks: hooks}
+						proc.onSend = func(msg ToWorker) {
+							if msg.Kind == ToWorkerShutdown {
+								hooks.OnExit(0, "", nil)
+							}
+						}
+						return proc, nil
+					},
+				}
+				r := NewLocalRunner(func() RunnerRuntime { return rt })
+				route.start = func(a contracts.Address) {
+					if _, err := r.Start(a, t.Context()); err != nil {
+						t.Errorf("resolve: %v", err)
+						return
+					}
+					proc.hooks.OnControl(FromWorker{Kind: FromWorkerReady})
+				}
+				route.start(addr)
+				crash := func() {
+					proc.hooks.OnExit(1, "", nil)
+					// Compete with the exit observer: a second Start must see the latch.
+					if _, err := r.Start(addr, t.Context()); err == nil {
+						t.Fatal("start bypassed crash")
+					}
+					synctest.Wait()
+				}
+				advance := func(d time.Duration) {
+					time.Sleep(d)
+					synctest.Wait()
+				}
+				checkDelay := func(d time.Duration) {
+					t.Helper()
+					before := starts()
+					advance(d - time.Nanosecond)
+					if state := r.State()["held"]; state.Status != "failed" || state.Reason == "" || starts() != before {
+						t.Fatalf("before %v: %+v, starts=%d", d, state, starts())
+					}
+					advance(time.Nanosecond)
+					if state := r.State()["held"]; starts() != before+1 || state.PID != starts() || state.Status != "running" {
+						t.Fatalf("after %v: %+v, starts=%d", d, state, starts())
+					}
+				}
+				if action == "lost" {
+					proc.hooks.OnLinkLost()
+					proc.hooks.OnExit(1, "", nil)
+					synctest.Wait()
+					route.start(addr)
+					advance(time.Minute)
+					proc.hooks.OnExit(0, "", nil)
+					synctest.Wait()
+					route.start(addr)
+					proc.hooks.OnExit(0, "", nil)
+					synctest.Wait()
+				} else {
+					crash()
+				}
+				switch action {
+				case "lost":
+					checkDelay(time.Second)
+					proc.hooks.OnExit(0, "", nil)
+					synctest.Wait()
+					checkDelay(2 * time.Second)
+				case "replacement":
+					advance(500 * time.Millisecond)
+					r.Retry("held")
+					route.start(addr)
+					advance(time.Second)
+					if starts() != 2 || len(route.recovered) != 0 || r.State()["held"].PID != 2 {
+						t.Fatalf("stale recovery affected replacement: %v, %v", route.recovered, r.State())
+					}
+				case "backoff":
+					for i := 0; i < 12; i++ {
+						checkDelay(min(time.Second<<i, 10*time.Minute))
+						if i == 11 {
+							advance(time.Hour)
+						}
+						crash()
+					}
+					checkDelay(time.Second)
+				case "retry", "reload":
+					advance(500 * time.Millisecond)
+					if action == "retry" {
+						r.Retry("held")
+						route.start(addr)
+					} else if _, err := r.Reload(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					if starts() != 2 {
+						t.Fatalf("manual recovery starts=%d", starts())
+					}
+					crash()
+					checkDelay(time.Second) // The old timer must not clear this crash.
+				case "stop", "close":
+					if action == "stop" {
+						if err := r.Stop("held"); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						// Close recovers for the next runner, never the retiring one.
+						route.start = func(a contracts.Address) {
+							if _, err := r.Start(a, t.Context()); err == nil || !strings.Contains(err.Error(), "closed") {
+								t.Errorf("resolve during close: %v", err)
+							}
+						}
+						if err := r.Close(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					advance(2 * time.Hour)
+					if starts() != 1 || len(route.retried) != 0 || (action == "close" && len(route.recovered) != 1) {
+						t.Fatalf("starts=%d retries=%v recoveries=%v", starts(), route.retried, route.recovered)
+					}
+					return
+				}
+				route.Suspend(addr)
+				if err := r.Close(); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 }
 
 // Ports apps/p4/plugins/runner/test/runner.test.ts (start, lock-wait state, ready, reload, crash latch, retry, stop, remove, stored, close)
@@ -176,7 +328,7 @@ func TestLocalRunnerLifecycleAndProcessProtocol(t *testing.T) {
 		t.Fatalf("Reload changed = (%+v, %v)", res, err)
 	}
 
-	// Crash latches failure until Retry or Reload.
+	// Crash latches failure until recovery, Retry or Reload.
 	p1.hooks.OnExit(1, "", nil)
 	// Wait briefly for crash handler goroutine to record failure.
 	deadline := time.Now().Add(time.Second)

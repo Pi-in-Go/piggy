@@ -140,6 +140,26 @@ TERMINAL_PROOFS = {
 }
 
 
+# Prefer the implementation and regression that exercise each behavior over
+# the first declaration and first alphabetic test in the package.
+BEHAVIOR_PROOFS = {
+    "plugins/providers/model-list.ts": {
+        "model_list.go": ("RankedModels", "TestModelList"),
+        "web_entry.go": ("piggyWebAPITS", "TestSlice2WebEntryAndRuntimeHelpers"),
+    },
+    "plugins/runner/local-runner.ts": {
+        "local_runner.go": ("LocalRunner", "TestLocalRunnerCrashRecovery"),
+    },
+    "plugins/runner/worker-process.ts": {
+        "worker_process.go": ("WorkerProcess", "TestLocalRunnerCrashRecovery"),
+    },
+    "plugins/transcript/quote-text.ts": {
+        "quote_text.go": ("PlainText", "TestPlainTextLinearTimeCases"),
+        "plugins_p4.go": ("p4TranscriptWebTS", "TestSeedCoreP4Plugins"),
+    },
+}
+
+
 def category_of(upstream_path: str) -> str:
     parts = upstream_path.split("/")
     if len(parts) >= 4 and parts[2] == "plugins":
@@ -233,13 +253,20 @@ def main() -> int:
                 unit_tests = []
                 seen_tests = set()
                 terminal = TERMINAL_PROOFS.get(name) if cat == "plugins/terminals" else None
+                behavior = BEHAVIOR_PROOFS.get(upstream.removeprefix("apps/p4/"), {})
                 for t in targets:
                     if t.endswith(".go"):
-                        sym = terminal[1] if terminal else first_go_symbol(t)
+                        proof = behavior.get(os.path.basename(t))
+                        if terminal:
+                            proof = terminal[1:]
+                        if proof:
+                            sym, test_name = proof
+                        else:
+                            sym, test_name = first_go_symbol(t), None
                         if sym:
                             code_refs.append({"file": t, "symbol": sym})
                         for tf, tfn in find_package_tests(os.path.dirname(t), test_cache):
-                            if terminal and tfn != terminal[2]:
+                            if test_name and tfn != test_name:
                                 continue
                             if (tf, tfn) not in seen_tests:
                                 seen_tests.add((tf, tfn))

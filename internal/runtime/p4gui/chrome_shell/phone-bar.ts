@@ -26,11 +26,13 @@ export interface PhoneBarOptions {
   connection?: ConnectionStatus;
   me?: MeIdentity;
   shownKey?: string;
+  compact?: boolean;
   slotController: TopBarSlotController;
   sheetHost?: HTMLElement;
   t?: Translator;
   onNavigate?: (path: string, appId?: string) => void;
   onOpenPlugins?: () => void;
+  onOpenAccountModal?: () => void;
   onSignOut?: () => Promise<void> | void;
 }
 
@@ -53,8 +55,11 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
   let accountBtn: HTMLButtonElement | null = null;
 
   const bar = el("header", {
-    className: "pg-cs-phone-bar",
-    attrs: { "data-top-bar": "phone" },
+    className: opts.compact ? "pg-cs-phone-bar pg-cs-phone-bar-compact" : "pg-cs-phone-bar",
+    attrs: {
+      "data-top-bar": "phone",
+      "data-phone-compact": opts.compact ? "true" : undefined,
+    },
   });
   const identity = el("div", { className: "pg-cs-phone-identity" });
   const switcher = createAppSwitcher({
@@ -121,6 +126,17 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
 
   const statusSlot = el("span", { className: "pg-cs-phone-actions", attrs: { "data-phone-status": "" } });
 
+  function syncAccountLabel() {
+    if (!accountBtn) return;
+    const parts = [t("account")];
+    if (chip.kind === "failed") parts.push(t("applyFailedShort"));
+    else if (chip.kind === "restart") parts.push(t("restartShort"));
+    else if (chip.kind === "changed" && chip.count) parts.push(`${chip.count} changes`);
+    if (connection?.kind === "offline") parts.push(t("offline"));
+    else if (connection?.kind === "connecting") parts.push(t("connecting"));
+    accountBtn.setAttribute("aria-label", parts.join(", "));
+  }
+
   function renderStatusBadges() {
     const badgeNodes: HTMLElement[] = [];
     const nextChip = createPluginsChip(chip, { compact: true, t, onClick: opts.onOpenPlugins });
@@ -128,6 +144,7 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
     const nextConn = createConnectionBadge(connection, t);
     if (nextConn) badgeNodes.push(nextConn);
     statusSlot.replaceChildren(...badgeNodes);
+    syncAccountLabel();
   }
 
   function syncViewButton() {
@@ -173,6 +190,10 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
         },
         onNavigate: (path, appId) => {
           closeAccountSheet();
+          if (appId === "me" && opts.onOpenAccountModal) {
+            opts.onOpenAccountModal();
+            return;
+          }
           opts.onNavigate?.(path, appId);
         },
         onOpenPlugins: () => {

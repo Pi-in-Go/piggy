@@ -3,13 +3,17 @@
 // subagent header/bar, read-mark tracking, error notice banner, attach drop zone, and interactive session composer.
 
 import { createAttachDropZone } from "./attach-drop.ts";
+import { createMarkerSheet, type MarkerSheetHandle } from "./marker-sheet.ts";
 import { createRowCache } from "./rows/row-view.ts";
 import { createSessionComposer, type SessionComposerHandle } from "./session-composer.ts";
 import {
 	type AnyRow,
 	type AttachmentItem,
 	type DetailLevel,
+	isAuthDeniedError,
+	type MarkerSheetTarget,
 	msg,
+	type QueuedItem,
 	type QuotePayload,
 	type StepItem,
 	type TranscriptChatMessage,
@@ -204,13 +208,18 @@ export interface SessionViewOptions {
 	readonly canSend?: boolean;
 	readonly detail?: DetailLevel;
 	readonly busy?: boolean;
+	readonly narrow?: boolean;
 	readonly rows?: readonly AnyRow[];
+	readonly queued?: readonly QueuedItem[];
 	readonly modelLabel?: string;
 	readonly emptyText?: string;
 	readonly error?: string;
 	readonly shell?: TranscriptShellLike;
 	readonly onShown?: (answeredAt: number) => void;
 	readonly onOpenSteps?: TranscriptContextValue["onOpenSteps"];
+	readonly loadMarkerText?: (target: MarkerSheetTarget) => Promise<string | undefined>;
+	readonly onEditQueued?: (item: QueuedItem) => void | "gone" | Promise<void | "gone">;
+	readonly onCancelQueued?: (item: QueuedItem) => void | "gone" | Promise<void | "gone">;
 	readonly onSend?: (payload: {
 		text: string;
 		mode: WhenBusy;
@@ -229,10 +238,15 @@ export interface SessionViewHandle {
 	readonly el: HTMLElement;
 	readonly listEl: HTMLElement;
 	readonly composer: SessionComposerHandle | null;
+	readonly markerSheet: MarkerSheetHandle;
 	readonly setRows: (rows: readonly AnyRow[]) => void;
+	readonly setQueued: (items: readonly QueuedItem[]) => void;
+	readonly getQueued: () => readonly QueuedItem[];
 	readonly setBusy: (busy: boolean) => void;
 	readonly setError: (error: string | null) => void;
 	readonly setDetail: (detail: DetailLevel) => void;
+	readonly scrollToEnd: () => void;
+	readonly openMarker: (target: MarkerSheetTarget, triggerEl?: HTMLElement | null) => Promise<void>;
 	readonly getLastMarkedRead: () => number | undefined;
 	readonly getActiveSessionId: () => string;
 	readonly getActiveRunId: () => string | null;
@@ -254,6 +268,9 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 					streaming: Boolean(initialState.streaming),
 				})
 			: []);
+	let queuedItems: QueuedItem[] = opts.queued ? [...opts.queued] : [];
+	let pendingQueueIds = new Set<string>();
+	let pinnedToEnd = true;
 	let lastMarkedRead: number | undefined;
 	let disposed = false;
 	const rowCache = createRowCache();
@@ -297,23 +314,93 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 		}
 	}
 
+	// Plain-DOM scroll-anchored list container with top/bottom fade overlays (zero virtual-list fixed-height glitches)
+	const listWrap = document.createElement("div");
+	listWrap.className = "pg-tr-list-wrap";
+
+	const fadeTop = document.createElement("div");
+	fadeTop.className = "pg-tr-fade-top";
+	fadeTop.setAttribute("aria-hidden", "true");
+
 	const listEl = document.createElement("div");
 	listEl.className = "pg-tr-list";
 	listEl.dataset.transcriptList = "";
 	listEl.setAttribute("role", "log");
 	listEl.setAttribute("aria-live", "polite");
 
+	const fadeBottom = document.createElement("div");
+	fadeBottom.className = "pg-tr-fade-bottom pg-tr-share-fade";
+	fadeBottom.setAttribute("aria-hidden", "true");
+
+	const toEndBtn = document.createElement("button");
+	toEndBtn.type = "button";
+	toEndBtn.className = "pg-tr-btn pg-tr-to-end";
+	toEndBtn.dataset.transcriptToEnd = "";
+	toEndBtn.textContent = msg.toEnd;
+	toEndBtn.hidden = true;
+
+	const isNearBottom = (): boolean => {
+		const sh = typeof listEl.scrollHeight === "number" ? listEl.scrollHeight : 0;
+		const ch = typeof listEl.clientHeight === "number" ? listEl.clientHeight : 0;
+		const st = typeof listEl.scrollTop === "number" ? listEl.scrollTop : 0;
+		if (sh <= ch) return true;
+		return sh - st - ch <= 48;
+	};
+
+	const scrollToEnd = () => {
+		pinnedToEnd = true;
+		toEndBtn.hidden = true;
+		if (typeof listEl.scrollHeight === "number") {
+			listEl.scrollTop = listEl.scrollHeight;
+		}
+	};
+
+	listEl.addEventListener("scroll", () => {
+		pinnedToEnd = isNearBottom();
+		toEndBtn.hidden = pinnedToEnd;
+	});
+	toEndBtn.addEventListener("click", scrollToEnd);
+
+	listWrap.append(listEl, fadeTop, fadeBottom, toEndBtn);
+
+	const showError = (err: string | null) => {
+		if (!err) {
+			errorBanner.hidden = true;
+			errorBanner.textContent = "";
+			return;
+		}
+		errorBanner.textContent = err;
+		errorBanner.hidden = false;
+	};
+
+	const failAuthClosed = () => {
+		queuedItems = [];
+		pendingQueueIds.clear();
+		composer?.setDisabled(true);
+		composer?.setNotice(msg.denied, "negative");
+		errorBanner.dataset.semantic = "negative";
+		showError(msg.denied);
+		renderRows();
+	};
+
+	const markerSheet = createMarkerSheet({
+		loadText: opts.loadMarkerText,
+		onAuthDenied: failAuthClosed,
+	});
+
 	const canSend = opts.canSend ?? initialState?.canSend !== false;
 	const composer = canSend
 		? createSessionComposer({
 				where: activeSessionId,
 				streaming: busy,
+				narrow: opts.narrow,
 				modelLabel: opts.modelLabel ?? (initialState?.activeModel || msg.pickModel),
 				shell: opts.shell,
 				onSend: opts.onSend,
 				onStop: opts.onStop,
 				onUpload: opts.onUpload,
 				onPickModel: opts.onPickModel,
+				onAuthDenied: failAuthClosed,
 			})
 		: null;
 
@@ -325,12 +412,59 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 		}
 	};
 
+	const withdrawQueued = async (item: QueuedItem, kind: "edit" | "cancel") => {
+		if (disposed || pendingQueueIds.has(item.id)) return;
+		pendingQueueIds.add(item.id);
+		renderRows();
+		try {
+			const handler = kind === "edit" ? opts.onEditQueued : opts.onCancelQueued;
+			const result = handler ? await handler(item) : undefined;
+			if (disposed) return;
+			if (result === "gone") {
+				queuedItems = queuedItems.filter((q) => q.id !== item.id);
+				composer?.setNotice(msg.queuedGone, "warning");
+				return;
+			}
+			queuedItems = queuedItems.filter((q) => q.id !== item.id);
+			// Restore text into composer so Edit/Cancel never loses written content.
+			composer?.restoreDraft(item.text);
+		} catch (err) {
+			if (disposed) return;
+			if (isAuthDeniedError(err)) {
+				failAuthClosed();
+				return;
+			}
+			const why = err instanceof Error ? err.message : String(err);
+			composer?.setNotice(why, "warning");
+		} finally {
+			pendingQueueIds.delete(item.id);
+			renderRows();
+		}
+	};
+
 	const renderRows = () => {
 		if (disposed) return;
-		if (currentRows.length === 0) {
+		const wasPinned = pinnedToEnd;
+		const allRows: AnyRow[] =
+			queuedItems.length > 0
+				? [
+						...currentRows,
+						...queuedItems.map(
+							(item): AnyRow => ({
+								kind: "queued",
+								key: `q-${item.id}`,
+								item,
+								disabled: pendingQueueIds.has(item.id),
+							}),
+						),
+					]
+				: [...currentRows];
+
+		if (allRows.length === 0) {
 			const empty = document.createElement("div");
 			empty.className = "pg-tr-empty";
 			empty.dataset.transcriptEmpty = "";
+			empty.dataset.transcriptEdge = "";
 			empty.textContent = opts.emptyText ?? msg.start;
 			listEl.replaceChildren(empty);
 			return;
@@ -343,11 +477,23 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 			toolCards: opts.toolCards,
 			entryRenderers: opts.entryRenderers,
 			onOpenSteps: opts.onOpenSteps,
+			onOpenMarker: (target, triggerEl) => {
+				void markerSheet.open(target, triggerEl);
+			},
+			onEditQueued: (item) => {
+				void withdrawQueued(item, "edit");
+			},
+			onCancelQueued: (item) => {
+				void withdrawQueued(item, "cancel");
+			},
 			onShown: markShown,
 			onQuote: composer ? (q) => composer.setQuote(q) : undefined,
 		};
-		const nodes = currentRows.map((row) => rowCache.render(row, ctx));
+		const nodes = allRows.map((row) => rowCache.render(row, ctx));
 		listEl.replaceChildren(...nodes);
+		if (wasPinned && typeof listEl.scrollHeight === "number") {
+			listEl.scrollTop = listEl.scrollHeight;
+		}
 	};
 
 	const syncFromState = (state: TranscriptShellStateLike) => {
@@ -378,8 +524,9 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 
 	renderRows();
 
-	shellEl.append(errorBanner, subagentBar, listEl);
+	shellEl.append(errorBanner, subagentBar, listWrap);
 	if (composer) shellEl.appendChild(composer.el);
+	shellEl.appendChild(markerSheet.el);
 
 	const dropZone = createAttachDropZone({
 		content: shellEl,
@@ -392,29 +539,29 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 		el: dropZone.el,
 		listEl,
 		composer,
+		markerSheet,
 		setRows(next) {
 			useLiveMessages = false;
 			currentRows = next;
 			renderRows();
 		},
+		setQueued(items) {
+			queuedItems = [...items];
+			renderRows();
+		},
+		getQueued: () => queuedItems,
 		setBusy(next) {
 			busy = next;
 			shellEl.dataset.streaming = busy ? "true" : "false";
 			composer?.setStreaming(busy);
 		},
-		setError(err) {
-			if (!err) {
-				errorBanner.hidden = true;
-				errorBanner.textContent = "";
-			} else {
-				errorBanner.textContent = err;
-				errorBanner.hidden = false;
-			}
-		},
+		setError: showError,
 		setDetail(next) {
 			detail = next;
 			renderRows();
 		},
+		scrollToEnd,
+		openMarker: (target, triggerEl) => markerSheet.open(target, triggerEl),
 		getLastMarkedRead: () => lastMarkedRead,
 		getActiveSessionId: () => activeSessionId,
 		getActiveRunId: () => activeRunId,
@@ -422,6 +569,7 @@ export function createSessionView(opts: SessionViewOptions): SessionViewHandle {
 			if (disposed) return;
 			disposed = true;
 			unsub?.();
+			markerSheet.dispose();
 			composer?.dispose();
 		},
 	};

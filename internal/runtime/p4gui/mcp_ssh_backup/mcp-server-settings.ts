@@ -4,6 +4,7 @@
 import { mcpMessages } from "./messages.ts";
 import { checkedTransport, draftOf, type McpTransport, sameTransport, transportToConfigSnippet } from "./mcp-transport.ts";
 import { renderTransportFields, renderTransportRows } from "./mcp-transport-fields.ts";
+import { renderSignInRow } from "./sign-in-row.ts";
 import { btn, copyTextSafe, el, makeCollapsible, replaceAll } from "./types.ts";
 
 export type McpStatus =
@@ -132,6 +133,8 @@ export function renderMcpServerSettings(container: HTMLElement, opts: McpServerS
   toolsRow.append(el("span", "pmsb-label", mcpMessages.tools), toolsOpenBtn);
   const toolsSheet = el("div", "pmsb-sheet");
   toolsSheet.hidden = true;
+  const signInHost = el("div", "");
+  let signInDispose: (() => void) | null = null;
 
   const metaHost = el("div", "pmsb-list");
   if (opts.sourceLabel) {
@@ -274,32 +277,33 @@ export function renderMcpServerSettings(container: HTMLElement, opts: McpServerS
         ),
       );
     }
+    signInDispose?.();
+    signInDispose = null;
     if (!opts.readOnly && !opts.sourceLabel && opts.transport.kind !== "stdio") {
       if (opts.status.kind === "signIn" && opts.onSignIn) {
-        rowBtns.push(
-          btn(mcpMessages.signInAction, "pmsb-btn", () => void opts.onSignIn?.(), {
-            disabled: pending,
-            attrs: { "data-mcp-sign-in": "ask" },
-          }),
-        );
-      } else if (opts.signedIn) {
-        if (opts.onSignIn) {
-          rowBtns.push(
-            btn(mcpMessages.signInAgainAction, "pmsb-btn", () => void opts.onSignIn?.(), {
-              disabled: pending,
-              attrs: { "data-mcp-sign-in": "again" },
-            }),
-          );
-        }
-        if (opts.onSignOut) {
-          rowBtns.push(
-            btn(mcpMessages.signOut, "pmsb-btn", () => void opts.onSignOut?.(), {
-              disabled: pending,
-              attrs: { "data-mcp-sign-out": "" },
-            }),
-          );
-        }
+        signInHost.hidden = false;
+        signInDispose = renderSignInRow(signInHost, {
+          name: opts.name,
+          signIn: "ask",
+          disabled: pending,
+          onStart: () => opts.onSignIn?.(),
+        });
+      } else if (opts.signedIn && (opts.onSignIn || opts.onSignOut)) {
+        signInHost.hidden = false;
+        signInDispose = renderSignInRow(signInHost, {
+          name: opts.name,
+          signIn: "again",
+          disabled: pending,
+          onStart: opts.onSignIn ? () => opts.onSignIn?.() : undefined,
+          onSignOut: opts.onSignOut ? () => Promise.resolve(opts.onSignOut?.()) : undefined,
+        });
+      } else {
+        signInHost.hidden = true;
+        replaceAll(signInHost);
       }
+    } else {
+      signInHost.hidden = true;
+      replaceAll(signInHost);
     }
     if (opts.onReconnect) {
       rowBtns.push(
@@ -315,7 +319,7 @@ export function renderMcpServerSettings(container: HTMLElement, opts: McpServerS
     errorEl.textContent = actionError;
   };
 
-  root.append(head, problemHost, toolsRow, toolsSheet, metaHost, transportHost, draftNote, snippetEl, actions, errorEl);
+  root.append(head, problemHost, signInHost, toolsRow, toolsSheet, metaHost, transportHost, draftNote, snippetEl, actions, errorEl);
   replaceAll(container, root);
 
   paintProblem();
@@ -324,6 +328,7 @@ export function renderMcpServerSettings(container: HTMLElement, opts: McpServerS
   paintActions();
 
   return () => {
+    signInDispose?.();
     root.remove();
   };
 }

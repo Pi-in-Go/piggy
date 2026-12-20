@@ -89,7 +89,7 @@ func (h *ReferenceHost) page(message any) []HostSend {
 	case "bye":
 		h.left()
 		return []HostSend{}
-	case "appearance", "pointer", "route":
+	case "appearance", "pointer", "route", "drag", "download":
 		return []HostSend{}
 	default:
 		return []HostSend{}

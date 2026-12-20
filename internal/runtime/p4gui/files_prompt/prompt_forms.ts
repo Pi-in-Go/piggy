@@ -95,23 +95,41 @@ export function renderSwitchRow(opts: {
   readonly label: string;
   readonly checked: boolean;
   readonly disabled?: boolean;
+  readonly locked?: boolean;
+  readonly lockReason?: string;
   readonly dataAttr: string;
   readonly dataValue: string;
   readonly onChange?: (on: boolean) => void;
 }): HTMLElement {
-  const row = el("label", "pfp-switch-row");
+  const isLocked = Boolean(opts.locked);
+  const row = el("label", isLocked ? "pfp-switch-row pfp-switch-locked" : "pfp-switch-row");
   row.setAttribute(opts.dataAttr, opts.dataValue);
+  if (isLocked) {
+    row.setAttribute("data-policy-locked", "true");
+  }
 
-  const text = el("span", "pfp-switch-label", opts.label);
+  const labelWrap = el("span", "pfp-switch-label-wrap");
+  labelWrap.append(el("span", "pfp-switch-label", opts.label));
+  if (isLocked) {
+    const badge = el("span", "pfp-lock-badge", opts.lockReason || promptMessages.policyLocked);
+    badge.setAttribute("data-lock-indicator", "");
+    labelWrap.append(badge);
+  }
+
   const input = el("input", "pfp-switch-input");
   input.type = "checkbox";
   input.checked = opts.checked;
-  input.disabled = Boolean(opts.disabled || !opts.onChange);
+  const disabled = Boolean(opts.disabled || isLocked || !opts.onChange);
+  input.disabled = disabled;
+  if (disabled) {
+    input.setAttribute("aria-disabled", "true");
+  }
   input.addEventListener("change", () => {
+    if (isLocked) return;
     opts.onChange?.(Boolean(input.checked));
   });
 
-  row.append(text, input);
+  row.append(labelWrap, input);
   return row;
 }
 
@@ -119,19 +137,25 @@ export function renderSwitchRows(opts: {
   readonly look: SwitchesLook;
   readonly values: TwoSwitches;
   readonly disabled?: boolean;
+  readonly locked?: boolean;
+  readonly lockedSwitches?: Partial<Record<keyof TwoSwitches, boolean>>;
+  readonly lockReason?: string;
   readonly onTurn?: (name: keyof TwoSwitches, on: boolean) => void;
 }): HTMLElement {
   const list = el("div", "pfp-row-list");
   // Project first, matching upstream switches-form.tsx
   for (const name of ["project", "user"] as const) {
+    const rowLocked = Boolean(opts.locked || opts.lockedSwitches?.[name]);
     list.append(
       renderSwitchRow({
         label: promptMessages[opts.look.labels[name]],
         checked: opts.values[name],
         disabled: opts.disabled,
+        locked: rowLocked,
+        lockReason: opts.lockReason,
         dataAttr: `data-${opts.look.prefix}-switch`,
         dataValue: name,
-        onChange: opts.onTurn ? (on) => opts.onTurn!(name, on) : undefined,
+        onChange: opts.onTurn && !rowLocked ? (on) => opts.onTurn!(name, on) : undefined,
       }),
     );
   }
@@ -223,6 +247,9 @@ export function renderAgentsFilesSettings(
     readonly context?: PromptContextData;
     readonly heading?: "session" | "new";
     readonly readOnly?: boolean;
+    readonly locked?: boolean;
+    readonly lockedSwitches?: Partial<Record<keyof AgentsFilesSwitches, boolean>>;
+    readonly lockReason?: string;
     readonly location?: PlaceLocation;
     readonly onSave?: (next: AgentsFilesSwitches) => void | Promise<void>;
   },
@@ -254,24 +281,28 @@ export function renderAgentsFilesSettings(
     note.setAttribute("data-agents-files-note", "");
     const list = el("div", "pfp-row-list");
     for (const key of AGENTS_SWITCHES) {
+      const rowLocked = Boolean(opts.locked || opts.lockedSwitches?.[key] || opts.context?.lockedSwitches?.[key]);
       list.append(
         renderSwitchRow({
           label: promptMessages[key],
           checked: state[key],
           disabled: opts.readOnly,
+          locked: rowLocked,
+          lockReason: opts.lockReason || opts.context?.lockReason,
           dataAttr: "data-agents-files-switch",
           dataValue: key,
-          onChange: opts.readOnly
-            ? undefined
-            : (on) => {
-                state = { ...state, [key]: on };
-                errorMsg = "";
-                Promise.resolve(opts.onSave?.(state)).catch((err) => {
-                  errorMsg = errorTextOf(err);
+          onChange:
+            opts.readOnly || rowLocked
+              ? undefined
+              : (on) => {
+                  state = { ...state, [key]: on };
+                  errorMsg = "";
+                  Promise.resolve(opts.onSave?.(state)).catch((err) => {
+                    errorMsg = errorTextOf(err);
+                    paint();
+                  });
                   paint();
-                });
-                paint();
-              },
+                },
         }),
       );
     }
@@ -337,6 +368,9 @@ export function renderSkillsSettings(
     readonly context?: PromptContextData;
     readonly heading?: "session" | "new";
     readonly readOnly?: boolean;
+    readonly locked?: boolean;
+    readonly lockedSwitches?: Partial<Record<keyof TwoSwitches, boolean>>;
+    readonly lockReason?: string;
     readonly location?: PlaceLocation;
     readonly onSave?: (next: TwoSwitches) => void | Promise<void>;
   },
@@ -370,6 +404,12 @@ export function renderSkillsSettings(
       look: SKILLS_LOOK,
       values: state,
       disabled: opts.readOnly,
+      locked: opts.locked,
+      lockedSwitches: {
+        user: opts.lockedSwitches?.user ?? opts.context?.lockedSwitches?.user,
+        project: opts.lockedSwitches?.project ?? opts.context?.lockedSwitches?.project,
+      },
+      lockReason: opts.lockReason || opts.context?.lockReason,
       onTurn: opts.readOnly
         ? undefined
         : (name, on) => {
@@ -462,6 +502,9 @@ export function renderTemplatesSettings(
     readonly context?: PromptContextData;
     readonly heading?: "session" | "new";
     readonly readOnly?: boolean;
+    readonly locked?: boolean;
+    readonly lockedSwitches?: Partial<Record<keyof TwoSwitches, boolean>>;
+    readonly lockReason?: string;
     readonly location?: PlaceLocation;
     readonly onSave?: (next: TwoSwitches) => void | Promise<void>;
     readonly onFillTemplate?: (templatePath: string, args: string) => Promise<{ text: string }>;
@@ -497,6 +540,12 @@ export function renderTemplatesSettings(
       look: TEMPLATES_LOOK,
       values: state,
       disabled: opts.readOnly,
+      locked: opts.locked,
+      lockedSwitches: {
+        user: opts.lockedSwitches?.user ?? opts.context?.lockedSwitches?.user,
+        project: opts.lockedSwitches?.project ?? opts.context?.lockedSwitches?.project,
+      },
+      lockReason: opts.lockReason || opts.context?.lockReason,
       onTurn: opts.readOnly
         ? undefined
         : (name, on) => {
@@ -604,14 +653,18 @@ export function renderInstructionsSettings(
   opts: {
     readonly text: string;
     readonly readOnly?: boolean;
+    readonly locked?: boolean;
+    readonly lockReason?: string;
     readonly debounceMs?: number;
     readonly onSave?: (text: string) => void | Promise<void>;
   },
 ): () => void {
   const debounceMs = opts.debounceMs ?? INSTRUCTIONS_SAVE_AFTER_MS;
+  const isLocked = Boolean(opts.locked);
+  const isReadOnly = Boolean(opts.readOnly || isLocked);
   let stored = opts.text;
   let draft = opts.text;
-  let editorOpen = opts.text === "" && !opts.readOnly;
+  let editorOpen = opts.text === "" && !isReadOnly;
   let saving = false;
   let saved = false;
   let errorMsg = "";
@@ -619,13 +672,16 @@ export function renderInstructionsSettings(
 
   const root = el("div", "pfp-form-section");
   root.setAttribute("data-instructions-settings", "");
+  if (isLocked) {
+    root.setAttribute("data-policy-locked", "true");
+  }
 
   const flushSave = () => {
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
     }
-    if (opts.readOnly || draft === stored) return;
+    if (isReadOnly || draft === stored) return;
     const next = draft;
     saving = true;
     errorMsg = "";
@@ -647,12 +703,19 @@ export function renderInstructionsSettings(
   const statusSpan = el("span", "pfp-saving");
   const errEl = el("p", "pfp-error");
   errEl.setAttribute("role", "alert");
+  const retryBtn = btn(promptMessages.retry, "pfp-btn pfp-btn-secondary", () => {
+    activeArea?.focus?.();
+    flushSave();
+  });
+  retryBtn.setAttribute("data-instructions-retry", "");
+  let activeArea: HTMLTextAreaElement | null = null;
 
   const syncStatus = () => {
     statusSpan.setAttribute("data-instructions-saving", saving ? "saving" : saved ? "saved" : "");
     statusSpan.textContent = saving ? promptMessages.saving : saved && !errorMsg ? promptMessages.saved : "";
     errEl.textContent = errorMsg;
     errEl.hidden = !errorMsg;
+    retryBtn.hidden = !errorMsg;
   };
 
   const paint = () => {
@@ -663,27 +726,51 @@ export function renderInstructionsSettings(
     });
     summaryBtn.setAttribute("data-instructions-text", "");
 
-    const nodes: Node[] = [summaryBtn];
+    const nodes: Node[] = [];
+    if (isLocked) {
+      const lockBadge = el("span", "pfp-lock-badge", opts.lockReason || promptMessages.policyLocked);
+      lockBadge.setAttribute("data-lock-indicator", "");
+      const head = el("div", "pfp-row-bar");
+      head.append(summaryBtn, lockBadge);
+      nodes.push(head);
+    } else {
+      nodes.push(summaryBtn);
+    }
+
+    activeArea = null;
     if (editorOpen) {
       const sheet = el("div", "pfp-instructions-sheet");
-      if (opts.readOnly) {
-        sheet.append(el("p", "pfp-instructions-readonly", stored === "" ? promptMessages.empty : stored));
+      if (isReadOnly) {
+        const ro = el("p", "pfp-instructions-readonly", stored === "" ? promptMessages.empty : stored);
+        sheet.append(ro);
+        if (isLocked) {
+          const note = el("span", "pfp-lock-badge", opts.lockReason || promptMessages.policyLocked);
+          note.setAttribute("data-lock-indicator", "");
+          sheet.append(note);
+        }
       } else {
         const label = el("label", "pfp-field-label", promptMessages.text);
         label.append(" ", statusSpan);
         const area = el("textarea", "pfp-textarea");
+        activeArea = area;
         area.value = draft;
         area.setAttribute("rows", "8");
         area.setAttribute("data-instructions-editor", "");
         area.addEventListener("input", () => {
           draft = area.value;
           saved = false;
-          if (timer !== undefined) clearTimeout(timer);
-          timer = setTimeout(flushSave, debounceMs);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+          // Cancel pending autosave when user reverts draft back to stored value.
+          if (draft !== stored) {
+            timer = setTimeout(flushSave, debounceMs);
+          }
         });
         area.addEventListener("blur", flushSave);
         syncStatus();
-        sheet.append(label, area, errEl);
+        sheet.append(label, area, errEl, retryBtn);
       }
       nodes.push(sheet);
     }

@@ -59,6 +59,10 @@ export const filesMessages = {
   browse: "Browse",
   fileMention: "file",
   mentionFolder: "Mention this folder",
+  pathChecking: "Checking…",
+  pathSeveral: "Several files match:",
+  pathNotFound: "Not found in the working folder.",
+  pathDenied: "You do not have access to this path.",
 } as const;
 
 export const mentionsMessages = {
@@ -133,4 +137,6 @@ export const promptMessages = {
   templatesNew: "New sessions here offer:",
   templatesSkipped: "Left out:",
   argumentHint: (hint: string) => `Arguments: ${hint}`,
+  policyLocked: "Locked by policy",
+  retry: "Retry",
 } as const;

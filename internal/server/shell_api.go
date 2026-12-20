@@ -118,7 +118,7 @@ func (s *Server) requireAudience(w http.ResponseWriter, r *http.Request, audienc
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			return true
 		}
-		if r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/_p4/sign-in/") || r.URL.Path == "/_p4/sign-out") {
+		if r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/_p4/sign-in/") || r.URL.Path == "/_p4/sign-out" || strings.HasPrefix(r.URL.Path, "/_pi-roam/sign-in/") || r.URL.Path == "/_pi-roam/sign-out") {
 			return true
 		}
 		// Non-GET/HEAD on any other public route falls through to owner check (or 405 from handler).

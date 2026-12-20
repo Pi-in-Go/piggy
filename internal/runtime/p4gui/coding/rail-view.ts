@@ -1,13 +1,20 @@
 // Port of apps/p4/plugins/coding/rail-view.tsx.
 // Top row ("+ New" + "⋯" rail menu with Show/Hide things switch) and rendered rail sections.
 
-import { createIcon, el, iconButton } from "./dom.ts";
+import { el, iconButton } from "./dom.ts";
+import { renderRailNew } from "./rail-new.ts";
+import { renderRailSearch } from "./rail-search.ts";
 import { renderPlacesSection } from "./rail-sections.ts";
 import { MSG, type RailDialog, type RailModel } from "./types.ts";
 
 export interface RailViewOptions {
   model: RailModel;
   narrow?: boolean;
+  filterQuery?: string;
+  searchOpen?: boolean;
+  onSearch?: () => void;
+  onFilterChange?: (next: string) => void;
+  onNewSession?: () => void;
   onDialog: (dialog: RailDialog) => void;
 }
 
@@ -21,17 +28,14 @@ export function renderRailView(opts: RailViewOptions): HTMLElement {
   });
 
   const top = el("div", { className: "pgc-rail-top" });
-  if (model.offersAny(model.root)) {
-    const newBtn = el("button", {
-      className: narrow ? "pgc-plain-row pgc-touch" : "pgc-plain-row",
-      attrs: { type: "button" },
-      dataset: { codingNew: "" },
-      children: [createIcon("add"), el("span", { className: "pgc-rail-name", text: MSG.new })],
-    });
-    newBtn.addEventListener("click", () => {
-      onDialog({ kind: "new", workspace: model.root, name: model.rootName });
-    });
-    top.appendChild(newBtn);
+  const newControl = renderRailNew({
+    model,
+    narrow,
+    onNewSession: opts.onNewSession,
+    onDialog,
+  });
+  if (newControl) {
+    top.appendChild(newControl);
   } else {
     top.appendChild(el("span", { className: "pgc-fill" }));
   }
@@ -59,15 +63,16 @@ export function renderRailView(opts: RailViewOptions): HTMLElement {
         attrs: { role: "menu" },
         dataset: { codingRailMenuItems: "" },
       });
+      const allShown = model.things === "all";
       const toggleThings = el("button", {
         className: "pgc-menu-item",
         attrs: { type: "button", role: "menuitem" },
-        dataset: { codingThingsSwitch: model.showThings ? "on" : "off" },
-        text: model.showThings ? MSG.hideThings : MSG.showThings,
+        dataset: { codingThingsSwitch: allShown ? "on" : "off" },
+        text: allShown ? MSG.hideThings : MSG.showAllThings,
       });
       toggleThings.addEventListener("click", () => {
         closeMenu();
-        model.setShowThings(!model.showThings);
+        model.setThings(allShown ? "none" : "all");
       });
       pop.appendChild(toggleThings);
       top.appendChild(pop);
@@ -76,6 +81,33 @@ export function renderRailView(opts: RailViewOptions): HTMLElement {
   });
   top.appendChild(menuBtn);
   nav.appendChild(top);
+
+  if (opts.onSearch) {
+    nav.appendChild(
+      renderRailSearch({
+        narrow,
+        active: Boolean(opts.searchOpen),
+        onPress: opts.onSearch,
+      })
+    );
+  }
+
+  if (opts.searchOpen && opts.onFilterChange) {
+    const searchInput = el("input", {
+      className: "pgc-input pgc-rail-filter",
+      attrs: {
+        type: "search",
+        placeholder: MSG.searchPlaceholder,
+        "aria-label": MSG.searchPlaceholder,
+      },
+      dataset: { codingRailFilter: "" },
+    });
+    searchInput.value = opts.filterQuery || "";
+    searchInput.addEventListener("input", () => {
+      opts.onFilterChange?.(searchInput.value);
+    });
+    nav.appendChild(searchInput);
+  }
 
   for (const sec of model.sections) {
     const sectionEl = el("section", {
@@ -86,7 +118,15 @@ export function renderRailView(opts: RailViewOptions): HTMLElement {
       sectionEl.appendChild(el("h3", { className: "pgc-rail-section-title", text: sec.title }));
     }
     if (sec.id === "piggy.coding.places") {
-      sectionEl.appendChild(renderPlacesSection({ root: model.root, model, narrow, onDialog }));
+      sectionEl.appendChild(
+        renderPlacesSection({
+          root: model.root,
+          model,
+          narrow,
+          filterQuery: opts.filterQuery,
+          onDialog,
+        })
+      );
     }
     nav.appendChild(sectionEl);
   }

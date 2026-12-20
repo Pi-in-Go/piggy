@@ -33,6 +33,7 @@ func TestP4TranscriptGUIFilesPresent(t *testing.T) {
 		"composer-buttons.ts",
 		"detail-picker.ts",
 		"figures.ts",
+		"marker-sheet.ts",
 		"rows/marker-row.ts",
 		"rows/nested-row.ts",
 		"rows/results-row.ts",

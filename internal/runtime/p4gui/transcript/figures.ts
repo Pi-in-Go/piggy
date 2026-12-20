@@ -3,10 +3,10 @@
 // Uses native <meter> and CSS data-pct flex-grow buckets (zero inline style attributes).
 
 import {
+	formatCostFigure,
 	formatExactDollars,
 	formatPercent,
 	formatTokens,
-	formatWholeDollars,
 	msg,
 	pctBucket,
 	type Usage,
@@ -14,11 +14,18 @@ import {
 } from "./types.ts";
 
 export interface FiguresSnapshot {
-	readonly context: number;
+	readonly context: number | undefined;
 	readonly contextWindow: number | null;
 	readonly last?: Usage;
 	readonly spent?: Usage;
 	readonly loading?: boolean;
+	readonly narrow?: boolean;
+}
+
+export function contextSemanticClass(share: number | undefined): "pg-tr-ctx-neutral" | "pg-tr-ctx-warning" | "pg-tr-ctx-negative" {
+	if (share === undefined || share < 0.8) return "pg-tr-ctx-neutral";
+	if (share < 0.95) return "pg-tr-ctx-warning";
+	return "pg-tr-ctx-negative";
 }
 
 export function promptOf(usage: Usage): number {
@@ -96,84 +103,150 @@ export function createConversationFigures(initial: FiguresSnapshot): Conversatio
 
 	const render = (snap: FiguresSnapshot) => {
 		closers.length = 0;
-		const { context, contextWindow, last, spent, loading } = snap;
+		const { context, contextWindow, last, spent, loading, narrow } = snap;
 		const rate = last ? (cacheHitRate(last) ?? null) : null;
 		const cost = spent?.cost.total ?? 0;
 		const share =
-			contextWindow !== null && contextWindow > 0 ? Math.min(context / contextWindow, 1) : undefined;
+			context !== undefined && contextWindow !== null && contextWindow > 0
+				? Math.min(context / contextWindow, 1)
+				: undefined;
+		const semantic = share === undefined || share < 0.8 ? "neutral" : share < 0.95 ? "warning" : "negative";
+		const semanticClass = contextSemanticClass(share);
 
-		// Context figure
+		// Context figure (neutral <80%, warning 80%..<95%, negative >=95% via semantic CSS classes)
 		const meter = document.createElement("meter");
-		meter.className = "pg-tr-meter";
+		meter.className = `pg-tr-meter ${semanticClass}`;
 		meter.setAttribute("aria-hidden", "true");
 		meter.setAttribute("min", "0");
 		meter.setAttribute("max", "100");
 		meter.setAttribute("value", String(Math.round((share ?? 0) * 100)));
-		meter.dataset.semantic = share === undefined || share < 0.8 ? "neutral" : share < 0.95 ? "warning" : "negative";
+		meter.dataset.semantic = semantic;
 
 		const ctxLabel = document.createElement("span");
-		ctxLabel.textContent = loading
-			? "…"
-			: `${formatTokens(context)}${msg.contextSize(contextWindow)}`;
+		if (loading) {
+			ctxLabel.dataset.figureLoading = "";
+			ctxLabel.textContent = "…";
+		} else {
+			ctxLabel.dataset.figureValue = "";
+			const usedText = document.createElement("span");
+			usedText.textContent = context === undefined ? msg.noFigure : formatTokens(context);
+			const sizeText = document.createElement("span");
+			sizeText.className = "pg-tr-ctx-size";
+			sizeText.dataset.ctxSize = "";
+			sizeText.textContent = msg.contextSize(contextWindow);
+			if (narrow) sizeText.hidden = true;
+			ctxLabel.append(usedText, sizeText);
+		}
 
 		const ctxTriggerBody = document.createElement("span");
+		ctxTriggerBody.className = "pg-tr-figure-body";
 		ctxTriggerBody.append(meter, ctxLabel);
 
 		const ctxDetail = buildSection({
 			title: msg.contextName,
-			headline: share === undefined ? formatTokens(context) : msg.contextShare(share),
-			whole: contextWindow ?? context,
-			parts: [{ key: "used", label: msg.contextUsed, value: context, shown: formatTokens(context) }],
+			headline:
+				share === undefined
+					? context === undefined
+						? msg.noFigure
+						: formatTokens(context)
+					: msg.contextShare(share),
+			whole: contextWindow ?? context ?? 0,
+			parts: [
+				{
+					key: "used",
+					label: msg.contextUsed,
+					value: context ?? 0,
+					shown: context === undefined ? msg.noFigure : formatTokens(context),
+				},
+			],
 			footLabel: msg.contextFree,
 			footValue:
-				contextWindow !== null
+				contextWindow !== null && context !== undefined
 					? `${formatTokens(Math.max(contextWindow - context, 0))} ${msg.contextOf(contextWindow)}`
 					: msg.noFigure,
 		});
 
-		const ctxFig = createFigureItem(
-			"context",
-			loading ? msg.contextName : msg.contextFigureName(context, contextWindow),
-			ctxTriggerBody,
-			ctxDetail,
-			closers,
-			closeAll,
-		);
+		const buildCacheDetail = (heading: "title" | "part") => {
+			const overallRate = spent ? cacheHitRate(spent) : undefined;
+			return buildSection({
+				title: msg.cacheTitle,
+				headingTag: heading === "part" ? "h3" : "strong",
+				headline: rate === null ? msg.noFigure : formatPercent(rate),
+				whole: last ? promptOf(last) : 0,
+				parts: [
+					{ key: "read", label: msg.cacheRead, value: last?.cacheRead ?? 0, shown: formatTokens(last?.cacheRead ?? 0) },
+					{
+						key: "written",
+						label: msg.cacheWritten,
+						value: last?.cacheWrite ?? 0,
+						shown: formatTokens(last?.cacheWrite ?? 0),
+					},
+					{ key: "input", label: msg.cacheMissed, value: last?.input ?? 0, shown: formatTokens(last?.input ?? 0) },
+				],
+				footLabel: msg.cacheConversation,
+				footValue: overallRate === undefined ? msg.noFigure : formatPercent(overallRate),
+			});
+		};
 
-		// Cache figure
+		// Cache figure (hidden on narrow phone viewports and folded into Context popover)
 		const cacheText = document.createElement("span");
-		cacheText.textContent = loading ? "…" : msg.cacheFigure(rate);
-		const overallRate = spent ? cacheHitRate(spent) : undefined;
-		const cacheDetail = buildSection({
-			title: msg.cacheTitle,
-			headline: rate === null ? msg.noFigure : formatPercent(rate),
-			whole: last ? promptOf(last) : 0,
-			parts: [
-				{ key: "read", label: msg.cacheRead, value: last?.cacheRead ?? 0, shown: formatTokens(last?.cacheRead ?? 0) },
-				{
-					key: "written",
-					label: msg.cacheWritten,
-					value: last?.cacheWrite ?? 0,
-					shown: formatTokens(last?.cacheWrite ?? 0),
-				},
-				{ key: "input", label: msg.cacheMissed, value: last?.input ?? 0, shown: formatTokens(last?.input ?? 0) },
-			],
-			footLabel: msg.cacheConversation,
-			footValue: overallRate === undefined ? msg.noFigure : formatPercent(overallRate),
-		});
-
+		if (loading) {
+			cacheText.dataset.figureLoading = "";
+			cacheText.textContent = "…";
+		} else {
+			cacheText.dataset.figureValue = "";
+			cacheText.textContent = msg.cacheFigure(rate);
+		}
 		const cacheFig = createFigureItem(
 			"cache",
 			loading ? msg.cacheName : msg.cacheFigureName(rate),
 			cacheText,
-			cacheDetail,
+			buildCacheDetail("title"),
 			closers,
 			closeAll,
 		);
+		if (narrow) cacheFig.hidden = true;
+		const cacheTrigger = cacheFig.querySelector('[data-figure="cache"]') as HTMLElement | null;
 
-		// Cost figure
+		const ctxDetailsContainer = document.createElement("div");
+		ctxDetailsContainer.className = "pg-tr-figure-sections";
+		ctxDetailsContainer.appendChild(ctxDetail);
+
+		const ctxFig = createFigureItem(
+			"context",
+			loading
+				? msg.contextName
+				: context === undefined
+					? msg.contextName
+					: msg.contextFigureName(context, contextWindow),
+			ctxTriggerBody,
+			ctxDetailsContainer,
+			closers,
+			closeAll,
+			() => {
+				const existing = ctxDetailsContainer.querySelector("[data-folded-cache]");
+				if (existing) existing.remove();
+				const cacheHidden =
+					Boolean(narrow) ||
+					cacheFig.hidden ||
+					(typeof cacheTrigger?.checkVisibility === "function" && !cacheTrigger.checkVisibility());
+				if (cacheHidden) {
+					const folded = buildCacheDetail("part");
+					folded.dataset.foldedCache = "";
+					ctxDetailsContainer.appendChild(folded);
+				}
+			},
+		);
+
+		// Cost figure with cents precision below $100
 		const costText = document.createElement("span");
-		costText.textContent = loading ? "…" : formatWholeDollars(cost);
+		if (loading) {
+			costText.dataset.figureLoading = "";
+			costText.textContent = "…";
+		} else {
+			costText.dataset.figureValue = "";
+			costText.textContent = formatCostFigure(cost);
+		}
 		const costObj = spent?.cost;
 		const costDetail = buildSection({
 			title: msg.costTitle,
@@ -227,9 +300,11 @@ function createFigureItem(
 	detail: HTMLElement,
 	closers: Array<() => void>,
 	closeAll: (except?: () => void) => void,
+	onBeforeOpen?: () => void,
 ): HTMLElement {
 	const wrap = document.createElement("div");
 	wrap.className = "pg-tr-figure-wrap";
+	wrap.dataset.figureWrap = kind;
 
 	const btn = document.createElement("button");
 	btn.type = "button";
@@ -255,6 +330,7 @@ function createFigureItem(
 	btn.addEventListener("click", () => {
 		const willOpen = popover.hidden;
 		closeAll(willOpen ? close : undefined);
+		if (willOpen) onBeforeOpen?.();
 		popover.hidden = !willOpen;
 		btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
 	});
@@ -274,6 +350,7 @@ function createFigureItem(
 
 function buildSection(opts: {
 	readonly title: string;
+	readonly headingTag?: "strong" | "h3";
 	readonly headline: string;
 	readonly whole: number;
 	readonly parts: readonly BarPart[];
@@ -281,9 +358,11 @@ function buildSection(opts: {
 	readonly footValue: string;
 }): HTMLElement {
 	const sec = document.createElement("section");
+	sec.className = "pg-tr-figure-section";
 	const head = document.createElement("header");
 	head.className = "pg-tr-figure-head";
-	const title = document.createElement("strong");
+	const title = document.createElement(opts.headingTag ?? "strong");
+	if (opts.headingTag === "h3") title.className = "pg-tr-figure-heading";
 	title.textContent = opts.title;
 	const headline = document.createElement("span");
 	headline.className = "pg-tr-figure-headline";

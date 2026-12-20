@@ -9,15 +9,18 @@ import { createChromeMenu } from "./chrome-menu.ts";
 import { createDesktopCorner, createPhoneCorner } from "./corner-button.ts";
 import { createHoldBoundary } from "./hold-boundary.ts";
 import { createLanguagePicker } from "./language.ts";
+import { createMeModalRoute } from "./me-modal-route.ts";
 import { createWebPageShell } from "./page.ts";
 import { createPaneSplits, loadStoredPaneTree, type PaneNode } from "./pane-splits.ts";
 import { createPhoneBar } from "./phone-bar.ts";
 import { createPlaceMakeForm } from "./places.ts";
 import { computeChipState, createPluginsPage, createPluginsSettingRow } from "./plugins-page.ts";
+import { createPolicyPage } from "./policy-page.ts";
 import { createSignedOutView } from "./signed-out.ts";
 import { createTargetTitle } from "./target-title.ts";
 import { createTextSizeControls, createTextSizeHold } from "./text-size.ts";
 import { createAppearanceHold, createThemePicker } from "./theme.ts";
+import { createTitleBar } from "./title-bar.ts";
 import { createTopBarSlotController } from "./top-bar-slot.ts";
 import {
   type ChipState,
@@ -114,6 +117,32 @@ export function setupChromeShell(host: FacetHost): () => void {
     if (!res.ok) throw new Error(t("signOutFailed"));
   };
 
+  let activeMeModal: ReturnType<typeof createMeModalRoute> | null = null;
+  const openAccountModal = (initialSection: "profile" | "preferences" | "another-device" | "sign-ins" = "profile") => {
+    if (typeof document === "undefined" || !document.body) return;
+    activeMeModal?.close();
+    activeMeModal = createMeModalRoute({
+      me: { kind: "person", name: "Owner", owner: true },
+      initialSection,
+      shell,
+      theme: appearanceHold.getTheme(),
+      locale,
+      textSizeHold,
+      t,
+      onClose: () => {
+        activeMeModal = null;
+      },
+      onSignOut: signOutFn,
+      onLocaleChange: (nextLocale, nextCatalog) => {
+        locale = nextLocale;
+        deCatalog = nextCatalog;
+        t = makeTranslator(locale, deCatalog);
+      },
+    });
+    document.body.appendChild(activeMeModal.element);
+  };
+  disposers.push(() => activeMeModal?.close());
+
   // 1. Chrome toolbar item: compact AppSwitcher + Theme/Language/TextSize quick controls.
   disposers.push(
     host.registerChromeToolbarItem({
@@ -161,6 +190,7 @@ export function setupChromeShell(host: FacetHost): () => void {
         let chip: ChipState = { kind: "none" };
         let entries = defaultEntries();
         let phoneBar: ReturnType<typeof createPhoneBar> | null = null;
+        let titleBar: ReturnType<typeof createTitleBar> | null = null;
 
         const renderBar = () => {
           const st = shell.getState();
@@ -174,7 +204,40 @@ export function setupChromeShell(host: FacetHost): () => void {
             t,
             onOpenPlugins: () => shell.setState({ activeRoute: "plugins" as "home" }),
           });
-          if (menu) barRow.appendChild(menu);
+          const endItems: HTMLElement[] = [];
+          if (menu) endItems.push(menu);
+          endItems.push(
+            createDesktopCorner({
+              page,
+              entries,
+              t,
+              onNavigate: (path, appId) => {
+                if (appId === "me") {
+                  openAccountModal("profile");
+                  return;
+                }
+                navigateRoute(path, appId);
+              },
+              onSignOut: signOutFn,
+            })
+          );
+          titleBar?.dispose();
+          titleBar = createTitleBar({
+            showTitleBar: true,
+            homePath: "/?app=home",
+            homeLabel: t("home"),
+            tabs: [
+              { id: "home", title: t("home"), closable: false },
+              { id: "coding", title: "Coding", closable: false },
+            ],
+            activeTabId: st.activeRoute === "home" ? "home" : "coding",
+            title: st.activeRoute === "home" ? t("home") : "Workspace",
+            endItems,
+            t,
+            onHome: () => shell.setRoute("home"),
+            onSelectTab: (id) => shell.setRoute(id === "home" ? "home" : "coding"),
+          });
+          barRow.appendChild(titleBar.element);
           const target = createTargetTitle({
             page: {
               kind: "target",
@@ -186,9 +249,6 @@ export function setupChromeShell(host: FacetHost): () => void {
             t,
           });
           barRow.appendChild(target);
-          barRow.appendChild(
-            createDesktopCorner({ page, entries, t, onNavigate: navigateRoute, onSignOut: signOutFn })
-          );
 
           const phoneWrap = el("div", { className: "pg-cs-only-phone" });
           phoneBar?.dispose();
@@ -198,10 +258,12 @@ export function setupChromeShell(host: FacetHost): () => void {
             chip,
             connection: { kind: "connected" },
             me: { kind: "person", name: "Owner", owner: true },
+            compact: true,
             slotController,
             t,
             onNavigate: navigateRoute,
             onOpenPlugins: () => shell.setState({ activeRoute: "plugins" as "home" }),
+            onOpenAccountModal: () => openAccountModal("profile"),
             onSignOut: signOutFn,
           });
           phoneWrap.appendChild(phoneBar.element);
@@ -243,6 +305,7 @@ export function setupChromeShell(host: FacetHost): () => void {
 
         return () => {
           phoneBar?.dispose();
+          titleBar?.dispose();
         };
       },
     })
@@ -331,6 +394,21 @@ export function setupChromeShell(host: FacetHost): () => void {
           onRenderRoot: () => createSignedOutView({ t }),
         });
         container.replaceChildren(pageShell.element);
+      },
+    })
+  );
+
+  // 7. Read-only device policy summary panel (inspector slot only).
+  disposers.push(
+    host.registerView({
+      id: "gui-chrome-shell.policy",
+      slot: "inspector",
+      title: "Device Policy",
+      order: 87,
+      render(container) {
+        const policyPage = createPolicyPage({ t });
+        container.replaceChildren(policyPage.element);
+        return () => policyPage.dispose();
       },
     })
   );

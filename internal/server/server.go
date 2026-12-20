@@ -273,6 +273,9 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/_p4/signed-in", AudiencePublic, s.handleSignedInProbe)
 	s.registerRoute("/_p4/sign-in/", AudiencePublic, s.handleP4SignIn)
 	s.registerRoute("/_p4/sign-out", AudiencePublic, s.handleP4SignOut)
+	s.registerRoute("/_pi-roam/signed-in", AudiencePublic, s.handleSignedInProbe)
+	s.registerRoute("/_pi-roam/sign-in/", AudiencePublic, s.handleP4SignIn)
+	s.registerRoute("/_pi-roam/sign-out", AudiencePublic, s.handleP4SignOut)
 
 	// Signed-in person routes (each handler enforces its own per-principal World checks).
 	s.registerRoute("/api/me/sign-ins", AudienceSignedIn, s.guardMutation(s.handleMeSignIns))
@@ -393,6 +396,7 @@ func (s *Server) registerRoutes() {
 	s.registerRoute("/api/p4/prompt/template-fill", AudienceOwner, s.guardMutation(s.handleP4PromptTemplateFill))
 	s.registerRoute("/api/p4/terminals/state", AudienceOwner, s.handleP4TerminalsState)
 	s.registerRoute("/api/p4/terminals/keys", AudienceOwner, s.guardMutation(s.handleP4TerminalsKeys))
+	s.registerAgentToAgentRoutes()
 	s.registerRoute("/api/p4/coding/layout", AudienceOwner, s.handleP4CodingLayout)
 	s.registerRoute("/api/p4/control/tools", AudienceOwner, s.handleP4ControlTools)
 	s.registerRoute("/api/p4/chrome/state", AudienceSignedIn, s.handleP4ChromeState)
@@ -2236,7 +2240,18 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleSignedInProbe serves GET /_p4/signed-in (apps/p4/src/server.ts:571):
+func rewritePiRoamAuthAlias(r *http.Request) *http.Request {
+	if !strings.HasPrefix(r.URL.Path, "/_pi-roam/") {
+		return r
+	}
+	r2 := r.Clone(r.Context())
+	u := *r.URL
+	u.Path = "/_p4/" + strings.TrimPrefix(r.URL.Path, "/_pi-roam/")
+	r2.URL = &u
+	return r2
+}
+
+// handleSignedInProbe serves GET /_p4/signed-in and /_pi-roam/signed-in (apps/p4/src/server.ts:571):
 // proxies to Chord's p4.signed-in core facet when Chord is active (so invalid/revoked
 // tokens receive Chord's 401), or returns 401 when Chord is inactive and no bearer
 // token is presented.
@@ -2245,6 +2260,7 @@ func (s *Server) handleSignedInProbe(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	r = rewritePiRoamAuthAlias(r)
 	if s.cfg.Runtime != nil {
 		if ctrl := s.cfg.Runtime.SignInController(); ctrl != nil {
 			if _, principal, err := ctrl.AuthenticateHTTP(r.Context(), r); err == nil && principal != nil {
@@ -2260,16 +2276,18 @@ func (s *Server) handleSignedInProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSONError(w, http.StatusUnauthorized, "not signed in")
 }
 
-// handleP4SignIn dispatches public GET/POST /_p4/sign-in/<provider>/* via the SignIn ProviderRegistry.
+// handleP4SignIn dispatches public GET/POST /_p4/sign-in/<provider>/* and /_pi-roam/sign-in/<provider>/*
+// via the SignIn ProviderRegistry.
 func (s *Server) handleP4SignIn(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Runtime == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "runtime not initialized")
 		return
 	}
+	r = rewritePiRoamAuthAlias(r)
 	s.cfg.Runtime.SignInProviders().ServeHTTP(w, r)
 }
 
-// handleP4SignOut handles authenticated POST /_p4/sign-out via SignInsController.
+// handleP4SignOut handles authenticated POST /_p4/sign-out and /_pi-roam/sign-out via SignInsController.
 func (s *Server) handleP4SignOut(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

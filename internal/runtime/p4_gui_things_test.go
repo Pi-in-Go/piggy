@@ -35,6 +35,9 @@ func TestThingsGUIRegisteredAndEmbedded(t *testing.T) {
 		"sheets-and-links.ts",
 		"people.ts",
 		"boundaries.ts",
+		"confirm-popover.ts",
+		"file-policy-lines.ts",
+		"qr-code.ts",
 		"panel.ts",
 	} {
 		if _, ok := found.Files[rel]; !ok {

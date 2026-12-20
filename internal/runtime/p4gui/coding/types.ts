@@ -5,9 +5,16 @@ export type WorkspaceId = string;
 export type ThingId = string;
 export type SessionId = string;
 
+export type RailThings = "none" | "content" | "all";
+
+export interface RailSwitches {
+  readonly things: RailThings;
+}
+
 export type CodingRoute =
   | { readonly kind: "main" }
   | { readonly kind: "settings" }
+  | { readonly kind: "inbox"; readonly conversationId?: string }
   | { readonly kind: "start"; readonly place: WorkspaceId }
   | { readonly kind: "plugins" }
   | { readonly kind: "side"; readonly part: string }
@@ -261,7 +268,11 @@ export type IconName =
   | "skills"
   | "open"
   | "arrowDown"
-  | "sidebar";
+  | "sidebar"
+  | "inbox"
+  | "layersNone"
+  | "layersContent"
+  | "layersAll";
 
 export interface CodingShellLike {
   getState(): any;
@@ -304,6 +315,7 @@ export interface RailModel {
   readonly rootName: string;
   readonly selected: string | null;
   readonly showThings: boolean;
+  readonly things: RailThings;
   readonly sections: readonly RailSectionSpec[];
   readonly archive: readonly ArchivedItemRow[];
   readonly archiveOpen: boolean;
@@ -314,6 +326,7 @@ export interface RailModel {
   newIn(row: WorkspaceRailRow): boolean;
   toggle(workspace: WorkspaceId, open: boolean): void;
   setShowThings(next: boolean): void;
+  setThings(next: RailThings): void;
   setArchiveOpen(open: boolean): void;
   menu(row: RailRow): { readonly kind: "ready"; readonly items: readonly RailMenuItem[] } | { readonly kind: "loading" };
   openRow(row: RailRow): void;
@@ -341,7 +354,70 @@ export const MSG = {
   expandRail: "Expand sidebar",
   railMenu: "More for the rail",
   showThings: "Show things",
+  showContent: "Show content",
+  showAllThings: "Show all things",
   hideThings: "Hide things",
+  search: "Search",
+  searchPlaceholder: "Filter places and sessions…",
+  newSession: "New session",
+  newProject: "New project",
+  newThing: "New…",
+  newMore: "More creation options",
+  inbox: "Inbox",
+  inboxSubtitle: "Active, unread, and recent sessions.",
+  inboxWaiting: "Waiting",
+  inboxAll: "All sessions",
+  inboxEmpty: "Nothing waiting right now.",
+  inboxAllEmpty: "No sessions yet.",
+  inboxUnavailable: "Inbox is unavailable.",
+  inboxLoadFailed: "Couldn't load inbox.",
+  inboxRetry: "Retry",
+  inboxCount: (count: string, singular: boolean) => (singular ? `Inbox, ${count} waiting` : `Inbox, ${count} waiting`),
+  inboxBadgeOverflow: "99+",
+  inboxMarkRead: "Mark read",
+  inboxOpenSession: "Open session",
+  inboxArchiveSession: "Archive",
+  inboxRestoreSession: "Restore",
+  inboxPinSession: "Pin",
+  inboxUnpinSession: "Unpin",
+  inboxDetailTitle: "Session details",
+  inboxNoSelection: "Select a session to inspect details and quick actions.",
+  inboxLoadMore: "Load more",
+  inboxStatusWorking: "Working",
+  inboxStatusUnread: "Unread",
+  inboxStatusFailed: "Failed",
+  inboxStatusIdle: "Idle",
+  inboxStatusArchived: "Archived",
+  addView: "Add view",
+  addViewUnopened: "Add view (unopened items available)",
+  addViewTitle: "Open a view",
+  addViewNew: "New…",
+  addViewNewPlaceholder: "View name",
+  addViewOpenTab: "Open as tab",
+  sessionSettings: "Session settings",
+  sessionSettingsTitle: "Session settings",
+  sessionDefaults: "Workspace defaults",
+  sessionDefaultsScopeHere: "This workspace",
+  sessionDefaultsScopeInherited: "Inherited",
+  sessionDefaultsScopeFirst: "Built-in default",
+  sessionDefaultsModel: "Model",
+  sessionDefaultsProvider: "Provider",
+  sessionDefaultsThinking: "Thinking level",
+  sessionDefaultsLocation: "Location",
+  sessionDefaultsMachine: "Machine",
+  sessionDefaultsFolder: "Folder",
+  sessionDefaultsShared: "Shared with collaborators",
+  sessionDefaultsSave: "Save defaults",
+  sessionDefaultsCreate: "Create defaults here",
+  sessionDefaultsName: "Defaults name",
+  sessionDefaultsSaved: "Defaults saved.",
+  sessionDefaultsNoEdit: "Read-only defaults.",
+  sessionDefaultsNone: "No workspace defaults configured.",
+  sessionMCP: "MCP servers",
+  sessionMCPNone: "No MCP servers configured.",
+  sessionMCPEnabled: "Enabled",
+  sessionMCPDisabled: "Disabled",
+  sessionMCPConnected: "Connected",
   archive: "Archive",
   nothingArchived: "Nothing archived.",
   moreArchived: "More",
@@ -404,3 +480,122 @@ export const MSG = {
   noInvites: "No active invites.",
   you: "You",
 };
+
+export interface ActiveSessionRow {
+  readonly id: string;
+  readonly title: string;
+  readonly status: "working" | "failed" | "unread";
+  readonly touchedAt: number;
+  readonly answeredAt?: number;
+}
+
+export interface DurableConversationRow {
+  readonly id: string;
+  readonly parentId?: string;
+  readonly forkEntryId?: string;
+  readonly cwd?: string;
+  readonly title: string;
+  readonly entryCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly active: boolean;
+  readonly archived?: boolean;
+  readonly pinned?: boolean;
+}
+
+export interface MCPServerInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: string;
+  readonly transport: string;
+  readonly command?: string;
+  readonly url?: string;
+  readonly enabled: boolean;
+  readonly connected: boolean;
+  readonly source: string;
+}
+
+export interface ModelChoicePayload {
+  readonly provider: string;
+  readonly model: string;
+  readonly thinking: string;
+}
+
+export interface LocationPayload {
+  readonly machine: string;
+  readonly folder: string;
+}
+
+export interface SessionDefaultsValue {
+  readonly model: ModelChoicePayload | null;
+  readonly location: LocationPayload | null;
+  readonly shared: boolean;
+  readonly opensWith: string | null;
+}
+
+export interface SessionDefaultsMachine {
+  readonly thing: string;
+  readonly name: string;
+}
+
+export interface DiscoveredModelOption {
+  readonly id: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly context: string;
+  readonly contextWindow?: number;
+  readonly maxOut: string;
+  readonly thinking: boolean;
+  readonly images: boolean;
+}
+
+export interface SessionDefaultsResponse {
+  readonly ok: boolean;
+  readonly workspace: string;
+  readonly thing: string;
+  readonly name: string;
+  readonly depth: number;
+  readonly here: boolean;
+  readonly first: boolean;
+  readonly defaults: SessionDefaultsValue;
+  readonly canEdit: boolean;
+  readonly mayMake: boolean;
+  readonly machines: readonly SessionDefaultsMachine[];
+  readonly models?: readonly DiscoveredModelOption[];
+}
+
+export function httpStatusOf(err: unknown): number | undefined {
+  if (err && typeof err === "object") {
+    const rec = err as { status?: unknown; statusCode?: unknown; response?: { status?: unknown } };
+    if (typeof rec.status === "number") return rec.status;
+    if (typeof rec.statusCode === "number") return rec.statusCode;
+    if (typeof rec.response?.status === "number") return rec.response.status;
+  }
+  if (err instanceof Error) {
+    const m = /\b(401|403|404|500|503)\b/.exec(err.message);
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+}
+
+/** True when an error represents an authentication (401) or authorization (403) refusal. */
+export function isAuthRefusal(err: unknown): boolean {
+  const status = httpStatusOf(err);
+  if (status === 401 || status === 403) return true;
+  if (err instanceof Error) {
+    return /unauthorized|forbidden|authentication required|owner only|access denied/i.test(err.message);
+  }
+  return false;
+}
+
+export function errorTextOf(err: unknown, fallback: string): string {
+  if (isAuthRefusal(err)) {
+    const status = httpStatusOf(err);
+    return status === 403
+      ? "Access denied (403): owner permission is required."
+      : "Authentication required (401): please sign in again.";
+  }
+  if (err instanceof Error && err.message.trim() !== "") return err.message;
+  if (typeof err === "string" && err.trim() !== "") return err;
+  return fallback;
+}

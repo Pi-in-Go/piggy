@@ -197,7 +197,8 @@ export function WhyDisclosure(props: WhyLineProps): HTMLElement {
   box.hidden = true;
   box.setAttribute("hidden", "");
 
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
     open = !open;
     btn.setAttribute("aria-expanded", open ? "true" : "false");
     box.hidden = !open;

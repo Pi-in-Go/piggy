@@ -60,6 +60,8 @@ export const mcpMessages = {
   enable: "Enable",
   disable: "Disable",
   close: "Close",
+  policyLockMachine: "Policy lock: ~/.piggy/mcp.json is read-only here (env values and auth headers are redacted).",
+  policyLockProject: "Policy lock: .pi/mcp.json is read-only here (env values and auth headers are redacted).",
 } as const;
 
 export const sshMessages = {
@@ -129,6 +131,7 @@ export const sshMessages = {
   noHosts: "No saved SSH hosts yet.",
   noAliases: "No literal hosts found in ~/.ssh/config.",
   invalidAddress: "Enter a valid hostname and optional port (1–65535).",
+  policyPathNote: "Source policy: ~/.ssh/config is parsed read-only (IdentityFile and key paths are never read).",
 } as const;
 
 export const backupMessages = {
@@ -175,4 +178,35 @@ export const backupMessages = {
   denied: "Sign in as the owner to export or restore backups.",
   signInRequired: "Sign in to view backup settings.",
   noSessions: "No sessions in this state.",
+  placedPathNote: "Exported bundles exclude plaintext secrets and keys.",
+} as const;
+
+export const vaultMessages = {
+  vault: "Vault & Secrets",
+  currentVault: "Current vault",
+  inventory: "Saved secrets",
+  noSecrets: "No saved secrets yet",
+  noSecretsDetail: "Secrets appear here as redacted metadata once added.",
+  inventoryLoading: "Loading saved secrets…",
+  inventoryFailed: "Saved secrets could not be listed.",
+  vaultLoading: "Loading vault settings…",
+  vaultUnavailable: "The current vault is unavailable.",
+  vaultFailed: "The saved secret could not be accessed. Try again.",
+  metadataOnlyNote: "Metadata only: plaintext secret values are encrypted at rest and never returned by /api/secrets.",
+  migrationActive: "A vault migration is currently active.",
+  addSecret: "Add or update secret",
+  saveSecret: "Save secret",
+  deleteSecret: "Delete",
+  confirmDelete: "Confirm delete",
+  cancel: "Cancel",
+  close: "Close",
+  keyRequired: "Enter a secret key name.",
+  valueRequired: "Enter a secret value.",
+  denied: "Sign in as the owner to inspect or manage secrets.",
+  recoveryKey: "Recovery key",
+  recoveryKeyShow: "Show",
+  recoveryKeyWhy: "Your secrets are encrypted at rest and never exported in plaintext backups. Keep any recovery key safe.",
+  recoveryKeyCopy: "Copy",
+  recoveryKeyCopied: "Copied",
+  noRecoveryKey: "This vault uses its own encryption key; no recovery key is exposed over HTTP.",
 } as const;

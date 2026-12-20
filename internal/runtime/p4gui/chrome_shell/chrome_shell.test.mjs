@@ -1,10 +1,13 @@
 import { describe, expect, test, beforeEach } from "bun:test";
 import { createTestDOM, createMockShell } from "../dom_test_helper.mjs";
+import { createAddPluginHelper, validatePluginSource } from "./add-plugin.ts";
 import { createAppSwitcher } from "./app-switcher.ts";
 import { createChromeMenu } from "./chrome-menu.ts";
 import { createDesktopCorner, createPhoneCorner } from "./corner-button.ts";
 import { createHoldBoundary } from "./hold-boundary.ts";
 import { createLanguagePicker } from "./language.ts";
+import { createAnotherDeviceView } from "./me-another-device.ts";
+import { createMeModalRoute } from "./me-modal-route.ts";
 import { createWebPageShell } from "./page.ts";
 import { createAccountSheet, createAppsSheet, createViewSheet } from "./page-sheets.ts";
 import {
@@ -20,13 +23,33 @@ import {
 import { createPersonInitial } from "./person-initial.ts";
 import { createPhoneBar } from "./phone-bar.ts";
 import { createPlaceMakeForm, PLACE_RECOMMENDED_KINDS } from "./places.ts";
-import { computeChipState, createPluginsPage, createPluginsSettingRow } from "./plugins-page.ts";
+import {
+  buildChangePreview,
+  computeChipState,
+  createPluginsPage,
+  createPluginsSettingRow,
+} from "./plugins-page.ts";
+import { computePolicyStatus, createPolicyPage } from "./policy-page.ts";
 import { createSignedOutView } from "./signed-out.ts";
 import { createTargetTitle } from "./target-title.ts";
 import { createTextSizeControls, createTextSizeHold, TEXT_SIZE_STEPS } from "./text-size.ts";
 import { createThemePicker } from "./theme.ts";
+import {
+  createTitleBar,
+  registerTitleBarRenderer,
+  resetTitleBarRenderer,
+} from "./title-bar.ts";
 import { createTopBarSlotController } from "./top-bar-slot.ts";
-import { ensureChromeShellStyles, PLUGIN_PKG, TEXT_SIZE_KEY, PANE_SPLITS_KEY } from "./types.ts";
+import {
+  ensureChromeShellStyles,
+  isSafeHref,
+  makeTranslator,
+  PLUGIN_PKG,
+  TEXT_SIZE_KEY,
+  PANE_SPLITS_KEY,
+  validateHttpUrl,
+  validateSignInUrl,
+} from "./types.ts";
 
 function createMemoryStorage() {
   const map = new Map();
@@ -731,5 +754,420 @@ describe("@piggy/gui-chrome-shell", () => {
     unmount();
     bar.dispose();
     expect(sheetHost.querySelector("[data-account-sheet]")).toBeNull();
+  });
+
+  test("strict URL validation rejects control chars, backslashes, protocol-relative, and unsafe schemes", () => {
+    expect(validateHttpUrl("https://piggy.example/path")).toBe("https://piggy.example/path");
+    expect(validateHttpUrl("http://127.0.0.1:8080/ok")).toBe("http://127.0.0.1:8080/ok");
+    expect(validateHttpUrl("https://user:pass@piggy.example/")).toBeNull();
+    expect(validateHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(validateHttpUrl("data:text/html,hi")).toBeNull();
+    expect(validateHttpUrl("//evil.example/a")).toBeNull();
+    expect(validateHttpUrl("https://piggy.example/\\evil")).toBeNull();
+    expect(validateHttpUrl("https://piggy.example/\nfoo")).toBeNull();
+    expect(validateHttpUrl("https://piggy.example/\x00foo")).toBeNull();
+
+    expect(validateSignInUrl("/_p4/sign-in/invite/#inv1.secret")).toBe("/_p4/sign-in/invite/#inv1.secret");
+    expect(validateSignInUrl("/\\evil")).toBeNull();
+    expect(validateSignInUrl("//evil.example/signin")).toBeNull();
+    expect(validateSignInUrl("/_p4/sign-in/\tbad")).toBeNull();
+    expect(isSafeHref("/\\evil")).toBe(false);
+    expect(isSafeHref("/ok?tab=1")).toBe(true);
+    expect(isSafeHref("https://piggy.example/\r\n")).toBe(false);
+  });
+
+  test("TitleBar renders Piggy Home mark, session tabs, showTitleBar toggle, and replaceable renderer", () => {
+    const selected = [];
+    const closed = [];
+    let added = 0;
+    let wentHome = false;
+
+    const tb = createTitleBar({
+      showTitleBar: true,
+      homePath: "/?app=home",
+      tabs: [
+        { id: "s1", title: "Session 1", dirty: true },
+        { id: "s2", title: "Session 2" },
+      ],
+      activeTabId: "s1",
+      onHome: () => { wentHome = true; },
+      onSelectTab: (id) => selected.push(id),
+      onCloseTab: (id) => closed.push(id),
+      onNewTab: () => { added += 1; },
+    });
+    document.body.appendChild(tb.element);
+
+    expect(tb.element.querySelector("[data-title-bar-home]")).not.toBeNull();
+    expect(tb.element.querySelector("[data-title-bar-tab-dirty]")).not.toBeNull();
+    tb.element.querySelector("[data-title-bar-home]").click();
+    expect(wentHome).toBe(true);
+
+    tb.element.querySelector('[data-title-bar-tab-select="s2"]').click();
+    expect(selected).toEqual(["s2"]);
+
+    tb.element.querySelector('[data-title-bar-tab-close="s1"]').click();
+    expect(closed).toEqual(["s1"]);
+
+    tb.element.querySelector("[data-title-bar-new-tab]").click();
+    expect(added).toBe(1);
+
+    // Keyboard ArrowRight switches tab.
+    tb.element.querySelector('[data-title-bar-tab-select="s1"]').dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true })
+    );
+    expect(selected[selected.length - 1]).toBe("s2");
+
+    // ownWay omits Piggy Home mark.
+    tb.update({ ownWay: true });
+    expect(tb.element.querySelector("[data-title-bar-home]")).toBeNull();
+
+    // showTitleBar: false hides title bar.
+    tb.update({ showTitleBar: false });
+    expect(tb.element.querySelector("[data-title-bar-hidden]")).not.toBeNull();
+
+    // Replaceable renderer helper.
+    const restore = registerTitleBarRenderer(() => {
+      const custom = document.createElement("header");
+      custom.setAttribute("data-custom-title-bar", "");
+      return custom;
+    });
+    tb.update({ showTitleBar: true });
+    expect(tb.element.querySelector("[data-custom-title-bar]")).not.toBeNull();
+    restore();
+    resetTitleBarRenderer();
+    tb.dispose();
+  });
+
+  test("AnotherDevice creates/revokes one-time invite, validates URLs, and fails closed on 401/403", async () => {
+    let inviteStatus = 201;
+    let inviteUrl = "/_p4/sign-in/invite/#inv42.secret99";
+    let revokedPath = "";
+    const shell = {
+      async fetchResponse(path, opts) {
+        if (path === "/api/signin") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ signedIn: true, hasOwnerLink: true }),
+          };
+        }
+        if (path === "/api/signin?reveal=1") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ownerLink: "https://piggy.local/_p4/sign-in/owner/#tok" }),
+          };
+        }
+        if (path === "/api/things/invites" && opts?.method === "POST") {
+          if (inviteStatus !== 201) return { ok: false, status: inviteStatus };
+          return { ok: true, status: 201, json: async () => ({ ok: true, url: inviteUrl }) };
+        }
+        if (path.startsWith("/api/things/invites/") && opts?.method === "DELETE") {
+          revokedPath = path;
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        return { ok: false, status: 404 };
+      },
+    };
+
+    const view = createAnotherDeviceView({ shell, autoLoad: false });
+    await view.loadStatus();
+    expect(view.element.querySelector("[data-another-device-reveal-owner]")).not.toBeNull();
+
+    await view.createInvite("Phone");
+    expect(view.getState().kind).toBe("ready");
+    expect(view.element.querySelector("[data-another-device-url]").getAttribute("href")).toBe(inviteUrl);
+
+    await view.revoke();
+    expect(revokedPath).toBe("/api/things/invites/inv42");
+    expect(view.getState().kind).toBe("idle");
+
+    // Reject unsafe URL from server.
+    inviteUrl = "javascript:alert(1)";
+    await view.createInvite("Bad");
+    expect(view.getState().kind).toBe("error");
+    expect(view.element.querySelector("[data-another-device-url]")).toBeNull();
+
+    // Fail-closed 401 and 403.
+    inviteStatus = 401;
+    await view.createInvite("Unauth");
+    expect(view.getState()).toMatchObject({ kind: "unauthorized", status: 401 });
+    expect(view.element.querySelector('[data-another-device-auth-error="401"]')).not.toBeNull();
+
+    inviteStatus = 403;
+    await view.createInvite("Forbidden");
+    expect(view.getState()).toMatchObject({ kind: "unauthorized", status: 403 });
+    expect(view.element.querySelector('[data-another-device-auth-error="403"]')).not.toBeNull();
+    view.dispose();
+  });
+
+  test("MeModalRoute navigates sections, lists/revokes sign-ins, fails closed on 403, and handles sign-out error", async () => {
+    let signInsStatus = 200;
+    let deletedId = "";
+    const shell = {
+      async fetchResponse(path, opts) {
+        if (path === "/api/me/sign-ins" && !opts?.method) {
+          if (signInsStatus !== 200) return { ok: false, status: signInsStatus };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              rows: [
+                { id: "cur", label: "MacBook", current: true },
+                { id: "old", label: "Old Phone", current: false },
+              ],
+            }),
+          };
+        }
+        if (path.startsWith("/api/me/sign-ins/") && opts?.method === "DELETE") {
+          deletedId = path.split("/").pop();
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        if (path === "/api/signin") {
+          return { ok: true, status: 200, json: async () => ({ signedIn: true }) };
+        }
+        return { ok: false, status: 404 };
+      },
+    };
+
+    let closed = false;
+    const modal = createMeModalRoute({
+      me: { kind: "person", name: "Owner", owner: true },
+      shell,
+      onClose: () => { closed = true; },
+      onSignOut: async () => { throw new Error("Sign-out refused"); },
+    });
+    document.body.appendChild(modal.element);
+
+    expect(modal.getSection()).toBe("profile");
+    modal.element.querySelector('[data-me-nav="sign-ins"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(modal.element.querySelector('[data-me-sign-in-row="cur"]')).not.toBeNull();
+    expect(modal.element.querySelector('[data-me-sign-in-revoke="old"]')).not.toBeNull();
+    modal.element.querySelector('[data-me-sign-in-revoke="old"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(deletedId).toBe("old");
+
+    // Fail closed 403 on sign-ins.
+    signInsStatus = 403;
+    modal.setSection("profile");
+    modal.setSection("sign-ins");
+    await new Promise((r) => setTimeout(r, 15));
+    expect(modal.element.querySelector('[data-me-sign-ins-auth-error="403"]')).not.toBeNull();
+
+    // Failed sign out stays open with alert.
+    modal.element.querySelector("[data-me-sign-out]").click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(closed).toBe(false);
+    expect(modal.element.querySelector("[data-me-sign-out-error]").textContent).toContain("Sign-out refused");
+
+    // Escape closes.
+    modal.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    expect(closed).toBe(true);
+  });
+
+  test("MeModalRoute respects ownSignIn fallback and fails closed when DELETE sign-in returns 403", async () => {
+    const shell = {
+      async fetchResponse(path, opts) {
+        if (path === "/api/me/sign-ins" && !opts?.method) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ownSignIn: "mine",
+              rows: [
+                { id: "mine", label: "Current Session" },
+                { id: "other", label: "Other Session" },
+              ],
+            }),
+          };
+        }
+        if (path === "/api/me/sign-ins/other" && opts?.method === "DELETE") {
+          return { ok: false, status: 403, json: async () => ({ error: "Forbidden" }) };
+        }
+        return { ok: false, status: 404 };
+      },
+    };
+
+    const modal = createMeModalRoute({
+      me: { kind: "person", name: "Owner", owner: true },
+      shell,
+    });
+    document.body.appendChild(modal.element);
+    modal.element.querySelector('[data-me-nav="sign-ins"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(modal.element.querySelector('[data-me-sign-in-row="mine"]')).not.toBeNull();
+    expect(modal.element.querySelector('[data-me-sign-in-revoke="mine"]')).toBeNull();
+
+    modal.element.querySelector('[data-me-sign-in-revoke="other"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(modal.element.querySelector('[data-me-sign-ins-auth-error="403"]')).not.toBeNull();
+    expect(modal.element.querySelectorAll("[data-me-sign-in-row]").length).toBe(0);
+  });
+
+  test("PluginsPage shows What changed preview, runtime error badges, origin groups, and AddPlugin helper", async () => {
+    const sheetHost = document.createElement("div");
+    document.body.appendChild(sheetHost);
+    const t = makeTranslator("en");
+    const snap = {
+      owner: true,
+      supervised: true,
+      plugins: [
+        { plugin: "my-tool", origin: "yours", sourceLabel: "~/plugins/my-tool", errorCount: 2 },
+        { plugin: "@piggy/gui-chrome-shell", origin: "builtin" },
+      ],
+      marks: { dirty: ["my-tool"], install: ["new-pkg"], base: ["base.go"] },
+      failures: [],
+      pageErrors: [{ plugin: "@piggy/gui-chrome-shell", count: 1, message: "boom" }],
+      problems: [],
+    };
+    const preview = buildChangePreview(snap, t);
+    expect(preview.length).toBe(3);
+
+    const installed = [];
+    const cancelled = [];
+    const page = createPluginsPage({
+      sheetHost,
+      snapshot: snap,
+      addPlugin: {
+        onLookup: async () => ({
+          kind: "ready",
+          ticket: "tk-1",
+          name: "cool-plugin",
+          version: "1.2.3",
+          requires: ["dep-a"],
+        }),
+        onInstall: async (ticket, reqs) => {
+          installed.push({ ticket, reqs });
+          return { ok: true };
+        },
+        onCancel: (ticket) => { cancelled.push(ticket); },
+      },
+    });
+
+    // Origin groups present.
+    expect(page.element.querySelector('[data-chrome-plugins-group="yours"]')).not.toBeNull();
+    expect(page.element.querySelector('[data-chrome-plugins-group="builtin"]')).not.toBeNull();
+
+    // Runtime error badges present.
+    expect(
+      page.element.querySelector('[data-chrome-plugin="my-tool"]').querySelector('[data-chrome-plugin-errors="2"]')
+    ).not.toBeNull();
+    expect(
+      page.element
+        .querySelector('[data-chrome-plugin="@piggy/gui-chrome-shell"]')
+        .querySelector('[data-chrome-plugin-errors="1"]')
+    ).not.toBeNull();
+
+    // What changed preview sheet opens.
+    page.element.querySelector("[data-chrome-plugins-changes-row]").click();
+    const sheet = sheetHost.querySelector("[data-chrome-plugins-changes-sheet]");
+    expect(sheet).not.toBeNull();
+    expect(sheet.querySelector('[data-chrome-plugins-change="my-tool"]')).not.toBeNull();
+    expect(sheet.querySelector('[data-chrome-plugins-change="new-pkg"]')).not.toBeNull();
+    expect(sheet.querySelector('[data-chrome-plugins-change="base:base.go"]')).not.toBeNull();
+
+    // Inline Add Plugin helper validates, looks up, cancels stale preview on edit, and installs.
+    expect(validatePluginSource("javascript:bad").ok).toBe(false);
+    expect(validatePluginSource("bad\x00source").ok).toBe(false);
+    page.element.querySelector("[data-chrome-add-plugin]").click();
+    const input = page.element.querySelector("[data-chrome-add-plugin-input]");
+    input.value = "npm:cool-plugin";
+    input.dispatchEvent(new Event("input"));
+    page.element.querySelector("[data-chrome-add-plugin-lookup]").click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(page.element.querySelector("[data-chrome-add-plugin-preview]")).not.toBeNull();
+
+    // Editing input clears preview and cancels previous ticket.
+    input.value = "npm:other";
+    input.dispatchEvent(new Event("input"));
+    expect(cancelled).toEqual(["tk-1"]);
+
+    // Manual helper mode (no onLookup) shows guidance.
+    const manual = createAddPluginHelper();
+    manual.open();
+    expect(manual.element.querySelector("[data-chrome-add-plugin-manual]")).not.toBeNull();
+
+    // Re-lookup and install on page.
+    page.element.querySelector("[data-chrome-add-plugin-lookup]").click();
+    await new Promise((r) => setTimeout(r, 10));
+    page.element.querySelector("[data-chrome-add-plugin-install]").click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(installed).toEqual([{ ticket: "tk-1", reqs: ["dep-a"] }]);
+    page.dispose();
+  });
+
+  test("PolicyPage renders layer states read-only and hides for non-owners", () => {
+    const t = makeTranslator("en");
+    const empty = {
+      owner: true,
+      layers: [
+        { layer: "admin", read: "absent", sources: [] },
+        { layer: "organization", read: "absent", sources: [] },
+        { layer: "pi", read: "absent", sources: [] },
+      ],
+      entries: [],
+    };
+    expect(computePolicyStatus(empty, t).kind).toBe("empty");
+
+    const loaded = {
+      owner: true,
+      layers: [
+        { layer: "admin", read: "read", sources: ["/etc/piggy/policy.json"] },
+        { layer: "organization", read: "absent", sources: [] },
+        { layer: "pi", read: "held", sources: ["~/.piggy/piggy.json"] },
+      ],
+      entries: [
+        {
+          key: "tools",
+          layer: "admin",
+          fields: [{ field: "bash", effective: false, state: "applied" }],
+          lock: { state: "enforced" },
+        },
+      ],
+      restrictions: [{ name: "workspace", by: "admin", make: "deny", allowCount: 1, denyCount: 2 }],
+      problems: [],
+    };
+    expect(computePolicyStatus(loaded, t).kind).toBe("held");
+
+    const policyPage = createPolicyPage({ snapshot: loaded });
+    expect(policyPage.element.querySelector('[data-chrome-policy-file="admin"]')).not.toBeNull();
+    expect(policyPage.element.querySelector('[data-chrome-policy-field="tools/bash"]')).not.toBeNull();
+    expect(policyPage.element.querySelector('[data-chrome-policy-lock="tools"]')).not.toBeNull();
+    expect(policyPage.element.querySelector('[data-chrome-policy-restriction="workspace"]')).not.toBeNull();
+
+    // Non-owner hides completely.
+    policyPage.update({ ...loaded, owner: false });
+    expect(policyPage.element.classList.contains("pg-cs-hidden")).toBe(true);
+    expect(policyPage.element.children.length).toBe(0);
+    policyPage.dispose();
+  });
+
+  test("PhoneBar compact mode updates accessible account label and opens account modal hook", () => {
+    const slot = createTopBarSlotController();
+    const sheetHost = document.createElement("div");
+    document.body.appendChild(sheetHost);
+    let modalOpened = false;
+    const bar = createPhoneBar({
+      page: { kind: "home" },
+      entries: [{ id: "coding", title: "Coding", path: "/?app=coding" }],
+      chip: { kind: "changed", count: 2 },
+      connection: { kind: "offline" },
+      me: { kind: "person", name: "Bob" },
+      compact: true,
+      slotController: slot,
+      sheetHost,
+      onOpenAccountModal: () => { modalOpened = true; },
+    });
+
+    expect(bar.element.getAttribute("data-phone-compact")).toBe("true");
+    const acctBtn = bar.element.querySelector("[data-account-menu]");
+    expect(acctBtn.getAttribute("aria-label")).toContain("2 changes");
+    expect(acctBtn.getAttribute("aria-label")).toContain("Offline");
+
+    acctBtn.click();
+    sheetHost.querySelector("[data-account-me]").click();
+    expect(modalOpened).toBe(true);
+    bar.dispose();
   });
 });

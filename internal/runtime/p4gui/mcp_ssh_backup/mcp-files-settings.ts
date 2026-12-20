@@ -104,6 +104,15 @@ export function renderMcpFilesSettings(container: HTMLElement, opts: McpFilesSet
   note.setAttribute("data-mcp-files-note", "");
   root.appendChild(note);
 
+  const policyBox = el("div", "pmsb-list");
+  policyBox.setAttribute("data-mcp-policy-locks", "");
+  const lockMachine = el("p", "pmsb-muted", mcpMessages.policyLockMachine);
+  lockMachine.setAttribute("data-mcp-policy-lock", "machine");
+  const lockProject = el("p", "pmsb-muted", mcpMessages.policyLockProject);
+  lockProject.setAttribute("data-mcp-policy-lock", "project");
+  policyBox.append(lockMachine, lockProject);
+  root.appendChild(policyBox);
+
   const switchesBox = el("div", "pmsb-list");
   switchesBox.append(
     makeSwitchRow(

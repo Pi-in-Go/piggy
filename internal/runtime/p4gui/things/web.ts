@@ -12,6 +12,9 @@ export * from "./privacy-share.ts";
 export * from "./sheets-and-links.ts";
 export * from "./people.ts";
 export * from "./boundaries.ts";
+export * from "./confirm-popover.ts";
+export * from "./file-policy-lines.ts";
+export * from "./qr-code.ts";
 export * from "./panel.ts";
 
 export default defineFacet((host: FacetHost) => {

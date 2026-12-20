@@ -274,7 +274,20 @@ export function mountBackupPanel(container: HTMLElement, shell: ShellLike): () =
           attrs: { "data-backup-clear-target": "" },
         }),
       );
-      replaceAll(settingsHost, el("h4", "pmsb-heading", backupMessages.where), toggleRow, mIn, fIn, row);
+      const policyNote = el("p", "pmsb-muted", backupMessages.placedPathNote);
+      policyNote.setAttribute("data-backup-policy-note", "");
+      const placedNodes: Node[] = [el("h4", "pmsb-heading", backupMessages.where), toggleRow];
+      if (settings.target?.settings?.path) {
+        const placed = el(
+          "p",
+          "pmsb-note",
+          `Placed target: ${settings.target.settings.machine ? `${settings.target.settings.machine}:` : ""}${settings.target.settings.path}`,
+        );
+        placed.setAttribute("data-backup-placed-path", settings.target.settings.path);
+        placedNodes.push(placed);
+      }
+      placedNodes.push(policyNote, mIn, fIn, row);
+      replaceAll(settingsHost, ...placedNodes);
     }
 
     const filterSel = selectEl(

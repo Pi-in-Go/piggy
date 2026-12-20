@@ -8,6 +8,7 @@ import {
   type RailLevel,
   type RailMenuItem,
   type RailRow,
+  type RailThings,
   type ThingGroup,
   type ThingRailRow,
   type WorkspaceId,
@@ -115,12 +116,32 @@ export function buildLevel(opts: {
   children: readonly WorkspaceRailRow[];
   things: readonly ThingRailRow[];
   showThings: boolean;
+  thingsMode?: RailThings;
 }): RailLevel {
+  const mode: RailThings = opts.thingsMode ?? (opts.showThings ? "all" : "none");
   const sessions = opts.children.filter((r) => r.workspaceKind === "session" && !r.archived);
   const places = opts.children
     .filter((r) => r.workspaceKind !== "session" && !r.archived)
     .sort((a, b) => a.name.localeCompare(b.name));
   const { recent, older } = splitSessions(sessions);
+  let levelThings: LevelThings | undefined;
+  if (mode === "all" && opts.things.length > 0) {
+    levelThings = groupThingsByKind(opts.things);
+  } else if (mode === "content") {
+    const contentRows = opts.things.filter((r) => !r.hidden && !r.fixed && r.from === null);
+    if (contentRows.length > 0) {
+      const grouped = groupThingsByKind(contentRows);
+      if (grouped.kind === "ready" && grouped.here.length > 0) {
+        levelThings = {
+          kind: "ready",
+          here: grouped.here,
+          above: [],
+          aboveCount: 0,
+          hidden: [],
+        };
+      }
+    }
+  }
   return {
     workspace: opts.workspace,
     kind: opts.kind,
@@ -129,7 +150,7 @@ export function buildLevel(opts: {
     sessions: recent,
     older,
     places,
-    things: opts.showThings && opts.things.length > 0 ? groupThingsByKind(opts.things) : undefined,
+    things: levelThings,
   };
 }
 

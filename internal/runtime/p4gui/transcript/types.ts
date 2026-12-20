@@ -1,5 +1,5 @@
 // Shared types, formatters, and English message catalog for @piggy/gui-transcript.
-// Pure TypeScript with zero React dependencies and strict #30 CSP compliance.
+// Pure TypeScript with zero external UI framework dependencies and strict #30 CSP compliance.
 
 export type DetailLevel = 1 | 2 | 3 | 4;
 
@@ -18,12 +18,24 @@ export type MarkerKind =
 	| "stopped"
 	| "custom";
 
+export type MarkerSheetKind = "compaction" | "handoff";
+
+export interface MarkerSheetTarget {
+	readonly kind: MarkerSheetKind;
+	readonly entryId?: string | number;
+	readonly title?: string;
+	readonly text?: string;
+}
+
 export interface MarkerOptions {
 	readonly label?: string;
 	readonly detail?: string;
 	readonly attempt?: number;
 	readonly maxAttempts?: number;
 	readonly semantic?: "info" | "warning" | "negative";
+	readonly entryId?: string | number;
+	readonly summary?: string;
+	readonly onOpen?: (target: MarkerSheetTarget, triggerEl: HTMLElement) => void;
 }
 
 export type LabelKind =
@@ -210,10 +222,13 @@ export type AnyRow =
 			readonly attempt?: number;
 			readonly maxAttempts?: number;
 			readonly semantic?: "info" | "warning" | "negative";
+			readonly entryId?: string | number;
+			readonly summary?: string;
+			readonly onOpen?: (target: MarkerSheetTarget, triggerEl: HTMLElement) => void;
 	  }
 	| { readonly kind: "failed"; readonly key: string; readonly entry: TranscriptEntry }
 	| { readonly kind: "streaming"; readonly key: string; readonly text: string; readonly alone: boolean }
-	| { readonly kind: "queued"; readonly key: string; readonly item: QueuedItem; readonly onEdit?: (item: QueuedItem) => void; readonly onCancel?: (item: QueuedItem) => void }
+	| { readonly kind: "queued"; readonly key: string; readonly item: QueuedItem; readonly onEdit?: (item: QueuedItem) => void; readonly onCancel?: (item: QueuedItem) => void; readonly disabled?: boolean }
 	| { readonly kind: "compacting"; readonly key: string }
 	| { readonly kind: "run-failed"; readonly key: string; readonly message?: string };
 
@@ -256,6 +271,9 @@ export interface TranscriptContextValue {
 	readonly entryRenderers?: ReadonlyMap<string, (el: HTMLElement, entry: TranscriptEntry) => void>;
 	readonly showingRun?: string;
 	readonly onOpenSteps?: (spot: StepsSpot) => void;
+	readonly onOpenMarker?: (target: MarkerSheetTarget, triggerEl: HTMLElement) => void;
+	readonly onEditQueued?: (item: QueuedItem) => void;
+	readonly onCancelQueued?: (item: QueuedItem) => void;
 	readonly onShown?: (answeredAt: number) => void;
 	readonly onQuote?: (quote: QuotePayload) => void;
 	readonly onCopy?: (text: string) => void;
@@ -367,10 +385,34 @@ export function formatWholeDollars(amount: number): string {
 	return `$${Math.round(amount)}`;
 }
 
+/** Footer short cost: cents precision below $100 (switches to whole dollars when rounding to cents hits $100.00). */
+export function formatCostFigure(amount: number): string {
+	const value = Number.isFinite(amount) && amount > 0 ? amount : 0;
+	if (value === 0) return "$0.00";
+	if (value < 0.01) return "<$0.01";
+	if (value < 99.995) return `$${value.toFixed(2)}`;
+	if (value < 1_000) {
+		const rounded = Math.round(value);
+		return `$${rounded.toLocaleString("en-US")}`;
+	}
+	const k = value / 1_000;
+	return `$${k.toFixed(1).replace(/\.0$/, "")}K`;
+}
+
 export function formatExactDollars(amount: number): string {
 	if (amount === 0) return "$0.00";
 	if (amount >= 1) return `$${amount.toFixed(2)}`;
 	return `$${amount.toPrecision(2)}`;
+}
+
+/** Returns true if an error represents an HTTP 401/403 authentication or authorization refusal. */
+export function isAuthDeniedError(err: unknown): boolean {
+	if (typeof err === "object" && err !== null) {
+		const status = (err as { status?: unknown }).status;
+		if (status === 401 || status === 403) return true;
+	}
+	const text = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+	return /\b(401|403|unauthorized|forbidden)\b/i.test(text);
 }
 
 export function formatElapsed(seconds: number): string {
@@ -424,9 +466,16 @@ export const msg = {
 	note: "Note",
 	compacted: "Context compacted",
 	handoff: "Context handed off",
+	viewSummaryLabel: "Context compacted, view summary",
+	viewNoteLabel: "Context handed off, view note",
+	compactionSummary: "Compaction summary",
+	handoffNote: "Handoff note",
+	summaryTab: (entry: string | number) => `Summary #${entry}`,
+	handoffTab: (entry: string | number) => `Handoff #${entry}`,
+	messageUnavailable: "This message is unavailable.",
 	reset: "New context",
 	branch: "Branched conversation",
-	retry: "Retrying…",
+	retrying: "Retrying…",
 	markerError: "Error",
 	customMarker: "Event",
 	compacting: "Compacting context…",
@@ -473,6 +522,7 @@ export const msg = {
 	queuedFollowUp: "Queued (follow-up)",
 	editQueued: "Edit",
 	cancelQueued: "Cancel",
+	queuedGone: "That message was no longer queued.",
 	showMore: "Show more",
 	showLess: "Show less",
 	pickModel: "Pick a model",
@@ -556,15 +606,20 @@ export function truncate(text: string, max: number): string {
 }
 
 export function safeUrl(url: string): string | null {
+	if (typeof url !== "string") return null;
+	if (/[\u0000-\u001f\u007f]/.test(url)) return null;
 	const trimmed = url.trim();
 	if (!trimmed) return null;
-	if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return null;
+	if (trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\") || trimmed.includes("/\\")) {
+		return null;
+	}
 	if (trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../") || trimmed.startsWith("#")) {
 		return trimmed;
 	}
+	if (!/^https?:\/\//i.test(trimmed)) return null;
 	try {
-		const parsed = new URL(trimmed, "https://piggy.local");
-		if (parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "mailto:") {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol === "http:" || parsed.protocol === "https:") {
 			return trimmed;
 		}
 		return null;

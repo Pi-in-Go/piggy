@@ -9,22 +9,39 @@ import { MSG } from "./types.ts";
 export const PLUGIN_ID = "gui-coding";
 export const PACKAGE_NAME = "@piggy/gui-coding";
 
+export { renderAddViewButton, hasAddChoices, hasUnopenedThings } from "./add-view.ts";
 export { mountCodingApp } from "./coding-app.ts";
 export { renderFocusHeader } from "./focus-header.ts";
+export { createInboxStore, renderInboxView } from "./inbox-view.ts";
 export { renderMainHeader } from "./main-header.ts";
 export { renderPlacePicker } from "./place-picker.ts";
 export { createRailStore, ROOT_ID } from "./rail-data.ts";
 export { renderRailDialog } from "./rail-dialogs.ts";
 export { renderRailFoot } from "./rail-foot.ts";
+export { fetchActiveSessions, fetchInboxCount, formatInboxBadge, formatInboxLabel, renderRailInboxButton } from "./rail-inbox.ts";
 export { renderRowMenu } from "./rail-menu.ts";
 export { buildLevel, buildRowMenuItems, groupMenuItems, groupThingsByKind, splitSessions } from "./rail-model.ts";
+export { renderRailNew, renderRailNewIcon } from "./rail-new.ts";
 export { renderRailRow, renderRowFold } from "./rail-row-view.ts";
+export { renderRailSearch, renderRailSearchIcon } from "./rail-search.ts";
 export { renderPlacesSection } from "./rail-sections.ts";
+export {
+  DEFAULT_RAIL_SWITCHES,
+  loadRailSwitches,
+  nextRailThings,
+  normalizeRailSwitches,
+  RAIL_SWITCHES_STORAGE_KEY,
+  RAIL_SWITCHES_VERSION,
+  renderThingsSwitchButton,
+  saveRailSwitches,
+} from "./rail-switches.ts";
 export { renderRailView } from "./rail-view.ts";
 export { renderSessionArea } from "./session-area.ts";
 export { renderSessionHere } from "./session-here.ts";
 export { markOfRow, renderSessionMarkIcon, renderSessionTime } from "./session-rows.ts";
+export { createSessionSettingsStore, renderSessionSettings } from "./session-settings.ts";
 export { renderSessionStrip, TRANSCRIPT_PANE_ID } from "./session-strip.ts";
+export { createSessionTabsModel, DEFAULT_SIDE_ENTRIES } from "./session-tabs.ts";
 export { renderSessionThings, sessionThingRows } from "./session-things.ts";
 export { CODING_MANAGE, createSettingsRoute, renderSettingsView } from "./settings-route.ts";
 export { renderStartComposer } from "./start-composer.ts";

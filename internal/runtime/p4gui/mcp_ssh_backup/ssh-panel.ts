@@ -265,6 +265,9 @@ export function mountSshPanel(
     if (aliases.length > 0) {
       const aliasSec = el("div", "pmsb-section");
       aliasSec.appendChild(el("h4", "pmsb-heading", sshMessages.aliases));
+      const policyNote = el("p", "pmsb-muted", sshMessages.policyPathNote);
+      policyNote.setAttribute("data-ssh-policy-path", "");
+      aliasSec.appendChild(policyNote);
       for (const a of aliases) {
         const row = el("div", "pmsb-list-item");
         row.setAttribute("data-ssh-config-alias", a.alias);
@@ -275,6 +278,10 @@ export function mountSshPanel(
         aliasSec.appendChild(row);
       }
       items.push(aliasSec);
+    } else {
+      const policyNote = el("p", "pmsb-muted", sshMessages.policyPathNote);
+      policyNote.setAttribute("data-ssh-policy-path", "");
+      items.push(policyNote);
     }
 
     replaceAll(body, ...items);

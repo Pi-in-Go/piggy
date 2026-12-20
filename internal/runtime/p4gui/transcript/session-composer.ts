@@ -10,6 +10,7 @@ import {
 	type AttachmentItem,
 	type ComposerPartButton,
 	formatFileSize,
+	isAuthDeniedError,
 	msg,
 	type QuotePayload,
 	type TranscriptShellLike,
@@ -26,6 +27,7 @@ export interface SessionComposerOptions {
 	readonly modelLabel?: string;
 	readonly archivedSubagent?: boolean;
 	readonly narrow?: boolean;
+	readonly locationLabel?: string;
 	readonly figures?: FiguresSnapshot;
 	readonly partButtons?: readonly ComposerPartButton[];
 	readonly shell?: TranscriptShellLike;
@@ -38,6 +40,7 @@ export interface SessionComposerOptions {
 	readonly onStop?: () => void | Promise<void>;
 	readonly onUpload?: (file: File) => Promise<AttachmentItem>;
 	readonly onPickModel?: () => void;
+	readonly onAuthDenied?: (err: unknown) => void;
 }
 
 export interface SessionComposerHandle {
@@ -49,6 +52,9 @@ export interface SessionComposerHandle {
 	readonly setActiveRunId: (runId: string | null) => void;
 	readonly setModelLabel: (label: string) => void;
 	readonly setModelRefused: (name: string, reason: string | null) => void;
+	readonly setNotice: (message: string | null, semantic?: "info" | "warning" | "negative") => void;
+	readonly setDisabled: (disabled: boolean) => void;
+	readonly restoreDraft: (text: string) => void;
 	readonly updateFigures: (snap: FiguresSnapshot) => void;
 	readonly focus: () => void;
 	readonly getValue: () => string;
@@ -57,18 +63,24 @@ export interface SessionComposerHandle {
 	readonly dispose: () => void;
 }
 
-function figuresFromState(state: TranscriptShellStateLike): FiguresSnapshot | undefined {
+function figuresFromState(state: TranscriptShellStateLike, narrow?: boolean): FiguresSnapshot | undefined {
 	if (!state.contextUsage && !state.sessionTokens) return undefined;
 	const used = state.contextUsage?.used ?? 0;
 	const windowSize = state.contextUsage?.window ?? null;
 	const tok = state.sessionTokens;
+	let totalCost = 0;
+	if (state.messages) {
+		for (const m of state.messages) {
+			if (typeof m.cost === "number" && Number.isFinite(m.cost)) totalCost += m.cost;
+		}
+	}
 	const usage = tok
 		? {
 				input: tok.input ?? 0,
 				output: tok.output ?? 0,
 				cacheRead: tok.cacheRead ?? 0,
 				cacheWrite: tok.cacheWrite ?? 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: totalCost },
 			}
 		: undefined;
 	return {
@@ -76,6 +88,7 @@ function figuresFromState(state: TranscriptShellStateLike): FiguresSnapshot | un
 		contextWindow: windowSize,
 		last: usage,
 		spent: usage,
+		narrow,
 	};
 }
 
@@ -97,6 +110,7 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	let leftOutNames: string[] = [];
 	let removedIds = new Set<string>();
 	let uploadEpoch = 0;
+	let disabled = false;
 	let disposed = false;
 
 	// Status notices (archived subagent restore / model refusal)
@@ -308,16 +322,53 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	stopBtn.textContent = msg.stop;
 	stopBtn.hidden = !streaming;
 	stopBtn.addEventListener("click", () => {
-		if (opts.onStop) {
-			void opts.onStop();
-			return;
-		}
-		if (opts.shell?.stopRun) {
-			void opts.shell.stopRun(activeRunId ?? undefined);
-		}
+		const run = async () => {
+			if (opts.onStop) {
+				await opts.onStop();
+				return;
+			}
+			if (opts.shell?.stopRun) {
+				await opts.shell.stopRun(activeRunId ?? undefined);
+			}
+		};
+		void run().catch((err) => {
+			if (isAuthDeniedError(err)) failAuthClosed(err);
+			else setNotice(err instanceof Error ? err.message : String(err), "warning");
+		});
 	});
 
+	const setNotice = (message: string | null, semantic: "info" | "warning" | "negative" = "warning") => {
+		if (!message) {
+			modelRefusal.hidden = true;
+			modelRefusal.textContent = "";
+			return;
+		}
+		modelRefusal.dataset.semantic = semantic;
+		modelRefusal.textContent = message;
+		modelRefusal.hidden = false;
+	};
+
+	const setDisabled = (next: boolean) => {
+		disabled = next;
+		textarea.disabled = next;
+		attachBtn.disabled = next;
+		modelBtn.disabled = next;
+		stopBtn.disabled = next;
+		if (next) sendMenu.setDisabled(true);
+		else syncSendDisabled();
+	};
+
+	const failAuthClosed = (err: unknown) => {
+		setDisabled(true);
+		setNotice(msg.denied, "negative");
+		opts.onAuthDenied?.(err);
+	};
+
 	const syncSendDisabled = () => {
+		if (disabled) {
+			sendMenu.setDisabled(true);
+			return;
+		}
 		const hasContent = textarea.value.trim().length > 0 || attachments.some((a) => a.status === "ready");
 		sendMenu.setDisabled(!hasContent);
 	};
@@ -328,35 +379,43 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		attachments: readonly AttachmentItem[];
 		quote?: QuotePayload;
 	}) => {
-		if (opts.onSend) {
-			await opts.onSend(payload);
-			return;
-		}
-		if (!opts.shell) return;
-		const live = opts.shell.getState();
-		const runId = live.activeRunId ?? activeRunId;
-		const isBusy = Boolean(live.streaming ?? streaming);
-		if (isBusy && runId && opts.shell.steerRun) {
-			await opts.shell.steerRun(runId, payload.text, payload.mode === "followUp" ? "queue" : "steer");
-			return;
-		}
-		if (opts.shell.sendPrompt) {
-			await opts.shell.sendPrompt(payload.text, {
-				cwd: live.cwd ?? activeCwd,
-				model: live.activeModel ?? (activeModel || undefined),
-				attachments: payload.attachments.map((a) => ({
-					id: a.id,
-					name: a.name,
-					path: a.path,
-					mime: a.mime,
-				})),
-				quote: payload.quote,
-			});
+		try {
+			if (opts.onSend) {
+				await opts.onSend(payload);
+				return;
+			}
+			if (!opts.shell) return;
+			const live = opts.shell.getState();
+			const runId = live.activeRunId ?? activeRunId;
+			const isBusy = Boolean(live.streaming ?? streaming);
+			if (isBusy && runId && opts.shell.steerRun) {
+				await opts.shell.steerRun(runId, payload.text, payload.mode === "followUp" ? "queue" : "steer");
+				return;
+			}
+			if (opts.shell.sendPrompt) {
+				await opts.shell.sendPrompt(payload.text, {
+					cwd: live.cwd ?? activeCwd,
+					model: live.activeModel ?? (activeModel || undefined),
+					attachments: payload.attachments.map((a) => ({
+						id: a.id,
+						name: a.name,
+						path: a.path,
+						mime: a.mime,
+					})),
+					quote: payload.quote,
+				});
+			}
+		} catch (err) {
+			if (isAuthDeniedError(err)) {
+				failAuthClosed(err);
+				return;
+			}
+			setNotice(err instanceof Error ? err.message : String(err), "warning");
 		}
 	};
 
 	const submit = async (mode: WhenBusy) => {
-		if (disposed) return;
+		if (disposed || disabled) return;
 		const text = textarea.value.trim();
 		const ready = attachments.filter((a) => a.status === "ready");
 		if (!text && ready.length === 0) return;
@@ -420,9 +479,9 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	box.className = "pg-tr-composer-box";
 	box.append(quoteWrap, fileChipsWrap, inputRow);
 
-	// Footer: attach, model picker, footer extensions, and conversation figures
+	// Footer (ComposerFooterView layout): pickers at start, location + figures at end
 	const footerLeft = document.createElement("div");
-	footerLeft.className = "pg-tr-composer-controls";
+	footerLeft.className = "pg-tr-composer-controls pg-tr-composer-pickers";
 	const modelBtn = document.createElement("button");
 	modelBtn.type = "button";
 	modelBtn.className = "pg-tr-btn";
@@ -441,13 +500,29 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 
 	footerLeft.append(attachBtn, fileInput, modelBtn, footerExt);
 
-	const initialFigures =
-		opts.figures ?? (initialState ? figuresFromState(initialState) : undefined) ?? { context: 0, contextWindow: 128000 };
+	const initialFigures: FiguresSnapshot =
+		opts.figures ??
+		(initialState ? figuresFromState(initialState, opts.narrow) : undefined) ?? {
+			context: 0,
+			contextWindow: 128000,
+			narrow: opts.narrow,
+		};
 	const figures = createConversationFigures(initialFigures);
+
+	const footerDetails = document.createElement("div");
+	footerDetails.className = "pg-tr-composer-details";
+	if (opts.locationLabel) {
+		const locEl = document.createElement("span");
+		locEl.className = "pg-tr-composer-location";
+		locEl.textContent = opts.locationLabel;
+		footerDetails.appendChild(locEl);
+	}
+	footerDetails.appendChild(figures.el);
 
 	const footer = document.createElement("div");
 	footer.className = "pg-tr-composer-footer";
-	footer.append(footerLeft, figures.el);
+	footer.dataset.composerFooter = "";
+	footer.append(footerLeft, footerDetails);
 
 	root.append(statusNotices, modelRefusal, uploadNotices.el, box, footer);
 
@@ -469,7 +544,7 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 			activeModel = state.activeModel;
 			modelBtn.textContent = activeModel || msg.pickModel;
 		}
-		const snap = figuresFromState(state);
+		const snap = figuresFromState(state, opts.narrow);
 		if (snap) figures.update(snap);
 	};
 
@@ -497,12 +572,20 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		},
 		setModelRefused(name, reason) {
 			if (!reason) {
-				modelRefusal.hidden = true;
-				modelRefusal.textContent = "";
+				setNotice(null);
 			} else {
-				modelRefusal.textContent = msg.modelRefused(name, reason);
-				modelRefusal.hidden = false;
+				setNotice(msg.modelRefused(name, reason), "warning");
 			}
+		},
+		setNotice,
+		setDisabled,
+		restoreDraft(text) {
+			const trimmed = text.trim();
+			if (!trimmed) return;
+			const existing = textarea.value;
+			textarea.value = existing ? `${trimmed}\n${existing}` : trimmed;
+			syncSendDisabled();
+			if (typeof textarea.focus === "function") textarea.focus();
 		},
 		updateFigures(snap) {
 			figures.update(snap);

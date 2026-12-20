@@ -82,6 +82,10 @@ const ICON_GLYPHS: Readonly<Record<IconName, string>> = {
   open: "↗",
   arrowDown: "▾",
   sidebar: "◧",
+  inbox: "📥",
+  layersNone: "◇",
+  layersContent: "◫",
+  layersAll: "▤",
 };
 
 const ICON_PATHS: Partial<Record<IconName, string>> = {
@@ -106,6 +110,10 @@ const ICON_PATHS: Partial<Record<IconName, string>> = {
   open: "M15 3h6v6M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5",
   link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
   people: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm14 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+  layersNone: "M12 4 3 9l9 5 9-5-9-5Z",
+  layersContent: "M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5",
+  layersAll: "M12 2 3 7l9 5 9-5-9-5ZM3 12l9 5 9-5M3 17l9 5 9-5",
 };
 
 export function createIcon(name: IconName, className?: string): HTMLElement {

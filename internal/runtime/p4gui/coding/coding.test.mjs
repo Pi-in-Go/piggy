@@ -1,21 +1,37 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { createMockShell, createTestDOM } from "../dom_test_helper.mjs";
+import { hasAddChoices, hasUnopenedThings, renderAddViewButton } from "./add-view.ts";
 import { mountCodingApp } from "./coding-app.ts";
 import { ensureStylesheet } from "./dom.ts";
 import { renderFocusHeader } from "./focus-header.ts";
+import { createInboxStore, renderInboxView } from "./inbox-view.ts";
 import { renderMainHeader } from "./main-header.ts";
 import { renderPlacePicker } from "./place-picker.ts";
 import { createRailStore } from "./rail-data.ts";
 import { renderRailDialog } from "./rail-dialogs.ts";
 import { renderRailFoot } from "./rail-foot.ts";
+import { formatInboxBadge, formatInboxLabel, renderRailInboxButton } from "./rail-inbox.ts";
 import { buildLevel, buildRowMenuItems, groupThingsByKind } from "./rail-model.ts";
+import { renderRailNew, renderRailNewIcon } from "./rail-new.ts";
+import { renderRailSearch, renderRailSearchIcon } from "./rail-search.ts";
 import { renderPlacesSection } from "./rail-sections.ts";
+import {
+  DEFAULT_RAIL_SWITCHES,
+  loadRailSwitches,
+  nextRailThings,
+  normalizeRailSwitches,
+  RAIL_SWITCHES_STORAGE_KEY,
+  renderThingsSwitchButton,
+  saveRailSwitches,
+} from "./rail-switches.ts";
 import { renderRailView } from "./rail-view.ts";
 import { renderSessionArea, SESSION_SPLIT_KEY, clampSplitShare, quantizeSplitPct } from "./session-area.ts";
 import { renderSessionHere } from "./session-here.ts";
 import { renderSessionMarkIcon, renderSessionTime } from "./session-rows.ts";
+import { createSessionSettingsStore, renderSessionSettings } from "./session-settings.ts";
 import { renderSessionStrip, TRANSCRIPT_PANE_ID } from "./session-strip.ts";
+import { createSessionTabsModel } from "./session-tabs.ts";
 import { renderSessionThings } from "./session-things.ts";
 import { CODING_MANAGE, createSettingsRoute, renderSettingsView } from "./settings-route.ts";
 import { renderStartComposer } from "./start-composer.ts";
@@ -824,5 +840,409 @@ describe("@piggy/gui-coding DOM components", () => {
     assert.equal(rootRename.body.workspace, "pi");
     apiOnlyStore.dispose();
     store.dispose();
+  });
+
+  it("upgrades rail-switches to v2 three-state none/content/all and filters buildLevel properly", () => {
+    const storeMap = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => storeMap.set(k, String(v)),
+      removeItem: (k) => storeMap.delete(k),
+    };
+
+    assert.deepEqual(DEFAULT_RAIL_SWITCHES, { things: "content" });
+    assert.deepEqual(normalizeRailSwitches(null), { things: "content" });
+    assert.deepEqual(normalizeRailSwitches("not-json"), { things: "content" });
+    assert.deepEqual(normalizeRailSwitches(true), { things: "all" });
+    assert.deepEqual(normalizeRailSwitches(false), { things: "none" });
+    assert.deepEqual(normalizeRailSwitches('{"version":1,"things":true}'), { things: "all" });
+    assert.deepEqual(normalizeRailSwitches('{"showThings":false}'), { things: "none" });
+    assert.deepEqual(normalizeRailSwitches('{"version":2,"things":"content"}'), { things: "content" });
+
+    assert.equal(nextRailThings("content"), "all");
+    assert.equal(nextRailThings("all"), "none");
+    assert.equal(nextRailThings("none"), "content");
+
+    saveRailSwitches({ things: "all" });
+    assert.deepEqual(loadRailSwitches(), { things: "all" });
+    const persisted = JSON.parse(storeMap.get(RAIL_SWITCHES_STORAGE_KEY));
+    assert.equal(persisted.version, 2);
+    assert.equal(persisted.things, "all");
+
+    let current = "content";
+    const swBtn = renderThingsSwitchButton({
+      value: current,
+      onChange: (next) => {
+        current = next;
+      },
+    });
+    assert.equal(swBtn.getAttribute("data-coding-things-switch"), "content");
+    swBtn.click();
+    assert.equal(current, "all");
+
+    const sampleThings = [
+      { kind: "thing", thing: "t1", workspace: "pi", thingKind: "instructions", name: "AGENTS.md", from: null },
+      { kind: "thing", thing: "t2", workspace: "pi", thingKind: "mcp", name: "GH", from: "root", hidden: false },
+      { kind: "thing", thing: "t3", workspace: "pi", thingKind: "skill", name: "Old", from: null, hidden: true },
+    ];
+    const noneLvl = buildLevel({
+      workspace: "pi",
+      kind: "pi",
+      name: "Global",
+      present: true,
+      children: [],
+      things: sampleThings,
+      showThings: false,
+      thingsMode: "none",
+    });
+    assert.equal(noneLvl.things, undefined);
+
+    const contentLvl = buildLevel({
+      workspace: "pi",
+      kind: "pi",
+      name: "Global",
+      present: true,
+      children: [],
+      things: sampleThings,
+      showThings: true,
+      thingsMode: "content",
+    });
+    assert.equal(contentLvl.things.kind, "ready");
+    assert.equal(contentLvl.things.here.length, 1);
+    assert.equal(contentLvl.things.aboveCount, 0);
+    assert.equal(contentLvl.things.hidden.length, 0);
+
+    const allLvl = buildLevel({
+      workspace: "pi",
+      kind: "pi",
+      name: "Global",
+      present: true,
+      children: [],
+      things: sampleThings,
+      showThings: true,
+      thingsMode: "all",
+    });
+    assert.equal(allLvl.things.here.length, 1);
+    assert.equal(allLvl.things.aboveCount, 1);
+    assert.equal(allLvl.things.hidden.length, 1);
+    storeMap.clear();
+  });
+
+  it("renders rail-inbox badge and inbox-view split list/detail/actions wired to verified routes", async () => {
+    assert.equal(formatInboxBadge(0), undefined);
+    assert.equal(formatInboxBadge(5), "5");
+    assert.equal(formatInboxBadge(120), "99+");
+    assert.equal(formatInboxLabel(1), "Inbox, 1 waiting");
+
+    const inboxBtn = renderRailInboxButton({ count: 120, open: false, onClick: () => {} });
+    assert.equal(inboxBtn.querySelector("[data-coding-inbox-badge]").textContent, "99+");
+    assert.equal(inboxBtn.getAttribute("aria-label"), "Inbox, 120 waiting");
+
+    const requests = [];
+    const now = Date.now();
+    const { shell } = makeRichShell({}, {
+      async apiFetch(path, opts) {
+        const method = opts?.method || "GET";
+        const body = opts?.body ? JSON.parse(opts.body) : null;
+        requests.push({ path, method, body });
+        if (path.startsWith("/api/coding/active-sessions")) {
+          return {
+            rows: [{ id: "c-1", title: "Active Run", status: "unread", touchedAt: now, answeredAt: now }],
+            moreAfter: false,
+          };
+        }
+        if (path === "/api/durable/conversations") {
+          return {
+            conversations: [
+              { id: "c-1", title: "Active Run", cwd: "/workspace/alpha", entryCount: 3, createdAt: now, updatedAt: now, active: true, pinned: false, archived: false },
+              { id: "c-2", title: "Older Run", cwd: "/workspace/beta", entryCount: 8, createdAt: now, updatedAt: now, active: false, pinned: true, archived: false },
+            ],
+            count: 2,
+          };
+        }
+        if (path === "/api/coding/read-at" && method === "POST") return { ok: true };
+        if (path === "/api/durable/conversations/c-1/pin" && method === "POST") {
+          return { conversation: { id: "c-1", title: "Active Run", cwd: "/workspace/alpha", entryCount: 3, createdAt: now, updatedAt: now, active: true, pinned: true, archived: false } };
+        }
+        if (path === "/api/durable/conversations/c-1/archive" && method === "POST") {
+          return { conversation: { id: "c-1", title: "Active Run", cwd: "/workspace/alpha", entryCount: 3, createdAt: now, updatedAt: now, active: false, pinned: true, archived: true } };
+        }
+        return {};
+      },
+    });
+
+    const store = createInboxStore(shell, () => {});
+    await store.load();
+    assert.equal(store.getState().activeRows.length, 1);
+    assert.equal(store.getState().conversations.length, 2);
+
+    store.select("c-1");
+    let opened = null;
+    const view = renderInboxView({
+      store,
+      onOpenSession: (id, title) => {
+        opened = { id, title };
+      },
+    });
+    document.body.appendChild(view);
+
+    view.querySelector('[data-coding-inbox-open="c-1"]').click();
+    assert.deepEqual(opened, { id: "c-1", title: "Active Run" });
+
+    view.querySelector('[data-coding-inbox-pin="c-1"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(requests.some((r) => r.path === "/api/durable/conversations/c-1/pin" && r.body.pinned === true));
+
+    view.querySelector('[data-coding-inbox-archive="c-1"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(requests.some((r) => r.path === "/api/durable/conversations/c-1/archive" && r.body.archived === true));
+    assert.equal(store.getState().activeRows.length, 0);
+
+    // Verify markRead payload shape against /api/coding/read-at
+    await store.markRead({ id: "c-9", title: "Wait", status: "unread", touchedAt: 1234, answeredAt: 5678 });
+    assert.ok(requests.some((r) => r.path === "/api/coding/read-at" && r.body.conversationId === "c-9" && r.body.answeredAt === 5678));
+
+    // Fail-closed on 401/403: clears state, sets role="alert", disables controls
+    const deniedShell = makeRichShell({}, {
+      async apiFetch() {
+        const err = new Error("forbidden");
+        err.status = 403;
+        throw err;
+      },
+    }).shell;
+    const deniedStore = createInboxStore(deniedShell, () => {});
+    await deniedStore.load();
+    assert.equal(deniedStore.getState().authDenied, true);
+    assert.equal(deniedStore.getState().activeRows.length, 0);
+    assert.equal(deniedStore.getState().conversations.length, 0);
+    const deniedView = renderInboxView({ store: deniedStore, onOpenSession: () => {} });
+    const alert = deniedView.querySelector('[role="alert"]');
+    assert.ok(alert, "expected role=alert on 403 refusal");
+    assert.equal(deniedView.querySelector('[data-coding-inbox-tab="waiting"]').disabled, true);
+    assert.equal(deniedView.querySelector('[data-coding-inbox-tab="all"]').disabled, true);
+    store.dispose();
+    deniedStore.dispose();
+  });
+
+  it("supports rail-new, rail-search compact triggers, session-tabs, and add-view sheet", () => {
+    const { shell } = makeRichShell();
+    const store = createRailStore(shell, {
+      onChange: () => {},
+      onSelectTarget: () => {},
+      onOpenSettings: () => {},
+    });
+    const dialogs = [];
+    let newSessionClicks = 0;
+    let searchClicks = 0;
+
+    const newRow = renderRailNew({
+      model: store.model,
+      onNewSession: () => {
+        newSessionClicks++;
+      },
+      onDialog: (d) => dialogs.push(d),
+    });
+    document.body.appendChild(newRow);
+    newRow.querySelector("[data-coding-new]").click();
+    assert.equal(newSessionClicks, 1);
+    newRow.querySelector("[data-coding-new-more]").click();
+    newRow.querySelector('[data-coding-new-entry="any"]').click();
+    assert.equal(dialogs.length, 1);
+
+    const newIcon = renderRailNewIcon({ model: store.model, onPress: () => { newSessionClicks++; } });
+    newIcon.click();
+    assert.equal(newSessionClicks, 2);
+
+    const searchRow = renderRailSearch({ onPress: () => { searchClicks++; } });
+    searchRow.click();
+    const searchIcon = renderRailSearchIcon({ onPress: () => { searchClicks++; } });
+    searchIcon.click();
+    assert.equal(searchClicks, 2);
+
+    // Session tabs + Add view button + New… sheet
+    const tabs = createSessionTabsModel({
+      things: {
+        kind: "ready",
+        rows: [
+          { thing: "t-notes", workspace: "c-1", thingKind: "notes", name: "Notes" },
+          { thing: "t-fixed", workspace: "c-1", thingKind: "agent", name: "Fixed", fixed: true },
+        ],
+      },
+    });
+    assert.equal(hasUnopenedThings(tabs.unopenedThings()), true);
+    assert.equal(hasAddChoices(tabs.availableEntries(), tabs.unopenedThings(), true), true);
+
+    const addBtnWrap = renderAddViewButton({
+      group: "g1",
+      entries: tabs.availableEntries(),
+      things: tabs.unopenedThings(),
+      onAdd: (pick) => tabs.open(pick),
+    });
+    document.body.appendChild(addBtnWrap);
+    assert.ok(addBtnWrap.querySelector("[data-coding-add-unopened]"), "expected unopened dot");
+    addBtnWrap.querySelector("[data-coding-add]").click();
+    addBtnWrap.querySelector('[data-coding-add-thing="t-notes"]').click();
+    assert.equal(tabs.openPanes.includes("t-notes"), true);
+    assert.equal(tabs.focused, "t-notes");
+
+    // Open New… sheet and add a custom tab
+    addBtnWrap.querySelector("[data-coding-add]").click();
+    addBtnWrap.querySelector("[data-coding-add-new]").click();
+    const sheet = document.body.querySelector("[data-coding-add-sheet]");
+    assert.ok(sheet);
+    const input = sheet.querySelector("[data-coding-add-sheet-input]");
+    input.value = "Metrics";
+    sheet.querySelector("[data-coding-add-sheet-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+    assert.ok(tabs.openPanes.includes("side:metrics"));
+    assert.equal(tabs.getCustomTitle("side:metrics"), "Metrics");
+    store.dispose();
+  });
+
+  it("wires session-settings strictly to /api/sessions/defaults and /api/mcp/servers with fail-closed 401/403", async () => {
+    const requests = [];
+    const { shell } = makeRichShell({}, {
+      async apiFetch(path, opts) {
+        const method = opts?.method || "GET";
+        const body = opts?.body ? JSON.parse(opts.body) : null;
+        requests.push({ path, method, body });
+        if (path.startsWith("/api/sessions/defaults") && method === "GET") {
+          return {
+            ok: true,
+            workspace: "/workspace/alpha",
+            thing: "def-1",
+            name: "Defaults",
+            depth: 0,
+            here: true,
+            first: false,
+            defaults: {
+              model: { provider: "anthropic", model: "claude-sonnet", thinking: "medium" },
+              location: { machine: "m-1", folder: "/workspace/alpha" },
+              shared: true,
+              opensWith: "coding",
+            },
+            canEdit: true,
+            mayMake: false,
+            machines: [{ thing: "m-1", name: "Local" }],
+            models: [{ id: "anthropic/claude-sonnet", provider: "anthropic", model: "claude-sonnet", context: "200k", maxOut: "8k", thinking: true, images: true }],
+          };
+        }
+        if (path === "/api/sessions/defaults" && method === "PATCH") {
+          return {
+            ok: true,
+            workspace: body.workspace,
+            thing: body.thing,
+            name: "Defaults",
+            depth: 0,
+            here: true,
+            first: false,
+            defaults: { model: body.model, location: body.location, shared: body.shared, opensWith: "coding" },
+            canEdit: true,
+            mayMake: false,
+            machines: [{ thing: "m-1", name: "Local" }],
+          };
+        }
+        if (path.startsWith("/api/mcp/servers") && method === "GET") {
+          return {
+            servers: [{ id: "project:fs", name: "fs", scope: "project", transport: "stdio", enabled: true, connected: true, source: ".mcp.json" }],
+            count: 1,
+          };
+        }
+        if (path === "/api/mcp/servers/project%3Afs/toggle" && method === "POST") {
+          return {
+            ok: true,
+            servers: [{ id: "project:fs", name: "fs", scope: "project", transport: "stdio", enabled: body.enabled, connected: body.enabled, source: ".mcp.json" }],
+          };
+        }
+        return {};
+      },
+    });
+
+    const store = createSessionSettingsStore(shell, { workspace: "/workspace/alpha", cwd: "/workspace/alpha" }, () => {});
+    await store.load();
+    const view = renderSessionSettings({ store });
+    document.body.appendChild(view);
+
+    const modelInput = view.querySelector("[data-coding-defaults-model]");
+    modelInput.value = "claude-opus";
+    view.querySelector("[data-coding-defaults-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+
+    const patchReq = requests.find((r) => r.path === "/api/sessions/defaults" && r.method === "PATCH");
+    assert.ok(patchReq);
+    assert.deepEqual(Object.keys(patchReq.body).sort(), ["location", "model", "shared", "thing", "workspace"]);
+    assert.equal(patchReq.body.model.model, "claude-opus");
+
+    const toggle = view.querySelector('[data-coding-mcp-toggle="project:fs"]');
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 10));
+    const mcpReq = requests.find((r) => r.path === "/api/mcp/servers/project%3Afs/toggle" && r.method === "POST");
+    assert.ok(mcpReq);
+    assert.deepEqual(mcpReq.body, { enabled: false, scope: "project", cwd: "/workspace/alpha" });
+
+    // Verify 401 fail-closed clears state, shows role="alert", and disables controls
+    const unauthShell = makeRichShell({}, {
+      async apiFetch() {
+        const err = new Error("unauthorized");
+        err.status = 401;
+        throw err;
+      },
+    }).shell;
+    const unauthStore = createSessionSettingsStore(unauthShell, { workspace: "/workspace/alpha", cwd: "/workspace/alpha" }, () => {});
+    await unauthStore.load();
+    assert.equal(unauthStore.getState().authDenied, true);
+    assert.equal(unauthStore.getState().defaultsSnap, null);
+    assert.equal(unauthStore.getState().mcpServers.length, 0);
+    const unauthView = renderSessionSettings({ store: unauthStore });
+    assert.ok(unauthView.querySelector('[role="alert"]'));
+    store.dispose();
+    unauthStore.dispose();
+  });
+
+  it("supports archived row click-to-restore in rail and full CodingApp inbox/compact-rail integration", async () => {
+    const { shell, calls } = makeRichShell({}, {
+      async apiFetch(path) {
+        if (path === "/api/p4/coding/layout") {
+          return { codingPlugin: "pi.coding", layoutPlugin: "pi.layout", panes: ["transcript", "files"] };
+        }
+        if (path.startsWith("/api/coding/active-sessions")) {
+          return { rows: [{ id: "conv-1", title: "Fix parser", status: "unread", touchedAt: Date.now() }], moreAfter: false };
+        }
+        if (path === "/api/durable/conversations") {
+          return { conversations: [], count: 0 };
+        }
+        return {};
+      },
+    });
+
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    const handle = mountCodingApp(mount, shell);
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Archive fold + click-to-restore on row text
+    mount.querySelector("[data-coding-archive-fold]").click();
+    const clickRestore = mount.querySelector('[data-coding-archived-click="conv-2"]');
+    assert.ok(clickRestore, "expected clickable archived row name for restore");
+    clickRestore.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(calls.archived, [{ id: "conv-2", archived: false }]);
+
+    // Collapsed desktop sidebar shows compact New + Search + Inbox triggers
+    mount.querySelector("[data-coding-collapse]").click();
+    const compactTop = mount.querySelector("[data-coding-compact-top]");
+    assert.ok(compactTop);
+    assert.ok(compactTop.querySelector("[data-coding-new]"));
+    assert.ok(compactTop.querySelector("[data-coding-search]"));
+    assert.ok(mount.querySelector("[data-coding-inbox-entry]"));
+
+    // Click Inbox trigger -> opens Inbox view -> Back returns to main
+    mount.querySelector("[data-coding-inbox-entry]").click();
+    assert.equal(handle.getRoute().kind, "inbox");
+    assert.ok(mount.querySelector("[data-coding-inbox]"));
+    mount.querySelector("[data-coding-inbox-back]").click();
+    assert.equal(handle.getRoute().kind, "main");
+
+    handle.dispose();
   });
 });

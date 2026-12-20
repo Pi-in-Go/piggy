@@ -35,6 +35,9 @@ func TestMCPSSHBackupGUIRegisteredMetadata(t *testing.T) {
 		"mcp-server-make.ts",
 		"mcp-server-settings.ts",
 		"mcp-files-settings.ts",
+		"sign-in-row.ts",
+		"sign-in-form.ts",
+		"mcp-tool-cards.ts",
 		"mcp-panel.ts",
 		"ssh-address-fields.ts",
 		"ssh-sign-in-fields.ts",
@@ -44,6 +47,8 @@ func TestMCPSSHBackupGUIRegisteredMetadata(t *testing.T) {
 		"ssh-panel.ts",
 		"backup-restore-card.ts",
 		"backup-panel.ts",
+		"recovery_key.ts",
+		"vault_settings.ts",
 	}
 	for _, rel := range requiredFiles {
 		if _, ok := found.Files[rel]; !ok {

@@ -9,8 +9,8 @@ import (
 
 func TestConformanceHostMessages(t *testing.T) {
 	cases := HostMessages()
-	if len(cases) != 27 {
-		t.Fatalf("HostMessages count = %d, want 27", len(cases))
+	if len(cases) != 38 {
+		t.Fatalf("HostMessages count = %d, want 38", len(cases))
 	}
 	for _, tc := range cases {
 		got := ReadHostMessage(tc.Message)
@@ -22,8 +22,8 @@ func TestConformanceHostMessages(t *testing.T) {
 
 func TestConformancePageMessages(t *testing.T) {
 	cases := PageMessages()
-	if len(cases) != 35 {
-		t.Fatalf("PageMessages count = %d, want 35", len(cases))
+	if len(cases) != 50 {
+		t.Fatalf("PageMessages count = %d, want 50", len(cases))
 	}
 	for _, tc := range cases {
 		got := ReadPageMessage(tc.Message)
@@ -69,8 +69,8 @@ func TestConformanceReferenceHostTraces(t *testing.T) {
 
 func TestConformanceReferenceWindowTraces(t *testing.T) {
 	traces := WindowTraces()
-	if len(traces) != 46 {
-		t.Fatalf("WindowTraces count = %d, want 46", len(traces))
+	if len(traces) != 47 {
+		t.Fatalf("WindowTraces count = %d, want 47", len(traces))
 	}
 	for _, trace := range traces {
 		win := NewReferenceWindow(trace.Route)

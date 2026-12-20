@@ -57,6 +57,7 @@ export interface SessionAreaOptions {
   onClose: (paneId: string) => void;
   onSeen?: (paneId: string) => void;
   stripEnd?: HTMLElement | null;
+  addControl?: HTMLElement | null;
 }
 
 export function renderSessionArea(opts: SessionAreaOptions): HTMLElement {
@@ -80,6 +81,7 @@ export function renderSessionArea(opts: SessionAreaOptions): HTMLElement {
         onFocus: opts.onFocus,
         onClose: opts.onClose,
         end: opts.stripEnd,
+        addControl: opts.addControl,
       })
     );
     return area;
@@ -99,21 +101,23 @@ export function renderSessionArea(opts: SessionAreaOptions): HTMLElement {
   });
 
   if (chat) {
+    const chatTabBar = el("div", {
+      className: "pgc-pane-tabs",
+      children: [
+        el("button", {
+          className: opts.focused === chat.pane ? "pgc-pane-tab pgc-pane-tab-active" : "pgc-pane-tab",
+          attrs: { type: "button", role: "tab", "aria-selected": String(opts.focused === chat.pane) },
+          dataset: { codingPaneTab: chat.pane },
+          children: [chat.icon ? createIcon(chat.icon) : null, el("span", { text: chat.title || MSG.chat })],
+        }),
+        !activeSide && opts.addControl ? opts.addControl : null,
+      ],
+    });
     const mainPane = el("div", {
       className: "pgc-pane",
       dataset: { codingPane: chat.pane, ...(opts.focused === chat.pane ? { focused: "" } : {}) },
       children: [
-        el("div", {
-          className: "pgc-pane-tabs",
-          children: [
-            el("button", {
-              className: opts.focused === chat.pane ? "pgc-pane-tab pgc-pane-tab-active" : "pgc-pane-tab",
-              attrs: { type: "button", role: "tab", "aria-selected": String(opts.focused === chat.pane) },
-              dataset: { codingPaneTab: chat.pane },
-              children: [chat.icon ? createIcon(chat.icon) : null, el("span", { text: chat.title || MSG.chat })],
-            }),
-          ],
-        }),
+        chatTabBar,
         el("div", { className: "pgc-pane-body", children: [chat.render()] }),
       ],
     });
@@ -240,6 +244,9 @@ export function renderSessionArea(opts: SessionAreaOptions): HTMLElement {
         tab.appendChild(closeBtn);
       }
       tabBar.appendChild(tab);
+    }
+    if (opts.addControl) {
+      tabBar.appendChild(opts.addControl);
     }
 
     const sidePaneEl = el("div", {

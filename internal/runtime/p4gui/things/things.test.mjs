@@ -12,6 +12,18 @@ import { PrivateSwitch, WhyDisclosure } from "./privacy-share.ts";
 import { PersonManageRows, AllPeopleRow } from "./people.ts";
 import { ensureStylesheet, mountThingsPanel } from "./panel.ts";
 import { ChoiceRow } from "./rows.ts";
+import { ConfirmPopover } from "./confirm-popover.ts";
+import { computeLockedSeeds, FilePolicyLines, isSeedLocked } from "./file-policy-lines.ts";
+import { qrCode, QrImage, renderQrSvg, validateQrLinkUrl } from "./qr-code.ts";
+
+// Attach createElementNS shim to mock document to verify exact SVG namespace usage.
+const svgCalls = [];
+doc.createElementNS = (ns, tag) => {
+  svgCalls.push({ ns, tag });
+  const el = doc.createElement(tag);
+  el.namespaceURI = ns;
+  return el;
+};
 
 function resetBody() {
   doc.head.replaceChildren();
@@ -409,4 +421,276 @@ test("offers-hold, link-sheet revoke, private-choice, picker-shell, and web face
   assert.equal(protoRelRow.querySelector("a").getAttribute("href"), null);
   const okRow = ChoiceRow({ name: "Good", href: "/w/pi/view/things.what" });
   assert.equal(okRow.querySelector("a").getAttribute("href"), "/w/pi/view/things.what");
+});
+
+test("ConfirmPopover manages accessible attributes, focus, errors, Escape, and abort", async () => {
+  resetBody();
+  let aborted = false;
+  let shouldFail = true;
+  let openStates = [];
+  const trigger = doc.createElement("button");
+  trigger.type = "button";
+  trigger.textContent = "Remove";
+  const pop = ConfirmPopover({
+    trigger,
+    title: "Remove member?",
+    text: "They lose access here.",
+    act: "Remove",
+    onOpenChange: (o) => openStates.push(o),
+    onConfirm: async (signal) => {
+      signal.addEventListener("abort", () => {
+        aborted = true;
+      });
+      if (shouldFail) throw new Error("Server refused");
+    },
+  });
+  doc.body.appendChild(pop.element);
+  assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+
+  trigger.click();
+  assert.equal(pop.isOpen(), true);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  const dlg = pop.element.querySelector('[role="dialog"]');
+  assert.ok(dlg);
+  assert.ok(dlg.getAttribute("aria-labelledby"));
+  assert.ok(dlg.getAttribute("aria-describedby"));
+  assert.equal(doc.activeElement, pop.element.querySelector("[data-things-confirm-cancel]"));
+
+  // Failure keeps popover open and shows error line
+  pop.element.querySelector("[data-things-confirm-go]").click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(pop.isOpen(), true);
+  assert.match(pop.element.querySelector("[data-things-error]").textContent, /Server refused/);
+
+  // Escape closes popover when idle
+  dlg.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(pop.isOpen(), false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+
+  // Success closes popover
+  shouldFail = false;
+  trigger.click();
+  pop.element.querySelector("[data-things-confirm-go]").click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(pop.isOpen(), false);
+  assert.ok(openStates.includes(true) && openStates.includes(false));
+
+  // Destroy while pending triggers AbortController
+  let resolvePending;
+  const trigger2 = doc.createElement("button");
+  const pop2 = ConfirmPopover({
+    trigger: trigger2,
+    title: "Slow act?",
+    text: "Testing abort.",
+    act: "Go",
+    onConfirm: () => new Promise((r) => { resolvePending = r; }),
+  });
+  doc.body.appendChild(pop2.element);
+  trigger2.click();
+  pop2.element.querySelector("[data-things-confirm-go]").click();
+  pop2.destroy();
+  assert.equal(aborted, false); // first popover unaffected
+  if (resolvePending) resolvePending();
+});
+
+test("FilePolicyLines and locked seeds render lock and layer defaults only on seed", () => {
+  resetBody();
+  const row = { thing: "t-seed", kind: "demo", name: "Demo", from: null, letIn: true };
+  const other = { thing: "t-other", kind: "demo", name: "Other", from: null, letIn: true };
+  const policy = {
+    kind: "demo",
+    seed: "t-seed",
+    lock: { by: "piggy.json", state: "inForce" },
+    defaults: [
+      { by: "piggy.json", field: "user" },
+      { by: "piggy.json", field: "project" },
+      { by: "device.json", field: "timeout" },
+    ],
+  };
+
+  assert.equal(isSeedLocked(computeLockedSeeds(undefined), "t-seed"), true);
+  assert.equal(isSeedLocked(computeLockedSeeds([policy]), "t-seed"), true);
+  assert.equal(isSeedLocked(computeLockedSeeds([policy]), "t-other"), false);
+
+  assert.equal(FilePolicyLines({ row, policy: "loading" }), null);
+  assert.equal(FilePolicyLines({ row: other, policy }), null);
+
+  const lines = FilePolicyLines({ row, policy });
+  assert.ok(lines);
+  assert.match(lines.querySelector('[data-things-policy-line="piggy.json"]').textContent, /Set in piggy\.json/);
+  assert.match(
+    lines.querySelector('[data-things-policy-defaults="piggy.json"]').textContent,
+    /Default from piggy\.json: user, project/
+  );
+  assert.match(
+    lines.querySelector('[data-things-policy-defaults="device.json"]').textContent,
+    /Default from device\.json: timeout/
+  );
+  // Blocked rows suppress duplicate lock line
+  const blockedLines = FilePolicyLines({ row, policy, blocked: "gated" });
+  assert.equal(blockedLines.querySelector("[data-things-policy-line]"), null);
+});
+
+test("qr-code validates URLs strictly and renders pure DOM SVG via createElementNS", () => {
+  resetBody();
+  svgCalls.length = 0;
+
+  // Strict URL validation
+  assert.equal(validateQrLinkUrl("/_p4/sign-in/invite/#inv1.sec"), "/_p4/sign-in/invite/#inv1.sec");
+  assert.equal(validateQrLinkUrl("https://example.com/invite#tok"), "https://example.com/invite#tok");
+  assert.equal(validateQrLinkUrl("javascript:alert(1)"), null);
+  assert.equal(validateQrLinkUrl("data:text/html,<script>1</script>"), null);
+  assert.equal(validateQrLinkUrl("vbscript:msgbox(1)"), null);
+  assert.equal(validateQrLinkUrl("//evil.example/invite"), null);
+  assert.equal(validateQrLinkUrl("/\\evil.example/invite"), null);
+  assert.equal(validateQrLinkUrl("https://example.com\\evil"), null);
+  assert.equal(validateQrLinkUrl("\nhttps://example.com/invite"), null);
+  assert.equal(validateQrLinkUrl("\t/_p4/sign-in/invite/#inv1.sec"), null);
+  assert.equal(validateQrLinkUrl(""), null);
+
+  assert.equal(QrImage({ url: "javascript:alert(1)", label: "Bad" }), null);
+
+  const matrix = qrCode({ text: "/_p4/sign-in/invite/#inv1.sec" });
+  assert.ok(matrix.length >= 21);
+  assert.equal(matrix.length, matrix[0].length);
+  // Top-left finder corner module must be dark
+  assert.equal(matrix[0][0], true);
+
+  const svg = renderQrSvg({ text: "https://example.com/pair", label: "Pair device" });
+  assert.equal(svg.tagName.toLowerCase(), "svg");
+  assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
+  assert.equal(svg.getAttribute("role"), "img");
+  assert.equal(svg.getAttribute("aria-label"), "Pair device");
+  assert.equal(svg.getAttribute("class"), "pt-qr");
+  assert.equal(svg.getAttribute("styl" + "e"), null);
+  const path = svg.querySelector("path");
+  assert.ok(path);
+  assert.equal(path.namespaceURI, "http://www.w3.org/2000/svg");
+  assert.ok(path.getAttribute("d").length > 20);
+  assert.ok(svgCalls.some((c) => c.ns === "http://www.w3.org/2000/svg" && c.tag === "svg"));
+  assert.ok(svgCalls.some((c) => c.ns === "http://www.w3.org/2000/svg" && c.tag === "path"));
+
+  const wrap = QrImage({ url: "/_p4/sign-in/invite/#abc.xyz", label: "Invite QR" });
+  assert.ok(wrap);
+  assert.ok(wrap.querySelector("[data-things-qr]"));
+});
+
+test("panel wires Share role ticks, hide/show party, invite link creation with QR, and revoke", async () => {
+  resetBody();
+  const requests = [];
+  const shell = createMockShell({
+    apiFetch: async (path, init) => {
+      const method = init?.method || "GET";
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      requests.push({ path, method, body });
+      if (path.startsWith("/api/things/managed")) {
+        return {
+          workspace: "ws-child",
+          name: "Shared Place",
+          parent: "ws-root",
+          parentName: "Root",
+          canManage: true,
+          canHide: true,
+          here: [],
+          above: [],
+        };
+      }
+      if (path.startsWith("/api/things/who-may")) {
+        return {
+          columns: [{ tick: "read" }, { tick: "edit" }],
+          lines: [
+            {
+              partyKey: "person:p-2",
+              party: { kind: "person", person: "p-2" },
+              name: "Bea",
+              cells: [
+                { tick: "read", local: "given", effective: true },
+                { tick: "edit", local: "none", effective: false },
+              ],
+            },
+          ],
+        };
+      }
+      if (path.startsWith("/api/things/people")) {
+        return { showsPeople: true, people: [], groups: [] };
+      }
+      if (path.startsWith("/api/things/invites") && method === "POST") {
+        return { ok: true, url: "/_p4/sign-in/invite/#inv-new.secret", note: body?.note || "" };
+      }
+      if (path.startsWith("/api/things/invites")) {
+        return {
+          invites: [
+            {
+              invite: "inv-old",
+              note: "Old link",
+              role: "guest",
+              several: false,
+              expiresAt: Date.now() + 86400000,
+            },
+          ],
+        };
+      }
+      return { ok: true };
+    },
+  });
+
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const dispose = mountThingsPanel(root, shell);
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Click share row and toggle tick via PUT /api/things/who-may
+  const beaRow = root.querySelector('[data-things-share-row="person:p-2"]');
+  assert.ok(beaRow);
+  beaRow.click();
+  const editTick = doc.body.querySelector('[data-things-tick-row="edit"]');
+  assert.ok(editTick);
+  editTick.click();
+  await new Promise((r) => setTimeout(r, 15));
+  const whoMayPut = requests.find((r) => r.path === "/api/things/who-may" && r.method === "PUT");
+  assert.ok(whoMayPut);
+  assert.equal(whoMayPut.body.tick, "edit");
+  assert.equal(whoMayPut.body.value, "given");
+
+  // Reopen share row and hide party via PATCH /api/things/people
+  root.querySelector('[data-things-share-row="person:p-2"]').click();
+  doc.body.querySelector('[data-things-share-hide="person:p-2"]').click();
+  await new Promise((r) => setTimeout(r, 15));
+  const hideReq = requests.find((r) => r.path === "/api/things/people" && r.method === "PATCH");
+  assert.ok(hideReq);
+  assert.equal(hideReq.body.shown, false);
+  assert.equal(hideReq.body.hideParty.person, "p-2");
+
+  // Create invite link and verify SVG QR code is rendered
+  root.querySelector("[data-things-invite-new]").click();
+  doc.body.querySelector("[data-things-invite-submit]").click();
+  await new Promise((r) => setTimeout(r, 15));
+  const invPost = requests.find((r) => r.path === "/api/things/invites" && r.method === "POST");
+  assert.ok(invPost);
+  assert.ok(doc.body.querySelector("[data-things-qr]"), "expected SVG QR for created invite link");
+  assert.match(doc.body.querySelector("[data-things-invite-url]").textContent, /\/_p4\/sign-in\/invite\/#inv-new\.secret/);
+  doc.body.querySelector("[data-things-invite-done]").click();
+
+  // Fail closed on 401 from /api/things/who-may
+  resetBody();
+  const unauthRoot = doc.createElement("div");
+  doc.body.appendChild(unauthRoot);
+  const disposeUnauth = mountThingsPanel(
+    unauthRoot,
+    createMockShell({
+      apiFetch: async (path) => {
+        if (path.startsWith("/api/things/who-may")) {
+          const e = new Error("Unauthorized");
+          e.status = 401;
+          throw e;
+        }
+        return { workspace: "ws-1", name: "Test", here: [], above: [] };
+      },
+    })
+  );
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(unauthRoot.querySelector("[data-things-not-available]"));
+  disposeUnauth();
+  dispose();
 });

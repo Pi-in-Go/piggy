@@ -12,8 +12,10 @@ import {
   setErrorLine,
 } from "./types.ts";
 import { openConfirmSheet, openRowSheet, type SheetHandle } from "./row-sheet.ts";
-import { ActionRow, CheckRow, RowHeading, RowList, RowNote, ValueRow } from "./rows.ts";
+import { ActionRow, CheckRow, InputRow, PickRow, RowHeading, RowList, RowNote, ValueRow } from "./rows.ts";
 import { setterText } from "./privacy-share.ts";
+import { FilePolicyLines, type FilePolicyInfo } from "./file-policy-lines.ts";
+import { QrImage, validateQrLinkUrl } from "./qr-code.ts";
 
 export interface ThingRowSheetProps {
   readonly row: ManagedRow;
@@ -21,6 +23,7 @@ export interface ThingRowSheetProps {
   readonly canRename?: boolean;
   readonly canMove?: boolean;
   readonly canHide?: boolean;
+  readonly policy?: FilePolicyInfo | "loading" | null;
   readonly fixedLine?: string;
   readonly hiddenLine?: string;
   readonly onOpen?: (row: ManagedRow) => void;
@@ -39,6 +42,7 @@ export function openThingRowSheet({
   canRename = false,
   canMove = false,
   canHide = false,
+  policy,
   fixedLine = "Part of this workspace: it can't be removed or moved.",
   hiddenLine = "Disabled here: none of these apply here and below.",
   onOpen,
@@ -183,7 +187,11 @@ export function openThingRowSheet({
         );
       }
 
-      return [RowList({ children: actions }), errLine];
+      const nodes: Node[] = [];
+      const policyNode = FilePolicyLines({ row, policy });
+      if (policyNode) nodes.push(policyNode);
+      nodes.push(RowList({ children: actions }), errLine);
+      return nodes;
     },
   });
 }
@@ -211,6 +219,7 @@ export function LinkRowView({
 
 export interface LinkSheetProps {
   readonly link: LinkRow;
+  readonly shareUrl?: string;
   readonly canRevoke?: boolean;
   readonly onRevoke?: (opts: { invite: string; removePeople: boolean }) => Promise<unknown> | void;
   readonly onOpenPerson?: (personId: string) => void;
@@ -220,6 +229,7 @@ export interface LinkSheetProps {
 
 export function openLinkSheet({
   link,
+  shareUrl,
   canRevoke = false,
   onRevoke,
   onOpenPerson,
@@ -228,16 +238,24 @@ export function openLinkSheet({
 }: LinkSheetProps): SheetHandle {
   const name = linkDisplayName(link);
   const targetLabel = link.target ? link.target.name : "this place";
+  const safeShareUrl = shareUrl ? validateQrLinkUrl(shareUrl) : null;
   return openRowSheet({
     icon: "🔗",
     title: name,
     line: `Invite link · ${targetLabel}`,
-    note: "The link itself was shown once, when it was made.",
+    note: safeShareUrl
+      ? "Share this link or scan the QR code. It is shown only once."
+      : "The link itself was shown once, when it was made.",
     data: { "data-things-link-sheet": link.invite },
     onClose,
     mount,
     body: ({ close }) => {
       const nodes: Node[] = [];
+      if (safeShareUrl) {
+        const qr = QrImage({ url: safeShareUrl, label: `Invite link QR code for ${name}` });
+        if (qr) nodes.push(qr);
+        nodes.push(el("p", { className: "pt-invite-url", text: safeShareUrl, data: { "data-things-invite-url": "" } }));
+      }
       const metaRows: HTMLLIElement[] = [
         ValueRow({ label: "Points to", value: targetLabel }),
         ValueRow({ label: "Their role", value: rungLabel(link.role) }),
@@ -340,6 +358,137 @@ export function openLinkSheet({
         );
       }
       return nodes;
+    },
+  });
+}
+
+export interface CreateInviteSheetProps {
+  readonly placeName: string;
+  readonly onCreate: (args: { role: "member" | "guest"; uses: "one" | "several"; note: string }) => Promise<{ url?: string; note?: string }>;
+  readonly onClose: () => void;
+  readonly mount?: HTMLElement;
+}
+
+export function openCreateInviteSheet({ placeName, onCreate, onClose, mount }: CreateInviteSheetProps): SheetHandle {
+  let role: "member" | "guest" = "member";
+  let uses: "one" | "several" = "one";
+  let note = "";
+  let createdUrl = "";
+  let pending = false;
+
+  return openRowSheet({
+    icon: "🔗",
+    title: `New invite link`,
+    line: placeName,
+    note: "The link is shown once when created.",
+    data: { "data-things-invite-create": "" },
+    onClose,
+    mount,
+    body: ({ close }) => {
+      const wrap = el("div", { className: "pt-sheet-rows" });
+      const errLine = makeErrorLine();
+
+      const paint = () => {
+        if (createdUrl) {
+          const validUrl = validateQrLinkUrl(createdUrl);
+          const nodes: Node[] = [];
+          if (validUrl) {
+            const qr = QrImage({ url: validUrl, label: `Invite link QR code for ${placeName}` });
+            if (qr) nodes.push(qr);
+            nodes.push(el("p", { className: "pt-invite-url", text: validUrl, data: { "data-things-invite-url": "" } }));
+          } else {
+            nodes.push(RowNote({ text: "Invite link created, but URL failed validation." }));
+          }
+          const copyBtn = el("button", {
+            className: "pt-btn",
+            type: "button",
+            text: "Copy link",
+            data: { "data-things-invite-copy": "" },
+          });
+          copyBtn.addEventListener("click", () => {
+            if (validUrl && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(validUrl).catch(() => {});
+              copyBtn.textContent = "Copied";
+            }
+          });
+          const doneBtn = el("button", {
+            className: "pt-btn pt-btn-primary",
+            type: "button",
+            text: "Done",
+            data: { "data-things-invite-done": "" },
+          });
+          doneBtn.addEventListener("click", close);
+          nodes.push(el("div", { className: "pt-sheet-buttons" }, copyBtn, doneBtn));
+          wrap.replaceChildren(...nodes);
+          return;
+        }
+
+        const form = RowList({
+          children: [
+            PickRow({
+              label: "Role",
+              value: role,
+              options: [
+                { value: "member", label: "Member" },
+                { value: "guest", label: "Guest" },
+              ],
+              data: { "data-things-invite-role": "" },
+              onPick: (next) => {
+                role = next;
+                paint();
+              },
+            }),
+            PickRow({
+              label: "Uses",
+              value: uses,
+              options: [
+                { value: "one", label: "One use" },
+                { value: "several", label: "Several uses" },
+              ],
+              data: { "data-things-invite-uses": "" },
+              onPick: (next) => {
+                uses = next;
+                paint();
+              },
+            }),
+            InputRow({
+              label: "Note",
+              placeholder: "Optional label",
+              value: note,
+              data: { "data-things-invite-note": "" },
+              onChange: (next) => {
+                note = next;
+              },
+            }),
+          ],
+        });
+
+        const createBtn = el("button", {
+          className: "pt-btn pt-btn-primary",
+          type: "button",
+          text: pending ? "Creating…" : "Create link",
+          disabled: pending,
+          data: { "data-things-invite-submit": "" },
+        });
+        createBtn.addEventListener("click", async () => {
+          pending = true;
+          setErrorLine(errLine);
+          paint();
+          try {
+            const res = await onCreate({ role, uses, note: note.trim() });
+            createdUrl = String(res?.url ?? "");
+          } catch (err) {
+            setErrorLine(errLine, err instanceof Error ? err.message : String(err));
+          } finally {
+            pending = false;
+            paint();
+          }
+        });
+        wrap.replaceChildren(form, errLine, el("div", { className: "pt-sheet-buttons" }, createBtn));
+      };
+
+      paint();
+      return wrap;
     },
   });
 }

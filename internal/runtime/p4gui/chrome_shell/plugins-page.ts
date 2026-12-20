@@ -3,11 +3,13 @@
 // with state ordering, detail sheet, discovery problems, last apply view,
 // and complete apply + restart confirmation/polling/error-recovery state machine.
 
+import { type AddPluginOptions, createAddPluginHelper } from "./add-plugin.ts";
 import {
   type ApplyRecordInfo,
   type ChipState,
   type ControlPluginsSnapshot,
   type HostFailureInfo,
+  type PageErrorInfo,
   type PluginRowInfo,
   type Translator,
   el,
@@ -95,6 +97,56 @@ function failureLinesFor(id: string, failures: HostFailureInfo[]): Array<{ host:
   return out;
 }
 
+function pageErrorsFor(id: string, pageErrors: PageErrorInfo[] | undefined, row: PluginRowInfo): number {
+  let count = 0;
+  if (typeof row.errorCount === "number" && row.errorCount > 0) count += row.errorCount;
+  if (typeof row.pageErrors === "number" && row.pageErrors > 0) count += row.pageErrors;
+  for (const pe of pageErrors ?? []) {
+    if (pe.plugin === id) count += typeof pe.count === "number" && pe.count > 0 ? pe.count : 1;
+  }
+  return count;
+}
+
+function originGroupOf(row: PluginRowInfo): "yours" | "builtin" {
+  const origin = String(row.origin || "").toLowerCase();
+  if (origin === "builtin" || origin === "built-in" || origin === "bundled" || origin === "core") return "builtin";
+  if (origin === "yours" || origin === "installed" || origin === "local" || origin === "user") return "yours";
+  const id = pluginIdOf(row);
+  if (id.startsWith("@piggy/")) return "builtin";
+  return "yours";
+}
+
+export interface PendingChangeItem {
+  id: string;
+  title: string;
+  why: string;
+}
+
+export function buildChangePreview(
+  snapshot: ControlPluginsSnapshot,
+  t: Translator
+): PendingChangeItem[] {
+  const out: PendingChangeItem[] = [];
+  const failing = new Set<string>();
+  for (const hf of snapshot.failures ?? []) {
+    for (const f of hf.failed ?? []) failing.add(f.plugin);
+  }
+  const dirty = new Set(snapshot.marks?.dirty ?? []);
+  const install = new Set(snapshot.marks?.install ?? []);
+  const ids = new Set<string>([...dirty, ...install]);
+  for (const id of ids) {
+    const reasons: string[] = [];
+    if (failing.has(id) && dirty.has(id)) reasons.push(t("whyFailedChanged"));
+    else if (dirty.has(id)) reasons.push(t("whyFiles"));
+    if (install.has(id)) reasons.push(t("whyInstall"));
+    out.push({ id, title: inWords(id), why: reasons.join(" · ") });
+  }
+  for (const baseFile of snapshot.marks?.base ?? []) {
+    out.push({ id: `base:${baseFile}`, title: baseFile, why: t("whyRestart") });
+  }
+  return out;
+}
+
 export interface PluginsApplyResponse {
   ok?: boolean;
   error?: string;
@@ -118,6 +170,7 @@ export interface PluginsPageOptions {
   t?: Translator;
   pollIntervalMs?: number;
   maxPollAttempts?: number;
+  addPlugin?: AddPluginOptions;
   onApply?: () => Promise<unknown> | unknown;
   onRestart?: () => Promise<void> | void;
   onPhaseChange?: (phase: PluginsPhase) => void;
@@ -168,6 +221,14 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
   const root = el("section", {
     className: "pg-cs-plugins-page",
     attrs: { "data-chrome-plugins": "", "data-plugins-phase": phase.kind },
+  });
+  const addPluginHandle = createAddPluginHelper({
+    t,
+    ...(opts.addPlugin ?? {}),
+    onInstalled: () => {
+      opts.addPlugin?.onInstalled?.();
+      void refreshInternal();
+    },
   });
 
   function setPhase(next: PluginsPhase) {
@@ -242,7 +303,36 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       body.appendChild(el("div", { className: "pg-cs-sheet-label", text: `Fails on ${f.host}` }));
       body.appendChild(el("pre", { className: "pg-cs-lines", text: f.lines.join("\n") }));
     }
+    const peMatches = (snapshot.pageErrors ?? []).filter((e) => e.plugin === id);
+    if (peMatches.length > 0) {
+      body.appendChild(el("div", { className: "pg-cs-sheet-label", text: "Runtime page errors" }));
+      for (const pe of peMatches) {
+        const text = pe.lines?.length ? pe.lines.join("\n") : pe.message || "Error";
+        body.appendChild(el("pre", { className: "pg-cs-lines", text }));
+      }
+    }
     openSheet(inWords(id), body);
+  }
+
+  function showWhatChangedSheet(preview: PendingChangeItem[]) {
+    const body = el("div", {
+      className: "pg-cs-sheet-group",
+      attrs: { "data-chrome-plugins-changes-sheet": "" },
+    });
+    const list = el("div", { className: "pg-cs-row-list" });
+    for (const item of preview) {
+      const row = el("div", {
+        className: "pg-cs-row",
+        attrs: { "data-chrome-plugins-change": item.id },
+      });
+      const left = el("div", { className: "pg-cs-sheet-group" });
+      left.appendChild(el("span", { text: item.title }));
+      if (item.why) left.appendChild(el("span", { className: "pg-cs-plugins-status", text: item.why }));
+      row.appendChild(left);
+      list.appendChild(row);
+    }
+    body.appendChild(list);
+    openSheet(t("whatChanged"), body);
   }
 
   function showLastApplySheet(record: ApplyRecordInfo) {
@@ -508,6 +598,30 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       nodes.push(errWrap);
     }
 
+    if (changes > 0 || baseFiles.length > 0) {
+      const preview = buildChangePreview(snapshot, t);
+      if (preview.length > 0) {
+        const previewList = el("div", {
+          className: "pg-cs-row-list",
+          attrs: { "data-chrome-plugins-preview": "" },
+        });
+        const previewBtn = el("button", {
+          className: "pg-cs-row",
+          attrs: { type: "button", "data-chrome-plugins-changes-row": "" },
+        });
+        previewBtn.appendChild(el("span", { text: t("whatChanged") }));
+        previewBtn.appendChild(
+          el("span", {
+            className: "pg-cs-plugins-status",
+            text: formatCount(preview.length, "1 item", `${preview.length} items`),
+          })
+        );
+        previewBtn.addEventListener("click", () => showWhatChangedSheet(preview));
+        previewList.appendChild(previewBtn);
+        nodes.push(previewList);
+      }
+    }
+
     if (changes > 0) {
       const applyBtn = el("button", {
         className: "pg-cs-icon-btn pg-cs-btn-primary",
@@ -589,8 +703,12 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       nodes.push(errWrap);
     }
 
-    const listEl = el("div", { className: "pg-cs-row-list", attrs: { "data-chrome-plugins-list": "" } });
-    for (const item of listed) {
+    // Inline Add Plugin helper (owners only).
+    nodes.push(addPluginHandle.element);
+
+    // Group rows by origin (Yours vs Built-in) while keeping failed-first, alphabetical ordering inside each group.
+    const hasExplicitOrigin = listed.some((item) => Boolean(item.row.origin));
+    const renderRowButton = (item: (typeof listed)[number]) => {
       const rowBtn = el("button", {
         className: "pg-cs-row",
         attrs: {
@@ -599,19 +717,60 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
           "data-chrome-plugin-state": item.state.kind,
         },
       });
-      rowBtn.appendChild(el("span", { text: item.title }));
+      const titleWrap = el("div", { className: "pg-cs-plugin-row-main" });
+      titleWrap.appendChild(el("span", { text: item.title }));
+      if (item.row.sourceLabel) {
+        titleWrap.appendChild(el("span", { className: "pg-cs-plugins-status", text: item.row.sourceLabel }));
+      }
+      rowBtn.appendChild(titleWrap);
+
+      const badges = el("div", { className: "pg-cs-plugin-row-badges" });
+      const errCount = pageErrorsFor(item.id, snapshot.pageErrors, item.row);
+      if (errCount > 0) {
+        badges.appendChild(
+          el("span", {
+            className: "pg-cs-state-badge pg-cs-state-failed",
+            text: formatCount(errCount, "1 error", `${errCount} errors`),
+            attrs: { "data-chrome-plugin-errors": String(errCount) },
+          })
+        );
+      }
       if (item.state.kind !== "loaded") {
-        rowBtn.appendChild(
+        badges.appendChild(
           el("span", {
             className: `pg-cs-state-badge pg-cs-state-${item.state.kind}`,
             text: stateLabel(item.state, t),
           })
         );
       }
+      if (badges.children.length > 0) rowBtn.appendChild(badges);
       rowBtn.addEventListener("click", () => showPluginSheet(item.row, item.state));
-      listEl.appendChild(rowBtn);
+      return rowBtn;
+    };
+
+    if (hasExplicitOrigin) {
+      const yoursRows = listed.filter((item) => originGroupOf(item.row) === "yours");
+      const builtinRows = listed.filter((item) => originGroupOf(item.row) === "builtin");
+      for (const [groupKey, labelKey, rows] of [
+        ["yours", "groupYours", yoursRows],
+        ["builtin", "groupBuiltin", builtinRows],
+      ] as const) {
+        if (rows.length === 0) continue;
+        const groupWrap = el("div", {
+          className: "pg-cs-plugins-group",
+          attrs: { "data-chrome-plugins-group": groupKey },
+        });
+        groupWrap.appendChild(el("div", { className: "pg-cs-sheet-label", text: t(labelKey) }));
+        const listEl = el("div", { className: "pg-cs-row-list", attrs: { "data-chrome-plugins-list": "" } });
+        for (const item of rows) listEl.appendChild(renderRowButton(item));
+        groupWrap.appendChild(listEl);
+        nodes.push(groupWrap);
+      }
+    } else {
+      const listEl = el("div", { className: "pg-cs-row-list", attrs: { "data-chrome-plugins-list": "" } });
+      for (const item of listed) listEl.appendChild(renderRowButton(item));
+      nodes.push(listEl);
     }
-    nodes.push(listEl);
 
     const problems = snapshot.problems ?? [];
     if (problems.length > 0) {
@@ -662,6 +821,7 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
     dispose() {
       disposed = true;
       clearPollTimer();
+      addPluginHandle.dispose();
     },
   };
 }

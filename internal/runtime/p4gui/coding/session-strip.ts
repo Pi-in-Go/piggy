@@ -12,6 +12,7 @@ export interface SessionStripOptions {
   onFocus: (paneId: string) => void;
   onClose: (paneId: string) => void;
   end?: HTMLElement | null;
+  addControl?: HTMLElement | null;
 }
 
 export function renderSessionStrip(opts: SessionStripOptions): HTMLElement {
@@ -22,7 +23,7 @@ export function renderSessionStrip(opts: SessionStripOptions): HTMLElement {
 
   const root = el("div", { className: "pgc-strip-form", dataset: { codingStripForm: "" } });
 
-  const showStrip = opts.panes.length > 1 || Boolean(opts.end);
+  const showStrip = opts.panes.length > 1 || Boolean(opts.end) || Boolean(opts.addControl);
   if (showStrip) {
     const strip = el("div", { className: "pgc-strip", dataset: { codingStrip: "" } });
     const tabs = el("div", {
@@ -87,6 +88,7 @@ export function renderSessionStrip(opts: SessionStripOptions): HTMLElement {
       viewsRow.appendChild(makeChip(p));
     }
     tabs.appendChild(viewsRow);
+    if (opts.addControl) tabs.appendChild(opts.addControl);
     strip.appendChild(tabs);
     if (opts.end) strip.appendChild(opts.end);
     root.appendChild(strip);

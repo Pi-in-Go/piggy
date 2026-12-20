@@ -2,7 +2,7 @@
 // Renders the Places tree section: sessions (with "N older" fold), child places, grouped things
 // ("N inherited", "N disabled"), and the root Archive fold (with Restore and Delete).
 
-import { createIcon, el, iconButton } from "./dom.ts";
+import { createIcon, el, iconButton, matchesWords } from "./dom.ts";
 import { rowKeyOf } from "./rail-model.ts";
 import { renderRailRow, renderRowFold } from "./rail-row-view.ts";
 import {
@@ -21,6 +21,7 @@ export interface PlacesSectionOptions {
   root: WorkspaceId;
   model: RailModel;
   narrow?: boolean;
+  filterQuery?: string;
   onDialog: (dialog: RailDialog) => void;
 }
 
@@ -195,6 +196,10 @@ export function renderPlacesSection(opts: PlacesSectionOptions): HTMLElement {
     }
   };
 
+  const filterQuery = (opts.filterQuery || "").trim();
+  const matchesFilter = (name: string, extra?: string) =>
+    !filterQuery || matchesWords(extra ? `${name} ${extra}` : name, filterQuery);
+
   const renderLevel = (workspace: WorkspaceId): HTMLElement | null => {
     const level = model.level(workspace);
     if (!level) return null;
@@ -204,8 +209,13 @@ export function renderPlacesSection(opts: PlacesSectionOptions): HTMLElement {
       dataset: { codingLevel: workspace },
     });
 
-    const olderShown = olderOpenSet.has(workspace) || level.older.some((r) => rowKeyOf(r) === model.selected);
-    const visibleSessions = olderShown ? [...level.sessions, ...level.older] : level.sessions;
+    const olderShown =
+      Boolean(filterQuery) ||
+      olderOpenSet.has(workspace) ||
+      level.older.some((r) => rowKeyOf(r) === model.selected);
+    const visibleSessions = (olderShown ? [...level.sessions, ...level.older] : level.sessions).filter((s) =>
+      matchesFilter(s.name, s.cwd)
+    );
 
     for (const sRow of visibleSessions) {
       list.appendChild(
@@ -217,7 +227,7 @@ export function renderPlacesSection(opts: PlacesSectionOptions): HTMLElement {
       );
     }
 
-    if (level.older.length > 0 && !olderShown) {
+    if (!filterQuery && level.older.length > 0 && !olderShown) {
       const olderBtn = el("button", {
         className: "pgc-btn pgc-btn-ghost pgc-fold-button",
         attrs: { type: "button" },
@@ -235,22 +245,25 @@ export function renderPlacesSection(opts: PlacesSectionOptions): HTMLElement {
     }
 
     for (const pRow of level.places) {
+      const placeMatches = matchesFilter(pRow.name, pRow.cwd);
+      const isExpanded = Boolean(filterQuery) || model.expanded(pRow.workspace);
+      const nested = isExpanded ? renderLevel(pRow.workspace) : null;
+      if (filterQuery && !placeMatches && (!nested || nested.childElementCount === 0)) {
+        continue;
+      }
       const item = el("li", {
         className: "pgc-rail-item",
         dataset: { codingItem: pRow.workspace, codingItemOf: "place" },
         children: [renderRailRow({ row: pRow, model, narrow, onDialog })],
       });
-      if (model.expanded(pRow.workspace)) {
-        const nested = renderLevel(pRow.workspace);
-        if (nested) {
-          nested.classList.add("pgc-nested");
-          item.appendChild(nested);
-        }
+      if (nested && nested.childElementCount > 0) {
+        nested.classList.add("pgc-nested");
+        item.appendChild(nested);
       }
       list.appendChild(item);
     }
 
-    if (level.things) {
+    if (!filterQuery && level.things) {
       appendThings(list, workspace, level.things);
     }
 
@@ -309,8 +322,14 @@ function renderArchivedRow(
     dataset: { codingArchivedRow: item.workspace },
   });
   const line = el("div", { className: "pgc-rail-line" });
-  const textWrap = el("span", {
-    className: "pgc-archived",
+  const textWrap = el("button", {
+    className: "pgc-archived pgc-archived-trigger",
+    attrs: {
+      type: "button",
+      "aria-label": MSG.restore(item.name),
+      title: MSG.restore(item.name),
+    },
+    dataset: { codingArchivedClick: item.workspace },
     children: [
       el("span", { className: "pgc-archived-name", text: item.name, dataset: { codingArchivedName: "" } }),
       item.parent && item.parent !== root
@@ -321,6 +340,9 @@ function renderArchivedRow(
           })
         : null,
     ],
+  });
+  textWrap.addEventListener("click", () => {
+    void model.restoreArchived(item);
   });
 
   const restoreBtn = iconButton({

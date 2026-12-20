@@ -4,8 +4,10 @@
 import { defineFacet, type FacetHost } from "@piggy/app/v1/web";
 import { mountBackupPanel } from "./backup-panel.ts";
 import { mountMcpPanel } from "./mcp-panel.ts";
-import { backupMessages, mcpMessages, sshMessages } from "./messages.ts";
+import { registerMcpToolCards, type McpToolCardHost } from "./mcp-tool-cards.ts";
+import { backupMessages, mcpMessages, sshMessages, vaultMessages } from "./messages.ts";
 import { mountSshPanel } from "./ssh-panel.ts";
+import { mountVaultPanel } from "./vault_settings.ts";
 import { btn, el, ensureStylesheet, replaceAll, type ShellLike } from "./types.ts";
 
 export * from "./types.ts";
@@ -15,6 +17,9 @@ export * from "./mcp-transport-fields.ts";
 export * from "./mcp-server-make.ts";
 export * from "./mcp-server-settings.ts";
 export * from "./mcp-files-settings.ts";
+export * from "./sign-in-row.ts";
+export * from "./sign-in-form.ts";
+export * from "./mcp-tool-cards.ts";
 export * from "./mcp-panel.ts";
 export * from "./ssh-address-fields.ts";
 export * from "./ssh-sign-in-fields.ts";
@@ -24,13 +29,17 @@ export * from "./ssh-host-settings.ts";
 export * from "./ssh-panel.ts";
 export * from "./backup-restore-card.ts";
 export * from "./backup-panel.ts";
+export * from "./recovery_key.ts";
+export * from "./vault_settings.ts";
+
+type OpsTab = "mcp" | "ssh" | "backup" | "vault";
 
 function mountOpsSuite(
   container: HTMLElement,
   shell: ShellLike,
-  initialTab: "mcp" | "ssh" | "backup" = "mcp",
+  initialTab: OpsTab = "mcp",
 ): () => void {
-  let active: "mcp" | "ssh" | "backup" = initialTab;
+  let active: OpsTab = initialTab;
   let bodyDispose: (() => void) | null = null;
 
   const wrap = el("div", "pmsb-workspace");
@@ -72,10 +81,20 @@ function mountOpsSuite(
         },
         { attrs: { "data-ops-tab": "backup" } },
       ),
+      btn(
+        vaultMessages.vault,
+        active === "vault" ? "pmsb-btn pmsb-tab-active" : "pmsb-btn",
+        () => {
+          active = "vault";
+          paint();
+        },
+        { attrs: { "data-ops-tab": "vault" } },
+      ),
     );
     if (active === "mcp") bodyDispose = mountMcpPanel(body, shell);
     else if (active === "ssh") bodyDispose = mountSshPanel(body, shell);
-    else bodyDispose = mountBackupPanel(body, shell);
+    else if (active === "backup") bodyDispose = mountBackupPanel(body, shell);
+    else bodyDispose = mountVaultPanel(body, shell);
   };
 
   paint();
@@ -149,6 +168,20 @@ export default defineFacet((host: FacetHost) => {
   );
 
   disposers.push(
+    host.registerView({
+      id: "gui-secrets-vault",
+      slot: "inspector",
+      title: vaultMessages.vault,
+      order: 69,
+      render: (container, ctx) => mountVaultPanel(container, (ctx?.shell ?? host.shell) as ShellLike),
+    }),
+  );
+
+  if (typeof host.registerToolCard === "function") {
+    disposers.push(registerMcpToolCards(host as unknown as McpToolCardHost));
+  }
+
+  disposers.push(
     host.registerPaletteAction({
       id: "gui-ops-mcp",
       label: "Ops: Open MCP servers",
@@ -178,6 +211,18 @@ export default defineFacet((host: FacetHost) => {
       label: "Ops: Export backup JSON",
       category: "Ops",
       keywords: "backup export restore bundle",
+      run: () => {
+        host.shell.setState?.({ activeRoute: "coding", activeInspectorTab: "gui-ops" });
+      },
+    }),
+  );
+
+  disposers.push(
+    host.registerPaletteAction({
+      id: "gui-ops-vault",
+      label: "Ops: Vault & Secrets",
+      category: "Ops",
+      keywords: "vault secrets key metadata",
       run: () => {
         host.shell.setState?.({ activeRoute: "coding", activeInspectorTab: "gui-ops" });
       },

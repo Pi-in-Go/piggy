@@ -83,7 +83,7 @@ type ReferenceWindow struct {
 }
 
 // NewReferenceWindow creates a ReferenceWindow starting in `connecting`, preserving route if it is
-// a valid non-`/_p4/` route.
+// a valid route outside `/_pi-roam/` and `/_p4/`.
 func NewReferenceWindow(route string) *ReferenceWindow {
 	return &ReferenceWindow{
 		state: WindowConnecting,
@@ -509,7 +509,7 @@ func (w *ReferenceWindow) to(state WindowStateName) {
 }
 
 func knownRoute(route string) string {
-	if route == "" || strings.HasPrefix(route, "/_p4/") {
+	if route == "" || strings.HasPrefix(route, "/_pi-roam/") || strings.HasPrefix(route, "/_p4/") {
 		return ""
 	}
 	return route

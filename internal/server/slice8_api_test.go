@@ -238,7 +238,7 @@ func TestSlice8AllWave8PackagesWiredAndHardened(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &hbResp); err != nil {
 		t.Fatalf("unmarshal host-bridge spec: %v", err)
 	}
-	if hbResp.Plugin != "pi.host-bridge" || hbResp.Spec != "ERNDL-1474" || hbResp.HostMessageCount != 27 || hbResp.PageMessageCount != 35 || hbResp.RouteKeyCount != 19 || hbResp.TraceCount != 21 || hbResp.WindowTraceCount != 46 || !hbResp.RouteKeyValid {
+	if hbResp.Plugin != "pi.host-bridge" || hbResp.Spec != "ERNDL-1474" || hbResp.HostMessageCount != 38 || hbResp.PageMessageCount != 50 || hbResp.RouteKeyCount != 19 || hbResp.TraceCount != 21 || hbResp.WindowTraceCount != 47 || !hbResp.RouteKeyValid {
 		t.Fatalf("unexpected host-bridge spec: %+v", hbResp)
 	}
 

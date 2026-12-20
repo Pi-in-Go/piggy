@@ -244,8 +244,8 @@ try {
     }
     return results;
   })()`);
-  if (!Array.isArray(styleCheck) || styleCheck.length < 16) {
-    throw new Error("expected >= 16 @piggy/gui-* stylesheet links, got: " + JSON.stringify(styleCheck));
+  if (!Array.isArray(styleCheck) || styleCheck.length < 17) {
+    throw new Error("expected >= 17 @piggy/gui-* stylesheet links, got: " + JSON.stringify(styleCheck));
   }
   for (const s of styleCheck) {
     if (s.status !== 200 || !s.ct.includes("text/css") || s.length === 0 || s.ruleCount <= 0) {
@@ -393,8 +393,8 @@ try {
     }
   }
 
-  if (visitedGuiViews.length < 45) {
-    throw new Error(`expected >= 45 @piggy/gui-* inspector views, visited ${visitedGuiViews.length}: ${JSON.stringify(visitedGuiViews)}`);
+  if (visitedGuiViews.length < 48) {
+    throw new Error(`expected >= 48 @piggy/gui-* inspector views, visited ${visitedGuiViews.length}: ${JSON.stringify(visitedGuiViews)}`);
   }
 
   // 5. Switch to Workspace Inspector (piggy.coding.inspector) and cycle through coding inspector tabs.

@@ -1,8 +1,11 @@
 package hostbridge
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
+	"sync"
 )
 
 // InteractiveSelectors lists the exact CSS selectors from upstream controls.ts that mark an
@@ -333,4 +336,140 @@ func (tc *TitlebarControls) answer() {
 			tc.answer()
 		})
 	}
+}
+
+// OfferedFile is a file offered by a drag starting on the page. Download URLs are created lazily
+// only when the host asks.
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`OfferedFile`).
+type OfferedFile struct {
+	Name string
+	URL  func() (string, error)
+}
+
+// FileDragMessage is a `drag` or `download` message emitted by FileDrag (without the bridge version
+// header, which the caller attaches on send).
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`FileDragMessage`).
+type FileDragMessage struct {
+	Kind  string     `json:"kind"` // "drag" or "download"
+	Files []DragFile `json:"files,omitempty"`
+	Ask   int64      `json:"ask,omitempty"`
+	URL   *string    `json:"url,omitempty"`
+}
+
+// MarshalJSON guarantees "download" frames emit explicit `"url": null` when URL is nil
+// (matching host-bridge schema checkExactKeys) while "drag" frames emit `{ kind, files }`.
+func (m FileDragMessage) MarshalJSON() ([]byte, error) {
+	if m.Kind == "download" {
+		return json.Marshal(struct {
+			Kind string  `json:"kind"`
+			Ask  int64   `json:"ask"`
+			URL  *string `json:"url"`
+		}{
+			Kind: m.Kind,
+			Ask:  m.Ask,
+			URL:  m.URL,
+		})
+	}
+	return json.Marshal(struct {
+		Kind  string     `json:"kind"`
+		Files []DragFile `json:"files,omitempty"`
+	}{
+		Kind:  m.Kind,
+		Files: m.Files,
+	})
+}
+
+// FileDrag implements the page side of the `fileDrag` capability: it tracks the latest drag's
+// offered files, answers host `download` asks lazily, and ignores stale asks after a newer drag or
+// Stop.
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`FileDrag`).
+type FileDrag struct {
+	mu    sync.Mutex
+	send  func(FileDragMessage)
+	files map[string]OfferedFile
+	drags int64
+	stops int64
+}
+
+// NewFileDrag constructs a FileDrag coordinator wired to send.
+func NewFileDrag(send func(FileDragMessage)) *FileDrag {
+	return &FileDrag{
+		send:  send,
+		files: make(map[string]OfferedFile),
+	}
+}
+
+// Offer records the first DragFilesMax valid files for the drag starting now and sends a `drag`
+// message if any remain. Returns true if at least one file was offered.
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`FileDrag.offer`).
+func (fd *FileDrag) Offer(files []OfferedFile) bool {
+	fd.mu.Lock()
+	fd.drags++
+	dragNum := fd.drags
+	next := make(map[string]OfferedFile)
+	dragFiles := make([]DragFile, 0, len(files))
+	for _, f := range files {
+		if !IsValidFileName(f.Name) {
+			continue
+		}
+		if len(dragFiles) >= DragFilesMax {
+			break
+		}
+		id := fmt.Sprintf("%d.%d", dragNum, len(dragFiles)+1)
+		next[id] = f
+		dragFiles = append(dragFiles, DragFile{File: id, Name: f.Name})
+	}
+	fd.files = next
+	send := fd.send
+	fd.mu.Unlock()
+
+	if len(dragFiles) == 0 {
+		return false
+	}
+	if send != nil {
+		send(FileDragMessage{Kind: "drag", Files: dragFiles})
+	}
+	return true
+}
+
+// Ask resolves the download URL for file in the latest drag and replies with a `download` message
+// carrying ask and the URL (or nil when unknown, refused, or errored). Answers produced after Stop
+// are dropped silently.
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`FileDrag.ask`).
+func (fd *FileDrag) Ask(ask int64, file string) {
+	fd.mu.Lock()
+	offered, ok := fd.files[file]
+	stops := fd.stops
+	send := fd.send
+	fd.mu.Unlock()
+
+	if !ok || offered.URL == nil {
+		if send != nil {
+			send(FileDragMessage{Kind: "download", Ask: ask, URL: nil})
+		}
+		return
+	}
+
+	var urlPtr *string
+	if u, err := offered.URL(); err == nil && u != "" {
+		urlCopy := u
+		urlPtr = &urlCopy
+	}
+
+	fd.mu.Lock()
+	stopped := fd.stops != stops
+	fd.mu.Unlock()
+	if stopped || send == nil {
+		return
+	}
+	send(FileDragMessage{Kind: "download", Ask: ask, URL: urlPtr})
+}
+
+// Stop forgets the latest drag's files so subsequent or in-flight asks do not send stale URLs.
+// Upstream: apps/p4/plugins/host-bridge/file-drag.ts (`FileDrag.stop`).
+func (fd *FileDrag) Stop() {
+	fd.mu.Lock()
+	fd.files = make(map[string]OfferedFile)
+	fd.stops++
+	fd.mu.Unlock()
 }

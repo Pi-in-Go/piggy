@@ -6,9 +6,11 @@ import { renderCrumbs, shortened, stepsOf } from "./crumbs.ts";
 import { renderFilePane, renderFilePreview, renderFileView } from "./file_view.ts";
 import { createFoldersManager, renderFilesPane, renderFilesRows, renderFilesTree, renderPicker } from "./files_browser.ts";
 import {
+  endingInPath,
   extractAtTrigger,
   matchFileMentions,
   matchPartyMentions,
+  renderLazyPathPill,
   renderMentionChip,
   renderMentionsPanel,
 } from "./mentions.ts";
@@ -27,7 +29,9 @@ import {
   createShellFilesClient,
   expandMentionsText,
   fetchMentionCompletions,
+  fetchPreferences,
   fetchViewerPick,
+  fetchWorkspacePromptSources,
   normalizeServerViewerId,
 } from "./api_client.ts";
 import { createUploadsManager, renderUploadCard } from "./upload_card.ts";
@@ -93,6 +97,8 @@ describe("files_prompt GUI components", () => {
     expect(isSafeMediaOrLinkUrl("javascript:alert(1)", true)).toBe(false);
     expect(isSafeMediaOrLinkUrl("//evil.example/x", true)).toBe(false);
     expect(isSafeMediaOrLinkUrl("data:text/html,<script>", true)).toBe(false);
+    expect(isSafeMediaOrLinkUrl("\n/api/workspace/file/download?path=a.png")).toBe(false);
+    expect(isSafeMediaOrLinkUrl("\thttps://example.com/x")).toBe(false);
   });
 
   test("answer runner cancels stale responses and renders loading/failed/done", async () => {
@@ -713,5 +719,307 @@ describe("files_prompt GUI components", () => {
     badDlHost.querySelector("[data-files-download]").click();
     await flush();
     expect(badDlHost.querySelector("[role=alert]")?.hidden).toBe(false);
+  });
+
+  test("lazy path pills issue zero eager stat calls, fall back to suffix search, and fail closed on 401/403", async () => {
+    expect(
+      endingInPath(
+        [
+          { name: "install.md", path: "docs/install.md", kind: "file", size: 10 },
+          { name: "uninstall.md", path: "docs/uninstall.md", kind: "file", size: 10 },
+        ],
+        "install.md",
+      ).map((e) => e.path),
+    ).toEqual(["docs/install.md"]);
+
+    let infoCalls = 0;
+    let searchCalls = 0;
+    const opened = [];
+    const pillWrap = renderLazyPathPill({
+      path: "README.md",
+      files: {
+        async info(p) {
+          infoCalls++;
+          return { name: "README.md", path: p, kind: "file", size: 100 };
+        },
+        async search() {
+          searchCalls++;
+          return [];
+        },
+      },
+      onOpen: (e) => opened.push(e.path),
+    });
+    expect(infoCalls).toBe(0);
+    expect(searchCalls).toBe(0);
+    const pill = pillWrap.querySelector("[data-path-pill]");
+    expect(pill.getAttribute("data-path-state")).toBe("idle");
+
+    pill.click();
+    await flush();
+    expect(infoCalls).toBe(1);
+    expect(searchCalls).toBe(0);
+    expect(opened).toEqual(["README.md"]);
+    expect(pill.getAttribute("data-path-state")).toBe("found");
+
+    // Single suffix match auto-opens after 404
+    const singleOpened = [];
+    const singleWrap = renderLazyPathPill({
+      path: "install.md",
+      files: {
+        async info() {
+          const err = new Error("404 not found");
+          err.status = 404;
+          throw err;
+        },
+        async search() {
+          return [{ name: "install.md", path: "docs/install.md", kind: "file", size: 20 }];
+        },
+      },
+      onOpen: (e) => singleOpened.push(e.path),
+    });
+    singleWrap.querySelector("[data-path-pill]").click();
+    await flush();
+    expect(singleOpened).toEqual(["docs/install.md"]);
+
+    // Multiple suffix matches show popover and open selected entry
+    const multiOpened = [];
+    const multiWrap = renderLazyPathPill({
+      path: "index.ts",
+      files: {
+        async info() {
+          const err = new Error("not found");
+          err.status = 404;
+          throw err;
+        },
+        async search() {
+          return [
+            { name: "index.ts", path: "a/index.ts", kind: "file", size: 10 },
+            { name: "index.ts", path: "b/index.ts", kind: "file", size: 12 },
+          ];
+        },
+      },
+      onOpen: (e) => multiOpened.push(e.path),
+    });
+    multiWrap.querySelector("[data-path-pill]").click();
+    await flush();
+    expect(multiWrap.querySelector("[data-path-popover]")).not.toBeNull();
+    multiWrap.querySelector('[data-path-choice="b/index.ts"]').click();
+    expect(multiOpened).toEqual(["b/index.ts"]);
+
+    // Zero matches displays inline missing state without disabling retry
+    let missAttempts = 0;
+    const missWrap = renderLazyPathPill({
+      path: "ghost.md",
+      files: {
+        async info() {
+          missAttempts++;
+          const err = new Error("not found");
+          err.status = 404;
+          throw err;
+        },
+        async search() {
+          return [];
+        },
+      },
+      onOpen: () => {},
+    });
+    const missPill = missWrap.querySelector("[data-path-pill]");
+    missPill.click();
+    await flush();
+    expect(missPill.getAttribute("data-path-state")).toBe("missing");
+    expect(missWrap.querySelector("[data-path-missing]")).not.toBeNull();
+    expect(missPill.disabled).toBe(false);
+    missPill.click();
+    await flush();
+    expect(missAttempts).toBe(2);
+
+    // 401/403 fails closed without invoking search()
+    for (const status of [401, 403]) {
+      let searched = false;
+      const deniedWrap = renderLazyPathPill({
+        path: "secret.env",
+        files: {
+          async info() {
+            const err = new Error(`HTTP ${status} forbidden`);
+            err.status = status;
+            throw err;
+          },
+          async search() {
+            searched = true;
+            return [{ name: "secret.env", path: "secret.env", kind: "file", size: 5 }];
+          },
+        },
+        onOpen: () => {},
+      });
+      deniedWrap.querySelector("[data-path-pill]").click();
+      await flush();
+      expect(searched).toBe(false);
+      expect(deniedWrap.querySelector("[data-path-pill]").getAttribute("data-path-state")).toBe("denied");
+      expect(deniedWrap.querySelector("[role=alert]")).not.toBeNull();
+    }
+  });
+
+  test("policy lock disclosure indicators disable switches and instructions edits", async () => {
+    const promptCtx = {
+      agentsFiles: [{ path: "AGENTS.md", source: "workingFolder" }],
+      skills: [{ name: "review", description: "Review code", path: ".pi/skills/review/SKILL.md", source: "project" }],
+      templates: [{ name: "fix", description: "Fix issue", path: ".pi/prompts/fix.md", source: "project" }],
+      lockedSwitches: { workingFolder: true, project: true },
+      lockReason: "Locked by config",
+    };
+
+    const agentsHost = document.createElement("div");
+    renderAgentsFilesSettings(agentsHost, { context: promptCtx, onSave: () => { throw new Error("must not save"); } });
+    const lockedAgentRow = agentsHost.querySelector('[data-agents-files-switch="workingFolder"]');
+    expect(lockedAgentRow.getAttribute("data-policy-locked")).toBe("true");
+    expect(lockedAgentRow.querySelector("[data-lock-indicator]")?.textContent).toBe("Locked by config");
+    expect(lockedAgentRow.querySelector("input").disabled).toBe(true);
+
+    const skillsHost = document.createElement("div");
+    renderSkillsSettings(skillsHost, { context: promptCtx });
+    expect(skillsHost.querySelector('[data-skills-switch="project"]').getAttribute("data-policy-locked")).toBe("true");
+    expect(skillsHost.querySelector('[data-skills-switch="user"]').getAttribute("data-policy-locked")).toBeNull();
+
+    const tmplHost = document.createElement("div");
+    renderTemplatesSettings(tmplHost, { context: promptCtx, locked: true });
+    expect(tmplHost.querySelectorAll("[data-policy-locked='true']").length).toBe(2);
+
+    const instHost = document.createElement("div");
+    let instSaves = 0;
+    renderInstructionsSettings(instHost, {
+      text: "Policy instructions",
+      locked: true,
+      lockReason: "Managed by policy",
+      onSave: () => { instSaves++; },
+    });
+    expect(instHost.querySelector("[data-instructions-settings]").getAttribute("data-policy-locked")).toBe("true");
+    expect(instHost.querySelector("[data-lock-indicator]")?.textContent).toBe("Managed by policy");
+    instHost.querySelector("[data-instructions-text]").click();
+    expect(instHost.querySelector("[data-instructions-editor]")).toBeNull();
+    expect(instSaves).toBe(0);
+  });
+
+  test("instructions autosave cancels when undone and retry restores focus on failure", async () => {
+    let calls = 0;
+    let shouldFail = true;
+    const host = document.createElement("div");
+    renderInstructionsSettings(host, {
+      text: "Initial",
+      debounceMs: 15,
+      onSave: async () => {
+        calls++;
+        if (shouldFail) throw new Error("Save refused");
+      },
+    });
+    host.querySelector("[data-instructions-text]").click();
+    const area = host.querySelector("[data-instructions-editor]");
+
+    // Type then revert before debounce fires -> cancels save
+    area.value = "Temp change";
+    area.dispatchEvent(new Event("input"));
+    area.value = "Initial";
+    area.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 35));
+    expect(calls).toBe(0);
+
+    // Real edit fails -> Retry button appears and restores focus on click
+    area.value = "New text";
+    area.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 35));
+    expect(calls).toBe(1);
+    const retryBtn = host.querySelector("[data-instructions-retry]");
+    expect(retryBtn.hidden).toBe(false);
+
+    let focused = false;
+    area.focus = () => { focused = true; };
+    shouldFail = false;
+    retryBtn.click();
+    await flush();
+    expect(focused).toBe(true);
+    expect(calls).toBe(2);
+    expect(retryBtn.hidden).toBe(true);
+  });
+
+  test("fetchWorkspacePromptSources and fetchPreferences match server contracts and fail closed on 401/403", async () => {
+    const shell = {
+      getState: () => ({ cwd: "/work/repo" }),
+      async apiFetch(url) {
+        if (url.startsWith("/api/workspace/prompt-sources")) {
+          return {
+            cwd: "/work/repo",
+            agentsFiles: [{ name: "AGENTS.md", path: "AGENTS.md", source: "project", bytes: 42 }],
+            skills: [{ name: "review", description: "Code review", path: ".pi/skills/review/SKILL.md", source: "project" }],
+            templates: [{ name: "fix", description: "Fix bug", argumentHint: "<id>", path: ".pi/prompts/fix.md", source: "project" }],
+            counts: { agentsFiles: 1, skills: 1, templates: 1 },
+          };
+        }
+        if (url === "/api/preferences") {
+          return {
+            version: 1,
+            theme: "dark",
+            density: "compact",
+            locale: "de",
+            notifications: { desktop: true, sound: false, onComplete: true, onApproval: false, onError: true },
+            updatedAt: "2026-12-20T00:00:00Z",
+          };
+        }
+        throw new Error(`unexpected ${url}`);
+      },
+    };
+    const ps = await fetchWorkspacePromptSources(shell);
+    expect(ps.cwd).toBe("/work/repo");
+    expect(ps.counts.agentsFiles).toBe(1);
+    expect(ps.agentsFiles[0].bytes).toBe(42);
+    expect(ps.templates[0].argumentHint).toBe("<id>");
+
+    const prefs = await fetchPreferences(shell);
+    expect(prefs.version).toBe(1);
+    expect(prefs.theme).toBe("dark");
+    expect(prefs.density).toBe("compact");
+    expect(prefs.locale).toBe("de");
+    expect(prefs.notifications.desktop).toBe(true);
+    expect(prefs.notifications.onApproval).toBe(false);
+
+    const authFailShell = {
+      getState: () => ({ cwd: "/work/repo" }),
+      async apiFetch() {
+        const err = new Error("authentication required");
+        err.status = 401;
+        throw err;
+      },
+    };
+    await expect(fetchWorkspacePromptSources(authFailShell)).rejects.toThrow("authentication required");
+    await expect(fetchPreferences(authFailShell)).rejects.toThrow("authentication required");
+  });
+
+  test("strict URL validation and CSP inline-style hygiene", async () => {
+    for (const bad of [
+      "javascript:alert(1)",
+      "vbscript:msgbox(1)",
+      "data:text/html,<h1>x</h1>",
+      "blob:javascript:alert(1)",
+      "blob:data:text/html,x",
+      "//evil.example/x",
+      "/\\evil.example/x",
+      "https://example.com/\nfoo",
+      "/api/file\x00.txt",
+    ]) {
+      expect(isSafeMediaOrLinkUrl(bad, true)).toBe(false);
+    }
+    expect(isSafeMediaOrLinkUrl("https://example.com/a.png", false)).toBe(true);
+    expect(isSafeMediaOrLinkUrl("http://127.0.0.1:8080/a", false)).toBe(true);
+    expect(isSafeMediaOrLinkUrl("/api/workspace/file/download?path=a.txt", false)).toBe(true);
+    expect(isSafeMediaOrLinkUrl("blob:https://local/uuid-1", false)).toBe(false);
+    expect(isSafeMediaOrLinkUrl("blob:https://local/uuid-1", true)).toBe(true);
+
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = import.meta.dir;
+    const inlineStyleNeedle = "sty" + "le=";
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".ts") && !name.endsWith(".css")) continue;
+      const content = readFileSync(join(dir, name), "utf8");
+      expect(content.includes(inlineStyleNeedle)).toBe(false);
+    }
   });
 });

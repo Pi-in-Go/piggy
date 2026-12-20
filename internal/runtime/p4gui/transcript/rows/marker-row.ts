@@ -35,7 +35,7 @@ function defaultMarkerText(marks: MarkerKind, active: boolean, opts?: MarkerOpti
 					? `Retrying (attempt ${opts.attempt}/${opts.maxAttempts})…`
 					: `Retrying (attempt ${opts.attempt})…`;
 			}
-			return msg.retry;
+			return msg.retrying;
 		case "error":
 			return msg.markerError;
 		case "stopped":
@@ -73,7 +73,40 @@ export function renderMarkerRow(marks: MarkerKind, active = false, opts?: Marker
 	const text = document.createElement("span");
 	text.dataset.markerText = "";
 	text.textContent = defaultMarkerText(marks, active, opts);
-	label.append(icon, text);
+	label.appendChild(icon);
+
+	const canOpen =
+		!active &&
+		(marks === "compacted" || marks === "compaction" || marks === "handoff") &&
+		typeof opts?.onOpen === "function";
+
+	if (canOpen && opts?.onOpen) {
+		const kind = marks === "handoff" ? "handoff" : "compaction";
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "pg-tr-marker-press";
+		btn.dataset.markerOpen = kind;
+		btn.setAttribute("aria-label", kind === "handoff" ? msg.viewNoteLabel : msg.viewSummaryLabel);
+		btn.appendChild(text);
+		const chevron = document.createElement("span");
+		chevron.className = "pg-tr-marker-chevron";
+		chevron.setAttribute("aria-hidden", "true");
+		chevron.textContent = " ›";
+		btn.appendChild(chevron);
+		btn.addEventListener("click", () => {
+			opts.onOpen?.(
+				{
+					kind,
+					entryId: opts.entryId,
+					text: opts.summary,
+				},
+				btn,
+			);
+		});
+		label.appendChild(btn);
+	} else {
+		label.appendChild(text);
+	}
 
 	if (opts?.detail) {
 		const detail = document.createElement("span");

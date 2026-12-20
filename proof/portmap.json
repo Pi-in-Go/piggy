@@ -619,8 +619,8 @@
           "symbol": "TestOAuthReturns"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -661,8 +661,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -733,8 +733,8 @@
           "symbol": "TestChunkedRemote"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1388,8 +1388,8 @@
           "symbol": "TestChipState"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1424,8 +1424,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1448,8 +1448,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1608,8 +1608,8 @@
           "symbol": "TestChipState"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1648,8 +1648,8 @@
           "symbol": "TestChipState"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -1938,8 +1938,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -2063,8 +2063,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -2171,8 +2171,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -2203,8 +2203,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -2511,8 +2511,8 @@
           "symbol": "TestCodingRoute"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3004,8 +3004,8 @@
           "symbol": "TestAgentPluginsAdmission"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3185,8 +3185,8 @@
           "symbol": "TestPluginIdentity"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3446,8 +3446,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3538,8 +3538,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3562,8 +3562,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3586,8 +3586,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3719,8 +3719,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -3767,8 +3767,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -4046,12 +4046,12 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         }
       ]
     },
@@ -4102,20 +4102,20 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         },
         {
-          "file": "internal/server/git_ops_test.go",
-          "symbol": "TestWorkspaceGitStageUnstageCommitLog"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentLifecyclePersistenceAndPrivateInbox"
         },
         {
-          "file": "internal/server/git_ops_test.go",
-          "symbol": "TestWorkspaceGitDiscardTrackedAndUntracked"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentConcurrentWritesRaceFree"
         }
       ]
     },
@@ -4198,8 +4198,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -4306,8 +4306,8 @@
           "symbol": "TestCompleteInRealEnv"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -4947,8 +4947,8 @@
           "symbol": "TestAgentToolsHelpersAndSchemas"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -5109,8 +5109,8 @@
           "symbol": "TestPluginAndContract"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -5357,8 +5357,8 @@
           "symbol": "TestConformanceHostMessages"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -5815,8 +5815,8 @@
           "symbol": "TestAPIKeyVariables"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -5843,12 +5843,12 @@
           "symbol": "TestAPIKeyVariables"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         }
       ]
     },
@@ -5952,12 +5952,12 @@
           "symbol": "TestAPIKeyVariables"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         }
       ]
     },
@@ -5980,8 +5980,8 @@
           "symbol": "TestAPIKeyVariables"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -6105,8 +6105,8 @@
           "symbol": "TestParseAndFormatCommandLine"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -6352,8 +6352,8 @@
           "symbol": "TestParseAndFormatCommandLine"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -6545,8 +6545,8 @@
           "symbol": "TestCutText"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -6585,8 +6585,8 @@
           "symbol": "TestExpansionService"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
           "file": "internal/runtime/durable_engine_test.go",
@@ -6907,8 +6907,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -6951,8 +6951,8 @@
           "symbol": "TestDurableConversationRenameDeleteAndExport"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7076,8 +7076,8 @@
           "symbol": "TestReadPreferenceValue"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7100,8 +7100,8 @@
           "symbol": "TestReadPreferenceValue"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7144,8 +7144,8 @@
           "symbol": "TestReadPreferenceValue"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
           "file": "internal/runtime/durable_engine_test.go",
@@ -7172,8 +7172,8 @@
           "symbol": "TestReadPreferenceValue"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7196,8 +7196,8 @@
           "symbol": "TestReadPreferenceValue"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7245,8 +7245,8 @@
           "symbol": "TestFoundSkills"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7553,8 +7553,8 @@
           "symbol": "TestFoundSkills"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7577,8 +7577,8 @@
           "symbol": "TestFoundSkills"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7674,8 +7674,8 @@
           "symbol": "TestFoundSkills"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -7902,8 +7902,8 @@
           "symbol": "TestFoundSkills"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -8095,8 +8095,8 @@
           "symbol": "TestBuiltInKindsContract"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
           "file": "internal/runtime/durable_engine_test.go",
@@ -8163,8 +8163,8 @@
           "symbol": "TestBuiltInKindsContract"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -9253,8 +9253,8 @@
           "symbol": "TestSecretsServerAndVaultMigration"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -9405,8 +9405,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
           "file": "internal/sessions/image_test.go",
@@ -9501,8 +9501,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -9601,8 +9601,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -9765,8 +9765,8 @@
           "symbol": "TestAgentThings"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -10350,8 +10350,8 @@
           "symbol": "TestWindowsRegistryParsingAndResolution"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -10378,12 +10378,12 @@
           "symbol": "TestLoginShellRead"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         }
       ]
     },
@@ -10426,12 +10426,12 @@
           "symbol": "TestLoginShellRead"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
-          "file": "internal/server/files_download_test.go",
-          "symbol": "TestWorkspaceFileDownloadSecurityAndHeaders"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentMethodChecksAndValidation"
         }
       ]
     },
@@ -10626,8 +10626,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         },
         {
           "file": "internal/signin/signin_test.go",
@@ -10654,8 +10654,8 @@
           "symbol": "TestMessagesCatalog"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -10890,8 +10890,8 @@
           "symbol": "TestAgentLifecycleStaleStopAndConfirmedRemove"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -11138,8 +11138,8 @@
           "symbol": "TestAgentLifecycleStaleStopAndConfirmedRemove"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -11193,8 +11193,8 @@
           "symbol": "TestAgentLifecycleStaleStopAndConfirmedRemove"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -11310,8 +11310,8 @@
           "symbol": "TestAgentLifecycleStaleStopAndConfirmedRemove"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -11375,8 +11375,8 @@
           "symbol": "TestOutcomeAndReportAuthor"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -11779,8 +11779,8 @@
           "symbol": "TestColorLevelsFamilies"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -12704,8 +12704,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -12841,8 +12841,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -12901,8 +12901,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -12949,8 +12949,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -13086,8 +13086,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -13126,8 +13126,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -13383,8 +13383,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -14366,8 +14366,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -14982,8 +14982,8 @@
           "symbol": "TestArrivalsScriptCallSeenRunningToldOnce"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -15259,8 +15259,8 @@
           "symbol": "TestChordTranslationsIntegration"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -15731,8 +15731,8 @@
           "symbol": "TestCatalogCountsAndCompleteness"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -15794,8 +15794,8 @@
           "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -16894,8 +16894,8 @@
           "symbol": "TestAppPrincipalsAndCallerKey"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -17768,8 +17768,8 @@
           "symbol": "TestKindDeclarationAndEvolution"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -18048,8 +18048,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -18288,8 +18288,8 @@
           "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -18328,8 +18328,8 @@
           "symbol": "TestKindDeclarationAndEvolution"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -18680,8 +18680,8 @@
           "symbol": "TestKindDeclarationAndEvolution"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },
@@ -18912,8 +18912,8 @@
           "symbol": "TestBindingSelectAndPageBinding"
         },
         {
-          "file": "internal/server/csp_inline_style_test.go",
-          "symbol": "TestNoInlineStyleAttributesInInternal"
+          "file": "internal/server/agent_to_agent_api_test.go",
+          "symbol": "TestAgentToAgentAuthAndCSRFGuards"
         }
       ]
     },

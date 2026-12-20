@@ -80,6 +80,18 @@ export interface PluginRowInfo {
   state?: "loaded" | "changed" | "needs_install" | "failed";
   changedSince?: boolean;
   error?: string;
+  origin?: "yours" | "installed" | "builtin" | "built-in" | string;
+  sourceLabel?: string;
+  description?: string;
+  errorCount?: number;
+  pageErrors?: number;
+}
+
+export interface PageErrorInfo {
+  plugin: string;
+  count?: number;
+  message?: string;
+  lines?: string[];
 }
 
 export interface HostFailureInfo {
@@ -108,6 +120,7 @@ export interface ControlPluginsSnapshot {
   plugins?: PluginRowInfo[];
   marks?: { dirty?: string[]; install?: string[]; base?: string[] };
   failures?: HostFailureInfo[];
+  pageErrors?: PageErrorInfo[];
   problems?: Array<{ path: string; error: string }>;
   lastApply?: ApplyRecordInfo | null;
 }
@@ -188,6 +201,56 @@ export const DEFAULT_EN_MESSAGES: Record<string, string> = {
   tooOld: "This browser is too old for Piggy",
   updateBrowser: "Open Piggy in a current Chrome, Safari or Firefox, or update this browser.",
   holdError: "A background hold stopped with an error.",
+  you: "You",
+  profile: "Profile",
+  yourPreferences: "Your preferences",
+  signInsAndSecurity: "Sign-ins and security",
+  anotherDevice: "Sign in another device",
+  signIns: "Sign-ins",
+  createOneTimeLink: "Create one-time link",
+  creatingLink: "Creating link…",
+  revealOwnerLink: "Reveal owner link",
+  copyLink: "Copy link",
+  copied: "Copied",
+  copyFailed: "Could not copy link. Copy it manually.",
+  revokeLink: "Revoke link",
+  revoke: "Revoke",
+  oneTimeLinkHint: "Creates a one-time sign-in link for another browser or device.",
+  authRequired: "Sign in required to manage sign-in links (401/403).",
+  invalidLinkError: "Refused unsafe or invalid sign-in link.",
+  noActiveSignIns: "No active sign-ins found.",
+  currentSignIn: "This device",
+  newSessionTab: "New session tab",
+  whatChanged: "What changed",
+  groupYours: "Yours",
+  groupBuiltin: "Built-in",
+  addPlugin: "Add plugin",
+  addPluginHint: "Enter a local plugin folder, npm:, or git: source.",
+  addPluginPlaceholder: "npm:my-plugin or ~/plugins/my-plugin",
+  addPluginManualNote: "To install a new plugin, place it in the server plugins folder and select Apply changes.",
+  lookUp: "Look up",
+  install: "Install",
+  whyFiles: "files changed",
+  whyInstall: "needs install",
+  whyFailedChanged: "failed · changed since",
+  whyRestart: "restart needed",
+  policyTitle: "Device policy",
+  policyAllApplied: "All policy settings applied",
+  policyEmpty: "No device policy configured",
+  policyBeingApplied: "Policy changes are being applied",
+  policyReadFailed: "A policy layer could not be read",
+  policyUsingPrevious: "Using previous policy settings",
+  policyNotApplied: "Policy entries not applied",
+  policyLayerAdmin: "Device policy (admin)",
+  policyLayerOrg: "Organization policy",
+  policyLayerPi: "This Piggy (piggy.json)",
+  policyReadOk: "Loaded",
+  policyReadAbsent: "Not present",
+  policyReadHeld: "Previous version kept",
+  policyReadUnreadable: "Unreadable",
+  policyLock: "Lock",
+  policyUnknownField: "Unknown field",
+  policyRestrictions: "Restrictions",
 };
 
 export const FALLBACK_DE_MESSAGES: Record<string, string> = {
@@ -234,6 +297,22 @@ export const FALLBACK_DE_MESSAGES: Record<string, string> = {
   signedOut: "Abgemeldet",
   signInHere: "Öffne einen Anmeldelink, um Piggy hier zu nutzen.",
   ownerLink: "Auf dem Computer, auf dem Piggy läuft, gibt der Befehl piggy den Anmeldelink aus.",
+  you: "Du",
+  profile: "Profil",
+  yourPreferences: "Deine Einstellungen",
+  signInsAndSecurity: "Anmeldungen und Sicherheit",
+  anotherDevice: "Weiteres Gerät anmelden",
+  signIns: "Anmeldungen",
+  createOneTimeLink: "Einmallink erstellen",
+  copied: "Kopiert",
+  revoke: "Widerrufen",
+  whatChanged: "Was sich geändert hat",
+  groupYours: "Deine",
+  groupBuiltin: "Integriert",
+  addPlugin: "Plugin hinzufügen",
+  policyTitle: "Geräterichtlinie",
+  policyEmpty: "Keine Geräterichtlinie konfiguriert",
+  policyAllApplied: "Alle Richtlinien angewendet",
 };
 
 export type Translator = (key: string, fallback?: string) => string;
@@ -248,16 +327,64 @@ export function makeTranslator(locale: string, overrides?: Record<string, string
   };
 }
 
+export function hasControlChars(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function validateHttpUrl(raw: string): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  if (hasControlChars(raw)) return null;
+  if (raw.includes("\\") || raw.includes("/\\")) return null;
+  const s = raw.trim();
+  if (!s || s.startsWith("//") || s.includes("/\\") || s.includes("\\")) return null;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (!u.hostname || u.username || u.password) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function validateSignInUrl(raw: string, baseOrigin?: string): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  if (hasControlChars(raw)) return null;
+  if (raw.includes("\\") || raw.includes("/\\")) return null;
+  const s = raw.trim();
+  if (!s || s.startsWith("//")) return null;
+  if (s.startsWith("/")) {
+    const origin =
+      baseOrigin && validateHttpUrl(baseOrigin)
+        ? new URL(baseOrigin).origin
+        : typeof window !== "undefined" && window.location?.origin && /^https?:\/\//i.test(window.location.origin)
+          ? window.location.origin
+          : "https://piggy.local";
+    try {
+      const u = new URL(s, origin);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      if (u.origin !== origin) return null;
+      return s;
+    } catch {
+      return null;
+    }
+  }
+  return validateHttpUrl(s);
+}
+
 export function isSafeHref(raw: string): boolean {
-  const s = String(raw || "").trim();
+  if (typeof raw !== "string") return false;
+  if (hasControlChars(raw)) return false;
+  if (raw.includes("\\") || raw.includes("/\\")) return false;
+  const s = raw.trim();
   if (!s) return false;
   if (s.startsWith("/") || s.startsWith("?") || s.startsWith("#")) return !s.startsWith("//");
-  try {
-    const u = new URL(s, "https://piggy.local");
-    return u.protocol === "http:" || u.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return validateHttpUrl(s) !== null;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(

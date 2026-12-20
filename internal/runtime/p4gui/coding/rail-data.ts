@@ -9,6 +9,7 @@
 
 import { basenameOf, copyTextSafe } from "./dom.ts";
 import { buildLevel, buildRowMenuItems } from "./rail-model.ts";
+import { loadRailSwitches, saveRailSwitches } from "./rail-switches.ts";
 import {
   type ArchivedItemRow,
   type CodingLayoutPayload,
@@ -18,6 +19,7 @@ import {
   type RailModel,
   type RailRow,
   type RailSectionSpec,
+  type RailThings,
   type SessionThingItem,
   type ThingRailRow,
   type WorkspaceId,
@@ -69,7 +71,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
   const parentMap = new Map<string, string>();
   const localProjects = new Map<string, { path: string; name: string }>();
 
-  let showThings = false;
+  let thingsMode: RailThings = loadRailSwitches().things;
   let archiveOpen = false;
   let layout: CodingLayoutPayload | null = null;
   let resolvedRootId = ROOT_ID;
@@ -450,7 +452,10 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       return st.activeDurableId || st.activeSessionId || null;
     },
     get showThings() {
-      return showThings;
+      return thingsMode !== "none";
+    },
+    get things() {
+      return thingsMode;
     },
     sections,
     get archive() {
@@ -471,7 +476,8 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
         present: true,
         children,
         things: getThingsForLevel(workspace),
-        showThings,
+        showThings: thingsMode !== "none",
+        thingsMode,
       });
     },
     expanded(workspace: WorkspaceId): boolean {
@@ -479,7 +485,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
     },
     folds(row: RailRow): boolean {
       if (row.kind !== "workspace" || row.presence.kind !== "present") return false;
-      if (row.workspaceKind === "session") return showThings && sessionThings(row.workspace).length > 0;
+      if (row.workspaceKind === "session") return thingsMode === "all" && sessionThings(row.workspace).length > 0;
       return true;
     },
     offersAny(): boolean {
@@ -493,7 +499,13 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       cb.onChange();
     },
     setShowThings(next: boolean): void {
-      showThings = next;
+      thingsMode = next ? "all" : "none";
+      saveRailSwitches({ things: thingsMode });
+      cb.onChange();
+    },
+    setThings(next: RailThings): void {
+      thingsMode = next;
+      saveRailSwitches({ things: thingsMode });
       cb.onChange();
     },
     setArchiveOpen(open: boolean): void {

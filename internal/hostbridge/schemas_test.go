@@ -148,3 +148,48 @@ func TestRouteKeyCodePoints(t *testing.T) {
 		t.Fatalf("IsRouteKey(2049 supplementary) = true, want false")
 	}
 }
+
+func TestSequenceStartsAtOneAndTitlebarAreaInsetRight(t *testing.T) {
+	if r := ReadHostMessage(map[string]any{"kind": "values", "version": Version, "sequence": 0, "values": macValuesMap()}); r.Kind != ReadingReport {
+		t.Fatalf("values seq=0: got %+v, want report", r)
+	}
+	if r := ReadPageMessage(map[string]any{"kind": "ready", "version": Version, "sequence": 0}); r.Kind != ReadingReport {
+		t.Fatalf("ready seq=0: got %+v, want report", r)
+	}
+	withInset := macValuesMap()
+	withInset["titlebarAreaInsetRight"] = 140
+	if why := CheckValues(withInset); why != "" {
+		t.Fatalf("CheckValues(titlebarAreaInsetRight=140) = %q, want empty", why)
+	}
+	badInset := macValuesMap()
+	badInset["titlebarAreaInsetRight"] = -5
+	if why := CheckValues(badInset); why == "" {
+		t.Fatalf("CheckValues(titlebarAreaInsetRight=-5) accepted invalid value")
+	}
+}
+
+func TestFileDragSchemas(t *testing.T) {
+	if !IsValidFileName("notes.md") || !IsValidFileName("a b.txt") {
+		t.Fatal("expected valid filenames to pass")
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", "../evil", "a\x00b", strings.Repeat("x", 256)} {
+		if IsValidFileName(bad) {
+			t.Errorf("IsValidFileName(%q) = true, want false", bad)
+		}
+	}
+	dragMsg := ReadPageMessage(map[string]any{
+		"kind":    "drag",
+		"version": Version,
+		"files":   []any{map[string]any{"file": "1.1", "name": "report.pdf"}},
+	})
+	if dragMsg.Kind != ReadingTake || len(dragMsg.Message.Files) != 1 || dragMsg.Message.Files[0].Name != "report.pdf" {
+		t.Fatalf("unexpected drag parse result: %+v", dragMsg)
+	}
+	dlHost := ReadHostMessage(map[string]any{"kind": "download", "version": Version, "ask": 3, "file": "1.1"})
+	if dlHost.Kind != ReadingTake || dlHost.Message.Ask != 3 || dlHost.Message.File != "1.1" {
+		t.Fatalf("unexpected host download parse result: %+v", dlHost)
+	}
+	if r := ReadHostMessage(map[string]any{"kind": "download", "version": Version, "ask": 0, "file": "1.1"}); r.Kind != ReadingReport {
+		t.Fatalf("host download ask=0: got %+v, want report", r)
+	}
+}

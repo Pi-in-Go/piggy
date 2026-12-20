@@ -5,7 +5,11 @@ import { filesMessages, mentionsMessages } from "./messages.ts";
 import {
   btn,
   el,
+  errorTextOf,
+  type FileEntry,
+  type FilesClient,
   type FileSubject,
+  isAuthOrForbiddenError,
   isPathQuery,
   type MentionItem,
   type MentionOpenTarget,
@@ -206,6 +210,144 @@ export function renderMentionChip(
   chip.setAttribute("title", tooltip);
   chip.setAttribute("aria-label", tooltip);
   return chip;
+}
+
+// ---------------------------------------------------------------------------
+// Lazy path-pill lookup (upstream post-v1.10.0 `4304ee7a2` / `43ed849a2`):
+// Drawing a path pill issues zero stat (`files.info`) calls. Only pressing it
+// probes `files.info(path)`; a miss searches below the working folder for
+// entries ending in the written path at a separator (1 opens, >1 popover,
+// 0 shows an inline missing note without strike-through). 401/403 fail closed.
+// ---------------------------------------------------------------------------
+
+export function endingInPath(entries: readonly FileEntry[], writtenPath: string): readonly FileEntry[] {
+  const clean = writtenPath.replace(/\/+$/, "").replace(/^\.\//, "");
+  if (!clean) return [];
+  return entries.filter((entry) => {
+    const p = entry.path.replace(/\/+$/, "").replace(/^\.\//, "");
+    return p === clean || p.endsWith(`/${clean}`);
+  });
+}
+
+export interface LazyPathPillOptions {
+  readonly path: string;
+  readonly label?: string;
+  readonly files: Pick<FilesClient, "info" | "search">;
+  readonly onOpen: (entry: FileEntry) => void;
+}
+
+export function renderLazyPathPill(opts: LazyPathPillOptions): HTMLElement {
+  const isFolderForm = opts.path.endsWith("/");
+  const displayLabel = opts.label ?? opts.path;
+  const icon = isFolderForm ? "▸" : "·";
+
+  const wrap = el("span", "pfp-path-pill-wrap");
+  wrap.setAttribute("data-path-pill-wrap", opts.path);
+
+  const feedback = el("span", "pfp-path-feedback");
+  feedback.hidden = true;
+
+  const pill = btn(`${icon} ${displayLabel}`, "pfp-mention-chip pfp-path-pill", () => {
+    if (pill.disabled) return;
+    pill.disabled = true;
+    pill.setAttribute("data-path-state", "checking");
+    pill.setAttribute("aria-busy", "true");
+    feedback.hidden = true;
+    feedback.removeAttribute("role");
+    feedback.removeAttribute("data-path-missing");
+    feedback.removeAttribute("data-path-popover");
+    replaceAll(feedback);
+
+    const finish = (state: string) => {
+      pill.disabled = false;
+      pill.setAttribute("data-path-state", state);
+      pill.removeAttribute("aria-busy");
+    };
+
+    const showMessage = (state: string, text: string, isAlert: boolean, attr?: string) => {
+      finish(state);
+      feedback.className = isAlert ? "pfp-error pfp-path-feedback" : "pfp-faded pfp-path-feedback";
+      if (isAlert) feedback.setAttribute("role", "alert");
+      if (attr) feedback.setAttribute(attr, "");
+      feedback.textContent = text;
+      feedback.hidden = false;
+    };
+
+    const showPopover = (matches: readonly FileEntry[]) => {
+      finish("several");
+      feedback.className = "pfp-path-popover";
+      feedback.setAttribute("data-path-popover", "");
+      feedback.setAttribute("role", "menu");
+      const heading = el("span", "pfp-faded", filesMessages.pathSeveral);
+      const list = el("span", "pfp-path-popover-list");
+      for (const match of matches) {
+        const choice = btn(match.path, "pfp-choice-row", () => {
+          feedback.hidden = true;
+          replaceAll(feedback);
+          pill.setAttribute("data-path-state", "found");
+          opts.onOpen(match);
+        });
+        choice.setAttribute("data-path-choice", match.path);
+        list.append(choice);
+      }
+      replaceAll(feedback, heading, list);
+      feedback.hidden = false;
+    };
+
+    opts.files.info(opts.path).then(
+      (entry) => {
+        finish("found");
+        opts.onOpen(entry);
+      },
+      (err) => {
+        if (isAuthOrForbiddenError(err)) {
+          showMessage("denied", errorTextOf(err) || filesMessages.pathDenied, true, "data-path-denied");
+          return;
+        }
+        const status = (err as { status?: number } | null)?.status;
+        const looksMissing =
+          status === 404 || (err instanceof Error && /\b(404|not found|enoent|no such file)\b/i.test(err.message));
+        if (!looksMissing || !opts.files.search) {
+          if (looksMissing) {
+            showMessage("missing", filesMessages.pathNotFound, false, "data-path-missing");
+          } else {
+            showMessage("error", errorTextOf(err), true);
+          }
+          return;
+        }
+        const baseQuery = opts.path.replace(/\/+$/, "").split("/").pop() || opts.path;
+        opts.files.search(baseQuery).then(
+          (found) => {
+            const matches = endingInPath(found, opts.path);
+            if (matches.length === 1) {
+              finish("found");
+              opts.onOpen(matches[0]);
+            } else if (matches.length > 1) {
+              showPopover(matches);
+            } else {
+              showMessage("missing", filesMessages.pathNotFound, false, "data-path-missing");
+            }
+          },
+          (searchErr) => {
+            if (isAuthOrForbiddenError(searchErr)) {
+              showMessage("denied", errorTextOf(searchErr) || filesMessages.pathDenied, true, "data-path-denied");
+            } else {
+              showMessage("error", errorTextOf(searchErr), true);
+            }
+          },
+        );
+      },
+    );
+  });
+
+  pill.setAttribute("data-chip-kind", "path");
+  pill.setAttribute("data-path-pill", opts.path);
+  pill.setAttribute("data-path-state", "idle");
+  pill.setAttribute("title", opts.path);
+  pill.setAttribute("aria-label", `${displayLabel} · ${isFolderForm ? filesMessages.folder : filesMessages.fileMention}`);
+
+  wrap.append(pill, feedback);
+  return wrap;
 }
 
 export interface MentionsPanelOptions {

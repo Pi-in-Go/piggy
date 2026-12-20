@@ -1,7 +1,12 @@
 package hostbridge
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -240,5 +245,119 @@ func TestTitlebarControlsRestingPointerAndStop(t *testing.T) {
 	tc.Stop()
 	if sched.pending() != 0 {
 		t.Fatalf("pending frames after Stop = %d, want 0", sched.pending())
+	}
+}
+
+func TestFileDragOfferAskAndStop(t *testing.T) {
+	var mu sync.Mutex
+	var sent []FileDragMessage
+	snapshot := func() []FileDragMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		cp := make([]FileDragMessage, len(sent))
+		copy(cp, sent)
+		return cp
+	}
+	fd := NewFileDrag(func(msg FileDragMessage) {
+		mu.Lock()
+		sent = append(sent, msg)
+		mu.Unlock()
+	})
+
+	// Invalid names are dropped; offering only invalid names sends nothing.
+	if fd.Offer([]OfferedFile{{Name: "../escape"}, {Name: ".."}, {Name: "a/b"}}) {
+		t.Fatal("expected Offer with only invalid names to return false")
+	}
+	if s := snapshot(); len(s) != 0 {
+		t.Fatalf("expected no messages sent, got %#v", s)
+	}
+
+	// Mixed valid/invalid names offer only valid ones and cap at DragFilesMax.
+	calls := 0
+	files := make([]OfferedFile, 0, DragFilesMax+5)
+	files = append(files, OfferedFile{Name: "."})
+	for i := 0; i < DragFilesMax+2; i++ {
+		name := fmt.Sprintf("f%d.txt", i)
+		url := fmt.Sprintf("http://127.0.0.1:4000/dl/%d", i)
+		files = append(files, OfferedFile{
+			Name: name,
+			URL: func() (string, error) {
+				calls++
+				return url, nil
+			},
+		})
+	}
+	if !fd.Offer(files) {
+		t.Fatal("expected Offer to return true")
+	}
+	s := snapshot()
+	if len(s) != 1 || s[0].Kind != "drag" || len(s[0].Files) != DragFilesMax {
+		t.Fatalf("unexpected drag message: %#v", s)
+	}
+	// URLs must be resolved lazily only when Ask is called.
+	if calls != 0 {
+		t.Fatalf("expected 0 lazy URL calls on Offer, got %d", calls)
+	}
+	if s[0].Files[0].File != "2.1" || s[0].Files[0].Name != "f0.txt" {
+		t.Fatalf("unexpected first file entry: %+v", s[0].Files[0])
+	}
+
+	// Ask resolves a known file URL.
+	fd.Ask(1, "2.1")
+	s = snapshot()
+	if calls != 1 {
+		t.Fatalf("expected 1 URL call, got %d", calls)
+	}
+	if len(s) != 2 || s[1].Kind != "download" || s[1].Ask != 1 || s[1].URL == nil || *s[1].URL != "http://127.0.0.1:4000/dl/0" {
+		t.Fatalf("unexpected download reply: %#v", s)
+	}
+
+	// Ask for unknown / stale drag id replies with nil URL and marshals `"url":null`.
+	fd.Ask(2, "1.1")
+	s = snapshot()
+	if len(s) != 3 || s[2].Kind != "download" || s[2].Ask != 2 || s[2].URL != nil {
+		t.Fatalf("expected nil URL for stale drag id, got %#v", s)
+	}
+	dragJSON, err := json.Marshal(s[0])
+	if err != nil || strings.Contains(string(dragJSON), `"url"`) {
+		t.Fatalf("expected drag JSON without url field, got %s (err=%v)", string(dragJSON), err)
+	}
+	dlNilJSON, err := json.Marshal(s[2])
+	if err != nil || !strings.Contains(string(dlNilJSON), `"url":null`) {
+		t.Fatalf("expected download JSON with explicit url:null, got %s (err=%v)", string(dlNilJSON), err)
+	}
+
+	// Failing URL provider replies with nil URL.
+	fd.Offer([]OfferedFile{{Name: "fail.txt", URL: func() (string, error) { return "", errors.New("revoked") }}})
+	fd.Ask(3, "3.1")
+	s = snapshot()
+	if len(s) != 5 || s[4].Kind != "download" || s[4].Ask != 3 || s[4].URL != nil {
+		t.Fatalf("expected nil URL on error, got %#v", s)
+	}
+
+	// Stop forgets current files and suppresses answers produced after Stop.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	fd.Offer([]OfferedFile{{Name: "slow.txt", URL: func() (string, error) {
+		close(entered)
+		<-release
+		return "http://127.0.0.1:4000/dl/slow", nil
+	}}})
+	before := len(snapshot())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fd.Ask(4, "4.1")
+	}()
+	<-entered
+	fd.Stop()
+	close(release)
+	<-done
+	if s := snapshot(); len(s) != before {
+		t.Fatalf("expected answer after Stop to be dropped, got %#v", s[before:])
+	}
+	fd.Ask(5, "4.1")
+	if s := snapshot(); len(s) != before+1 || s[before].URL != nil {
+		t.Fatalf("expected nil URL after Stop, got %#v", s[before:])
 	}
 }

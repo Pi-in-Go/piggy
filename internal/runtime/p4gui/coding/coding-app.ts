@@ -2,16 +2,22 @@
 // Full Coding App frame: collapsible left rail + drawer (narrow), RailFoot, MainHeader / FocusHeader,
 // StartComposer, SessionArea (with SessionStrip, SessionHere, SessionThings), and SettingsRoute view.
 
+import { renderAddViewButton } from "./add-view.ts";
 import { clearEl, createIcon, el, iconButton } from "./dom.ts";
 import { renderFocusHeader } from "./focus-header.ts";
+import { createInboxStore, renderInboxView } from "./inbox-view.ts";
 import { renderMainHeader } from "./main-header.ts";
 import { createRailStore, ROOT_ID } from "./rail-data.ts";
 import { renderRailDialog } from "./rail-dialogs.ts";
 import { renderRailFoot } from "./rail-foot.ts";
+import { renderRailNewIcon } from "./rail-new.ts";
+import { renderRailSearchIcon } from "./rail-search.ts";
 import { renderRailView } from "./rail-view.ts";
 import { renderSessionArea } from "./session-area.ts";
 import { renderSessionHere } from "./session-here.ts";
+import { createSessionSettingsStore, renderSessionSettings, type SessionSettingsStore } from "./session-settings.ts";
 import { TRANSCRIPT_PANE_ID } from "./session-strip.ts";
+import { createSessionTabsModel } from "./session-tabs.ts";
 import { renderSessionThings } from "./session-things.ts";
 import { createSettingsRoute, renderSettingsView } from "./settings-route.ts";
 import { renderStartComposer } from "./start-composer.ts";
@@ -51,15 +57,34 @@ export function mountCodingApp(
   let route: CodingRoute = opts.initialRoute || { kind: "main" };
   let activeFocus: CodingFocusTarget | null = null;
   let focusBeforeSettings: CodingFocusTarget | null | undefined = undefined;
-  let focusedPane = TRANSCRIPT_PANE_ID;
-  const openSidePanes: string[] = [];
-  const unseenPanes = new Set<string>();
+  let focusBeforeInbox: CodingFocusTarget | null | undefined = undefined;
   let activeDialog: RailDialog | null = null;
+  let searchOpen = false;
+  let filterQuery = "";
+  let sessionSettingsStore: SessionSettingsStore | null = null;
+  let sessionSettingsKey = "";
 
   const rootEl = el("div", {
     className: "pgc-app",
     dataset: { codingApp: "" },
   });
+
+  const tabs = createSessionTabsModel({
+    onChange: () => render(),
+  });
+
+  const inboxStore = createInboxStore(shell, () => render());
+
+  const ensureSessionSettingsStore = (workspace: string, cwd: string): SessionSettingsStore => {
+    const key = `${workspace}::${cwd}`;
+    if (!sessionSettingsStore || sessionSettingsKey !== key) {
+      sessionSettingsStore?.dispose();
+      sessionSettingsKey = key;
+      sessionSettingsStore = createSessionSettingsStore(shell, { workspace, cwd }, () => render());
+      void sessionSettingsStore.load();
+    }
+    return sessionSettingsStore;
+  };
 
   const setDialog = (dlg: RailDialog | null) => {
     activeDialog = dlg;
@@ -67,22 +92,11 @@ export function mountCodingApp(
   };
 
   const openPane = (paneId: string) => {
-    if (!openSidePanes.includes(paneId)) {
-      openSidePanes.push(paneId);
-    }
-    focusedPane = paneId;
-    unseenPanes.delete(paneId);
-    render();
+    tabs.open({ kind: "part", part: paneId });
   };
 
   const closePane = (paneId: string) => {
-    const idx = openSidePanes.indexOf(paneId);
-    if (idx >= 0) openSidePanes.splice(idx, 1);
-    if (focusedPane === paneId) {
-      focusedPane = openSidePanes[openSidePanes.length - 1] || TRANSCRIPT_PANE_ID;
-    }
-    unseenPanes.delete(paneId);
-    render();
+    tabs.close(paneId);
   };
 
   const store = createRailStore(shell, {
@@ -206,8 +220,15 @@ export function mountCodingApp(
     return b;
   };
 
-  const buildSidePaneNode = (paneId: string): HTMLElement => {
+  const buildSidePaneNode = (paneId: string, sessionId = "", sessionCwd = ""): HTMLElement => {
     const st = shell.getState?.() || {};
+    if (paneId === "side:settings") {
+      const sStore = ensureSessionSettingsStore(sessionId || ROOT_ID, sessionCwd || st.cwd || "");
+      return renderSessionSettings({
+        store: sStore,
+        onClose: () => closePane("side:settings"),
+      });
+    }
     const wrap = el("div", { className: "pgc-side-content", dataset: { codingSideContent: paneId } });
     if (paneId === "side:files") {
       const files: string[] = Array.isArray(st.workspaceFiles) ? st.workspaceFiles : [];
@@ -318,6 +339,55 @@ export function mountCodingApp(
       return main;
     }
 
+    // 1b. Inbox route
+    if (route.kind === "inbox") {
+      main.appendChild(
+        renderMainHeader({
+          mark: "inbox",
+          name: MSG.inbox,
+          gear: "none",
+          settings,
+          narrow,
+          onOpenRail: openRailDrawer,
+        })
+      );
+      main.appendChild(
+        el("div", {
+          className: "pgc-inset pgc-inset-inbox",
+          children: [
+            renderInboxView({
+              store: inboxStore,
+              narrow,
+              onBack: () => {
+                if (focusBeforeInbox !== undefined) {
+                  activeFocus = focusBeforeInbox;
+                  focusBeforeInbox = undefined;
+                }
+                route = { kind: "main" };
+                render();
+              },
+              onOpenSession: (id, title) => {
+                if (shell.selectDurableConversation) {
+                  void shell.selectDurableConversation(id);
+                }
+                activeFocus = {
+                  kind: "workspace",
+                  id,
+                  workspace: id,
+                  name: title || id,
+                  targetKind: "session",
+                  gear: "toggle",
+                };
+                route = { kind: "main" };
+                render();
+              },
+            }),
+          ],
+        })
+      );
+      return main;
+    }
+
     // 2. Start route or no focus
     if (route.kind === "start" || !target) {
       const startPlace = route.kind === "start" ? route.place : st.cwd || ROOT_ID;
@@ -395,6 +465,8 @@ export function mountCodingApp(
         })
       );
 
+      tabs.setThings({ kind: "ready", rows: thingsList });
+
       const panes: SessionPane[] = [
         {
           pane: TRANSCRIPT_PANE_ID,
@@ -403,32 +475,51 @@ export function mountCodingApp(
           closable: false,
           render: () => buildTranscriptPane(target.name),
         },
-        ...openSidePanes.map((paneId): SessionPane => {
+        ...tabs.openPanes.map((paneId): SessionPane => {
           const item = thingsList.find((t) => t.thing === paneId);
+          const entry = tabs.entries.find((e) => e.part === paneId);
+          const customTitle = tabs.getCustomTitle(paneId);
           return {
             pane: paneId,
-            title: item?.name || paneId.replace(/^side:/, ""),
-            icon: paneId === "side:diff" ? "diff" : paneId === "side:files" ? "files" : "thing",
+            title: customTitle || item?.name || entry?.title || paneId.replace(/^side:/, ""),
+            icon:
+              entry?.icon ||
+              (paneId === "side:diff"
+                ? "diff"
+                : paneId === "side:files"
+                  ? "files"
+                  : paneId === "side:settings"
+                    ? "settings"
+                    : "thing"),
             closable: true,
-            unseen: unseenPanes.has(paneId),
-            render: () => buildSidePaneNode(paneId),
+            unseen: tabs.unseen.has(paneId),
+            render: () => buildSidePaneNode(paneId, target.id, st.cwd || ""),
           };
         }),
       ];
 
+      const addControl = renderAddViewButton({
+        group: target.id,
+        entries: tabs.availableEntries(),
+        things: tabs.unopenedThings(),
+        narrow,
+        onAdd: (pick) => {
+          tabs.open(pick);
+        },
+      });
+
       main.appendChild(
         renderSessionArea({
           panes,
-          focused: focusedPane,
+          focused: tabs.focused,
           narrow,
           onFocus: (paneId) => {
-            focusedPane = paneId;
-            unseenPanes.delete(paneId);
-            render();
+            tabs.focus(paneId);
           },
           onClose: (paneId) => closePane(paneId),
-          onSeen: (paneId) => unseenPanes.delete(paneId),
+          onSeen: (paneId) => tabs.markSeen(paneId),
           stripEnd: narrow ? thingsBtn : null,
+          addControl,
         })
       );
       return main;
@@ -526,20 +617,92 @@ export function mountCodingApp(
     }
     aside.appendChild(head);
 
+    const toggleInbox = () => {
+      if (route.kind === "inbox") {
+        if (focusBeforeInbox !== undefined) {
+          activeFocus = focusBeforeInbox;
+          focusBeforeInbox = undefined;
+        }
+        route = { kind: "main" };
+      } else {
+        focusBeforeInbox = activeFocus;
+        route = { kind: "inbox" };
+        void inboxStore.load();
+      }
+      drawerOpen = false;
+      render();
+    };
+
+    const openNewStart = () => {
+      drawerOpen = false;
+      route = { kind: "start", place: shell.getState?.()?.cwd || ROOT_ID };
+      render();
+    };
+
+    const toggleSearch = () => {
+      if (collapsed && !narrow) {
+        collapsed = false;
+        searchOpen = true;
+      } else {
+        searchOpen = !searchOpen;
+        if (!searchOpen) filterQuery = "";
+      }
+      render();
+    };
+
     if (!collapsed || narrow) {
       const scroll = el("div", {
         className: "pgc-rail-scroll",
-        children: [renderRailView({ model: store.model, narrow, onDialog: setDialog })],
+        children: [
+          renderRailView({
+            model: store.model,
+            narrow,
+            filterQuery,
+            searchOpen,
+            onSearch: toggleSearch,
+            onFilterChange: (next) => {
+              filterQuery = next;
+              render();
+            },
+            onNewSession: openNewStart,
+            onDialog: setDialog,
+          }),
+        ],
       });
       aside.appendChild(scroll);
+    } else {
+      const compactTop = el("div", {
+        className: "pgc-compact-top",
+        dataset: { codingCompactTop: "" },
+      });
+      const newIcon = renderRailNewIcon({
+        model: store.model,
+        onPress: openNewStart,
+      });
+      if (newIcon) compactTop.appendChild(newIcon);
+      compactTop.appendChild(
+        renderRailSearchIcon({
+          active: searchOpen,
+          onPress: toggleSearch,
+        })
+      );
+      aside.appendChild(compactTop);
+      aside.appendChild(el("div", { className: "pgc-fill" }));
     }
 
+    const inboxState = inboxStore.getState();
     aside.appendChild(
       renderRailFoot({
         root: ROOT_ID,
         rootName: "Global",
         settingsOpen: route.kind === "settings" && (!activeFocus || activeFocus.id === ROOT_ID),
         compact: collapsed && !narrow,
+        inboxCount: inboxState.activeRows.length,
+        inboxOpen: route.kind === "inbox",
+        inboxDisabled: inboxState.authDenied,
+        things: store.model.things,
+        onOpenInbox: toggleInbox,
+        onChangeThings: (next) => store.model.setThings(next),
         onOpenSettings: () => {
           if (route.kind !== "settings") {
             focusBeforeSettings = activeFocus;
@@ -602,11 +765,17 @@ export function mountCodingApp(
   container.appendChild(rootEl);
   render();
   void store.loadAsync();
+  if (typeof shell.apiFetch === "function") {
+    void inboxStore.load();
+  }
 
   return {
     element: rootEl,
     setRoute(next: CodingRoute) {
       route = next;
+      if (next.kind === "inbox") {
+        void inboxStore.load();
+      }
       render();
     },
     setNarrow(next: boolean) {
@@ -618,6 +787,8 @@ export function mountCodingApp(
       return route;
     },
     dispose() {
+      inboxStore.dispose();
+      sessionSettingsStore?.dispose();
       store.dispose();
       rootEl.remove();
     },

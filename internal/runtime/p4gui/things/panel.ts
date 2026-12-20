@@ -15,7 +15,9 @@ import { RowHeading, RowList, RowNote, ValueRow } from "./rows.ts";
 import { TitleRow, WorkspaceTitle } from "./title-row.ts";
 import { openPickSheet, PickerShell } from "./picker-shell.ts";
 import { PrivateChoice, PrivateSwitch, WhyDisclosure } from "./privacy-share.ts";
-import { LinkRowView, OffersHold, openLinkSheet, openThingRowSheet } from "./sheets-and-links.ts";
+import { LinkRowView, OffersHold, openCreateInviteSheet, openLinkSheet, openThingRowSheet } from "./sheets-and-links.ts";
+import { openRowSheet } from "./row-sheet.ts";
+import { ActionRow } from "./rows.ts";
 import { AllGroupsRow, AllLinksRow, AllPeopleRow, PersonRow } from "./people.ts";
 import { AppCannotShowView, HostedViewPart, SettingsUp } from "./boundaries.ts";
 
@@ -35,6 +37,13 @@ export function ensureStylesheet(shell: ThingsShellLike): void {
   document.head.appendChild(link);
 }
 
+interface WhoMayMatrixLine {
+  partyKey: string;
+  party: ShareRow["party"];
+  name: string;
+  cells: Array<{ tick: string; local: "none" | "given" | "withheld"; effective: boolean }>;
+}
+
 interface ThingsWorkspaceSnapshot {
   workspace: string;
   name: string;
@@ -48,6 +57,8 @@ interface ThingsWorkspaceSnapshot {
   here: ManagedRow[];
   above: ManagedRow[];
   shareRows: ShareRow[];
+  whoMayColumns: string[];
+  whoMayLines: WhoMayMatrixLine[];
   links: LinkRow[];
   people: PiPersonRow[];
   groups: PiGroupRow[];
@@ -95,6 +106,24 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
   const here = normalizeManagedRows(managed?.here, null);
   const above = normalizeManagedRows(managed?.above, managed?.parent ?? "above");
 
+  const whoMayColumns: string[] = Array.isArray(whoMay?.columns)
+    ? whoMay.columns.map((c: any) => String(c?.tick ?? c ?? "")).filter(Boolean)
+    : [];
+  const whoMayLines: WhoMayMatrixLine[] = Array.isArray(whoMay?.lines)
+    ? whoMay.lines.map((ln: any) => ({
+        partyKey: String(ln.partyKey ?? ln.name ?? ""),
+        party: ln.party ?? { kind: "person", person: String(ln.partyKey ?? "") },
+        name: String(ln.name ?? ln.partyKey ?? "Unknown"),
+        cells: Array.isArray(ln.cells)
+          ? ln.cells.map((c: any) => ({
+              tick: String(c.tick ?? ""),
+              local: (c.local === "given" || c.local === "withheld" ? c.local : "none") as "none" | "given" | "withheld",
+              effective: Boolean(c.effective),
+            }))
+          : [],
+      }))
+    : [];
+
   const shareRows: ShareRow[] = Array.isArray(whoMay?.rows)
     ? whoMay.rows.map((r: any) => ({
         partyKey: String(r.partyKey ?? r.key ?? r.name ?? ""),
@@ -107,7 +136,22 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
         inherited: Boolean(r.inherited ?? (r.from !== null && r.from !== undefined)),
         isOwner: Boolean(r.owner ?? r.isOwner),
       }))
-    : [];
+    : whoMayLines.map((ln) => {
+        const effCount = ln.cells.filter((c) => c.effective).length;
+        const derivedRole: ShareRow["role"] =
+          effCount === 0 ? "none" : effCount >= whoMayColumns.length && whoMayColumns.length > 0 ? "admin" : "editor";
+        return {
+          partyKey: ln.partyKey,
+          party: ln.party,
+          name: ln.name,
+          role: derivedRole,
+          set: derivedRole,
+          from: null,
+          by: { kind: "system", reason: "owner" },
+          inherited: false,
+          isOwner: false,
+        };
+      });
 
   const linksRaw = Array.isArray(invitesSnap?.invites)
     ? invitesSnap.invites
@@ -118,12 +162,12 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
     invite: String(inv.id ?? inv.invite ?? ""),
     note: inv.note ? String(inv.note) : undefined,
     target: inv.target?.name ? { name: String(inv.target.name) } : null,
-    role: (inv.role ?? "viewer") as LinkRow["role"],
-    uses: inv.uses === "unlimited" ? "unlimited" : Number(inv.maxUses ?? inv.uses ?? 1),
-    used: Number(inv.used ?? 0),
+    role: (inv.role === "member" ? "editor" : inv.role === "guest" ? "viewer" : (inv.role ?? "viewer")) as LinkRow["role"],
+    uses: inv.uses === "unlimited" || inv.several === true ? "unlimited" : Number(inv.maxUses ?? inv.uses ?? 1),
+    used: Number(inv.used ?? (inv.redeemedBy ? 1 : 0)),
     expiresAt: Number(inv.expiresAt ?? Date.now() + 86400000),
-    by: inv.by ?? { kind: "system", reason: "owner" },
-    group: inv.group?.name ? { group: inv.group.group, name: String(inv.group.name) } : null,
+    by: inv.by && typeof inv.by === "object" ? inv.by : { kind: "system", reason: "owner" },
+    group: inv.group && typeof inv.group === "object" && inv.group.name ? { group: inv.group.group, name: String(inv.group.name) } : null,
     people: Array.isArray(inv.people) ? inv.people : [],
   }));
 
@@ -180,6 +224,8 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
     here,
     above,
     shareRows,
+    whoMayColumns,
+    whoMayLines,
     links,
     people,
     groups,
@@ -381,6 +427,77 @@ export function mountThingsPanel(elRoot: HTMLElement, shell: ThingsShellLike): (
     });
     if (priv) sections.push(priv);
 
+    const openShareRowSheet = (sr: ShareRow) => {
+      const line = snap.whoMayLines.find((ln) => ln.partyKey === sr.partyKey);
+      openRowSheet({
+        icon: "◈",
+        title: sr.name,
+        line: `Access in ${snap.name}`,
+        data: { "data-things-share-sheet": sr.partyKey },
+        onClose: () => {},
+        body: ({ close }) => {
+          const rows: HTMLLIElement[] = [];
+          if (line && line.cells.length > 0 && snap.canManage) {
+            for (const cell of line.cells) {
+              const nextValue = cell.local === "given" ? "withheld" : cell.local === "withheld" ? "none" : "given";
+              rows.push(
+                ValueRow({
+                  label: cell.tick,
+                  value: cell.effective ? `${cell.local} (on)` : `${cell.local} (off)`,
+                  data: { "data-things-tick-row": cell.tick },
+                  onChoose: async () => {
+                    await shell.apiFetch("/api/things/who-may", {
+                      method: "PUT",
+                      body: JSON.stringify({
+                        workspace: snap.workspace,
+                        thing: snap.workspace,
+                        party: sr.party,
+                        tick: cell.tick,
+                        value: nextValue,
+                      }),
+                    });
+                    close();
+                    void loadAndRender();
+                  },
+                })
+              );
+            }
+          }
+          if (snap.canManage) {
+            rows.push(
+              ActionRow({
+                label: "Hide in this place",
+                data: { "data-things-share-hide": sr.partyKey },
+                onChoose: async () => {
+                  await shell.apiFetch("/api/things/people", {
+                    method: "PATCH",
+                    body: JSON.stringify({ workspace: snap.workspace, hideParty: sr.party, shown: false }),
+                  });
+                  close();
+                  void loadAndRender();
+                },
+              })
+            );
+            rows.push(
+              ActionRow({
+                label: "Show in this place",
+                data: { "data-things-share-show": sr.partyKey },
+                onChoose: async () => {
+                  await shell.apiFetch("/api/things/people", {
+                    method: "PATCH",
+                    body: JSON.stringify({ workspace: snap.workspace, hideParty: sr.party, shown: true }),
+                  });
+                  close();
+                  void loadAndRender();
+                },
+              })
+            );
+          }
+          return RowList({ children: rows });
+        },
+      });
+    };
+
     if (snap.shareRows.length > 0) {
       sections.push(
         RowList({
@@ -389,11 +506,41 @@ export function mountThingsPanel(elRoot: HTMLElement, shell: ThingsShellLike): (
               label: sr.name,
               value: sr.role,
               data: { "data-things-share-row": sr.partyKey },
+              onChoose: snap.canManage ? () => openShareRowSheet(sr) : undefined,
               control: WhyDisclosure({ row: sr, placeName: snap.parentName || undefined }),
             })
           ),
         })
       );
+    }
+
+    if (snap.canManage) {
+      const inviteBtn = el("button", {
+        className: "pt-btn",
+        type: "button",
+        text: "+ New invite link",
+        data: { "data-things-invite-new": "" },
+      });
+      inviteBtn.addEventListener("click", () => {
+        openCreateInviteSheet({
+          placeName: snap.name,
+          onCreate: async ({ role, uses, note }) => {
+            const res = await shell.apiFetch<any>("/api/things/invites", {
+              method: "POST",
+              body: JSON.stringify({
+                workspace: snap.workspace,
+                role,
+                uses,
+                note,
+              }),
+            });
+            void loadAndRender();
+            return { url: String(res?.url ?? ""), note: res?.note ? String(res.note) : undefined };
+          },
+          onClose: () => {},
+        });
+      });
+      sections.push(el("div", { className: "pt-bar" }, inviteBtn));
     }
 
     if (snap.links.length > 0) {
@@ -440,7 +587,14 @@ export function mountThingsPanel(elRoot: HTMLElement, shell: ThingsShellLike): (
             },
           }),
           AllGroupsRow({ rows: snap.groups, piWorkspace: snap.workspace }),
-          AllLinksRow({ rows: snap.piLinks, canRevoke: snap.canManage }),
+          AllLinksRow({
+            rows: snap.piLinks,
+            canRevoke: snap.canManage,
+            onRevoke: async ({ invite }) => {
+              await shell.apiFetch(`/api/things/invites/${encodeURIComponent(invite)}`, { method: "DELETE" });
+              void loadAndRender();
+            },
+          }),
         ],
       })
     );

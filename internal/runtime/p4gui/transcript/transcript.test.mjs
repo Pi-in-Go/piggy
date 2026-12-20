@@ -5,7 +5,8 @@ import { createAttachDropZone } from "./attach-drop.ts";
 import { createAttacherRegistry } from "./attachers.ts";
 import { createComposerButtons } from "./composer-buttons.ts";
 import { createDetailPicker } from "./detail-picker.ts";
-import { createConversationFigures, sumUsageLedger } from "./figures.ts";
+import { contextSemanticClass, createConversationFigures, sumUsageLedger } from "./figures.ts";
+import { createMarkerSheet } from "./marker-sheet.ts";
 import { renderMarkerRow } from "./rows/marker-row.ts";
 import { renderNestedRow } from "./rows/nested-row.ts";
 import { renderResultsRow } from "./rows/results-row.ts";
@@ -18,7 +19,7 @@ import { createSessionComposer } from "./session-composer.ts";
 import { createSessionView, chatMessagesToRows, formatSessionRoute, parseSessionRoute } from "./session-view.ts";
 import { createTimelineRoot } from "./stand-ins/timeline.ts";
 import { createStepsView } from "./steps-view.ts";
-import { ATTACH_MAX, safeUrl } from "./types.ts";
+import { ATTACH_MAX, formatCostFigure, safeUrl } from "./types.ts";
 import { createUploadNotices } from "./upload-notices.ts";
 import { createRevealsTracker, mountWrittenIn } from "./written-in.ts";
 
@@ -328,7 +329,7 @@ describe("detail-picker & figures", () => {
 		});
 		expect(figs.el.textContent).toContain("10K/128K");
 		expect(figs.el.textContent).toContain("CH 80%");
-		expect(figs.el.textContent).toContain("<$1");
+		expect(figs.el.textContent).toContain("$0.35");
 
 		const ctxBtn = figs.el.querySelector('[data-figure="context"]');
 		const ctxPop = figs.el.querySelector('[data-figure-detail="context"]');
@@ -702,9 +703,15 @@ describe("session-view & written-in", () => {
 		expect(listeners.size).toBe(0);
 	});
 
-	test("safeUrl and script-detail block protocol-relative and javascript URLs", () => {
+	test("safeUrl and script-detail block protocol-relative, backslash, control chars, and javascript URLs", () => {
 		expect(safeUrl("//evil.com/x")).toBeNull();
+		expect(safeUrl("/\\evil.com/x")).toBeNull();
+		expect(safeUrl("https://ok.com\npath")).toBeNull();
+		expect(safeUrl("java\tscript:alert(1)")).toBeNull();
 		expect(safeUrl("javascript:alert(1)")).toBeNull();
+		expect(safeUrl("data:text/html,<script>alert(1)</script>")).toBeNull();
+		expect(safeUrl("mailto:test@example.com")).toBeNull();
+		expect(safeUrl("https://example.com/docs")).toBe("https://example.com/docs");
 		expect(safeUrl("/plugins/@piggy/gui-transcript/assets/ok.png")).toBe("/plugins/@piggy/gui-transcript/assets/ok.png");
 		const detail = renderScriptDetail({
 			call: {
@@ -714,6 +721,7 @@ describe("session-view & written-in", () => {
 				status: "done",
 				images: [
 					{ src: "//evil.com/tracker.png", alt: "bad-proto-rel" },
+					{ src: "/\\evil.com/tracker.png", alt: "bad-backslash" },
 					{ src: "javascript:alert(1)", alt: "bad-js" },
 					{ src: "/assets/safe.png", alt: "ok" },
 				],
@@ -722,5 +730,269 @@ describe("session-view & written-in", () => {
 		const imgs = detail.querySelectorAll("img");
 		expect(imgs.length).toBe(1);
 		expect(imgs[0].getAttribute("src")).toBe("/assets/safe.png");
+	});
+});
+
+describe("post-v1.10.0 UX upgrades", () => {
+	test("figures applies semantic context meter CSS classes without inline styles", () => {
+		expect(contextSemanticClass(undefined)).toBe("pg-tr-ctx-neutral");
+		expect(contextSemanticClass(0.799)).toBe("pg-tr-ctx-neutral");
+		expect(contextSemanticClass(0.8)).toBe("pg-tr-ctx-warning");
+		expect(contextSemanticClass(0.949)).toBe("pg-tr-ctx-warning");
+		expect(contextSemanticClass(0.95)).toBe("pg-tr-ctx-negative");
+
+		const figs = createConversationFigures({ context: 50000, contextWindow: 100000 });
+		let meter = figs.el.querySelector("meter");
+		expect(meter.classList.contains("pg-tr-ctx-neutral")).toBe(true);
+		expect(meter.getAttribute("style")).toBeNull();
+
+		figs.update({ context: 82000, contextWindow: 100000 });
+		meter = figs.el.querySelector("meter");
+		expect(meter.classList.contains("pg-tr-ctx-warning")).toBe(true);
+		expect(meter.dataset.semantic).toBe("warning");
+		expect(meter.getAttribute("style")).toBeNull();
+
+		figs.update({ context: 96000, contextWindow: 100000 });
+		meter = figs.el.querySelector("meter");
+		expect(meter.classList.contains("pg-tr-ctx-negative")).toBe(true);
+		expect(meter.dataset.semantic).toBe("negative");
+		expect(meter.getAttribute("style")).toBeNull();
+	});
+
+	test("formatCostFigure shows cents precision below $100 and switches cleanly above", () => {
+		expect(formatCostFigure(0)).toBe("$0.00");
+		expect(formatCostFigure(0.009)).toBe("<$0.01");
+		expect(formatCostFigure(0.01)).toBe("$0.01");
+		expect(formatCostFigure(0.031)).toBe("$0.03");
+		expect(formatCostFigure(12.34)).toBe("$12.34");
+		expect(formatCostFigure(12.4)).toBe("$12.40");
+		expect(formatCostFigure(99.994)).toBe("$99.99");
+		expect(formatCostFigure(99.995)).toBe("$100");
+		expect(formatCostFigure(100.4)).toBe("$100");
+		expect(formatCostFigure(999.5)).toBe("$1,000");
+		expect(formatCostFigure(1000)).toBe("$1K");
+		expect(formatCostFigure(1234)).toBe("$1.2K");
+	});
+
+	test("figures folds window size and cache hit detail into Context popover on narrow viewports", () => {
+		const usage = {
+			input: 1000,
+			output: 400,
+			cacheRead: 9000,
+			cacheWrite: 0,
+			cost: { input: 0.2, output: 0.3, cacheRead: 0.04, cacheWrite: 0, total: 12.34 },
+		};
+		const figs = createConversationFigures({
+			context: 10000,
+			contextWindow: 128000,
+			last: usage,
+			spent: usage,
+			narrow: true,
+		});
+		expect(figs.el.querySelector("[data-ctx-size]").hidden).toBe(true);
+		expect(figs.el.querySelector('[data-figure-wrap="cache"]').hidden).toBe(true);
+		expect(figs.el.textContent).toContain("$12.34");
+
+		const ctxBtn = figs.el.querySelector('[data-figure="context"]');
+		const ctxPop = figs.el.querySelector('[data-figure-detail="context"]');
+		ctxBtn.click();
+		const folded = ctxPop.querySelector("[data-folded-cache]");
+		expect(folded).not.toBeNull();
+		expect(folded.textContent).toContain("Cache hit rate, last request");
+		expect(folded.textContent).toContain("90%");
+		expect(folded.querySelector("h3").className).toBe("pg-tr-figure-heading");
+
+		// Wide mode does not duplicate cache detail in context popover
+		figs.update({ context: 10000, contextWindow: 128000, last: usage, spent: usage, narrow: false });
+		expect(figs.el.querySelector("[data-ctx-size]").hidden).toBe(false);
+		expect(figs.el.querySelector('[data-figure-wrap="cache"]').hidden).toBe(false);
+		figs.el.querySelector('[data-figure="context"]').click();
+		expect(figs.el.querySelector('[data-figure-detail="context"]').querySelector("[data-folded-cache]")).toBeNull();
+	});
+
+	test("queued message renders inline Edit & Cancel directly under bubble, handles restore, gone, and 401/403", async () => {
+		const calls = { edit: [], cancel: [] };
+		let cancelMode = "ok";
+		const sv = createSessionView({
+			session: "sess-q",
+			conversation: "conv-q",
+			rows: [
+				{ kind: "user", key: "u1", entry: { id: "u1", role: "user", text: "first" } },
+			],
+			queued: [
+				{ id: "q1", text: "check edge cases", mode: "steer" },
+				{ id: "q2", text: "then update docs", mode: "followUp" },
+			],
+			onEditQueued: async (item) => {
+				calls.edit.push(item);
+			},
+			onCancelQueued: async (item) => {
+				calls.cancel.push(item);
+				if (cancelMode === "gone") return "gone";
+				if (cancelMode === "401") {
+					const err = new Error("Unauthorized");
+					err.status = 401;
+					throw err;
+				}
+			},
+		});
+
+		const qRows = sv.el.querySelectorAll("[data-transcript-queued]");
+		expect(qRows.length).toBe(2);
+		const firstRow = qRows[0];
+		expect(firstRow.querySelector(".pg-tr-queued-bubble")).not.toBeNull();
+		expect(firstRow.querySelector("[data-transcript-note]").textContent).toBe("Queued (steer)");
+		const actions = firstRow.querySelector("[data-transcript-actions]");
+		expect(actions).not.toBeNull();
+		expect(actions.querySelector('[data-transcript-action="edit"]').textContent).toBe("Edit");
+		expect(actions.querySelector('[data-transcript-action="cancel"]').textContent).toBe("Cancel");
+
+		// Edit puts text back in composer before any existing draft
+		sv.composer.textarea.value = "existing draft";
+		actions.querySelector('[data-transcript-action="edit"]').click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(calls.edit.map((q) => q.id)).toEqual(["q1"]);
+		expect(sv.getQueued().map((q) => q.id)).toEqual(["q2"]);
+		expect(sv.composer.getValue()).toBe("check edge cases\nexisting draft");
+
+		// Gone response shows warning notice and removes stale queued item
+		cancelMode = "gone";
+		sv.el.querySelector('[data-transcript-action="cancel"]').click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(sv.getQueued().length).toBe(0);
+		expect(sv.composer.el.querySelector('[role="alert"]').textContent).toContain("no longer queued");
+
+		// 401 fails closed: clears queued list, disables composer, shows role="alert"
+		sv.setQueued([{ id: "q3", text: "sensitive follow-up", mode: "followUp" }]);
+		cancelMode = "401";
+		sv.el.querySelector('[data-transcript-action="cancel"]').click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(sv.getQueued().length).toBe(0);
+		expect(sv.composer.textarea.disabled).toBe(true);
+		expect(sv.el.querySelector('[role="alert"]').textContent).toContain("can't read");
+		sv.dispose();
+	});
+
+	test("marker-sheet renders compaction/handoff notes via strict DOM, handles Escape, retry, and fail-closed 403", async () => {
+		let mode = "ok";
+		let deniedCalls = 0;
+		const sheet = createMarkerSheet({
+			loadText: async (target) => {
+				if (mode === "fail") throw new Error("temporary failure");
+				if (mode === "403") {
+					const err = new Error("Forbidden");
+					err.status = 403;
+					throw err;
+				}
+				return `### Summary for ${target.entryId}\n\nCheck [safe](https://example.com) and [bad](javascript:alert(1))`;
+			},
+			onAuthDenied: () => {
+				deniedCalls++;
+			},
+		});
+
+		const trigger = document.createElement("button");
+		let focusedTrigger = false;
+		trigger.focus = () => {
+			focusedTrigger = true;
+		};
+
+		await sheet.open({ kind: "compaction", entryId: 42 }, trigger);
+		expect(sheet.isOpen()).toBe(true);
+		expect(sheet.el.querySelector("[data-marker-sheet-title]").textContent).toBe("Compaction summary");
+		expect(sheet.el.querySelector("[data-marker-sheet-badge]").textContent).toBe("Summary #42");
+		const links = sheet.el.querySelectorAll("a");
+		expect(links.length).toBe(1);
+		expect(links[0].getAttribute("href")).toBe("https://example.com");
+
+		// Escape closes and restores focus
+		const esc = new Event("keydown", { cancelable: true, bubbles: true });
+		esc.key = "Escape";
+		sheet.el.dispatchEvent(esc);
+		expect(sheet.isOpen()).toBe(false);
+		expect(focusedTrigger).toBe(true);
+
+		// Temporary failure offers Retry
+		mode = "fail";
+		await sheet.open({ kind: "handoff", entryId: 7 });
+		expect(sheet.el.querySelector("[data-marker-sheet-title]").textContent).toBe("Handoff note");
+		expect(sheet.el.querySelector("[data-marker-sheet-badge]").textContent).toBe("Handoff #7");
+		expect(sheet.el.querySelector('[role="alert"]').textContent).toContain("temporary failure");
+		expect(sheet.el.querySelector("[data-marker-sheet-retry]")).not.toBeNull();
+
+		// Retry succeeds
+		mode = "ok";
+		sheet.el.querySelector("[data-marker-sheet-retry]").click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(sheet.el.textContent).toContain("Summary for 7");
+
+		// 403 fails closed: clears content, shows alert, hides Retry
+		mode = "403";
+		await sheet.open({ kind: "compaction", entryId: 9 });
+		expect(deniedCalls).toBe(1);
+		expect(sheet.el.querySelector('[role="alert"]').textContent).toContain("can't read");
+		expect(sheet.el.querySelector("[data-marker-sheet-retry]")).toBeNull();
+		expect(sheet.el.querySelector("[data-answer-markdown]")).toBeNull();
+
+		// Interactive settled marker row opens sheet through session-view
+		const sv = createSessionView({
+			session: "sess-m",
+			conversation: "conv-m",
+			rows: [
+				{
+					kind: "marker",
+					key: "cmp-1",
+					marks: "compacted",
+					active: false,
+					entryId: 12,
+					summary: "Saved 80% of context tokens.",
+				},
+			],
+		});
+		const openBtn = sv.el.querySelector('[data-marker-open="compaction"]');
+		expect(openBtn).not.toBeNull();
+		openBtn.click();
+		await Promise.resolve();
+		expect(sv.markerSheet.isOpen()).toBe(true);
+		expect(sv.markerSheet.el.textContent).toContain("Saved 80% of context tokens.");
+		sv.dispose();
+		sheet.dispose();
+	});
+
+	test("AnswerFoot, ComposerFooterView, and plain-DOM scroll-anchored fade wrappers render cleanly", () => {
+		const sv = createSessionView({
+			session: "sess-f",
+			conversation: "conv-f",
+			rows: [
+				{
+					kind: "answer",
+					key: "a1",
+					entry: { id: "a1", role: "assistant", text: "Done.", answeredAt: Date.UTC(2026, 0, 1, 12, 5) },
+					final: true,
+					alone: false,
+				},
+			],
+		});
+		expect(sv.el.querySelector(".pg-tr-list-wrap")).not.toBeNull();
+		expect(sv.el.querySelector(".pg-tr-fade-top")).not.toBeNull();
+		const fadeBottom = sv.el.querySelector(".pg-tr-fade-bottom");
+		expect(fadeBottom).not.toBeNull();
+		expect(fadeBottom.classList.contains("pg-tr-share-fade")).toBe(true);
+		expect(sv.el.querySelector("[data-transcript-to-end]")).not.toBeNull();
+
+		const foot = sv.el.querySelector("[data-transcript-answer-foot]");
+		expect(foot).not.toBeNull();
+		expect(foot.querySelector(".pg-tr-answer-actions")).not.toBeNull();
+		expect(foot.querySelector("[data-answer-time]")).not.toBeNull();
+
+		const compFooter = sv.composer.el.querySelector("[data-composer-footer]");
+		expect(compFooter).not.toBeNull();
+		expect(compFooter.querySelector(".pg-tr-composer-pickers")).not.toBeNull();
+		expect(compFooter.querySelector(".pg-tr-composer-details")).not.toBeNull();
+		sv.dispose();
 	});
 });

@@ -178,6 +178,31 @@ export interface PromptContextData {
   readonly skippedSkills?: readonly SkippedSkillEntry[];
   readonly skippedSkillCount?: number;
   readonly templates: readonly TemplateEntry[];
+  readonly lockedSwitches?: Partial<Record<AgentsSourceKind | PromptSourceKind, boolean>>;
+  readonly lockReason?: string;
+}
+
+export interface WorkspacePromptSourcesResponse {
+  readonly cwd: string;
+  readonly agentsFiles: ReadonlyArray<{ readonly name: string; readonly path: string; readonly source: string; readonly bytes: number }>;
+  readonly skills: ReadonlyArray<{ readonly name: string; readonly description: string; readonly path: string; readonly source: string; readonly disableModelInvocation?: boolean }>;
+  readonly templates: ReadonlyArray<{ readonly name: string; readonly description?: string; readonly argumentHint?: string; readonly path: string; readonly source: string }>;
+  readonly counts: Readonly<Record<string, number>>;
+}
+
+export interface PreferencesDocResponse {
+  readonly version: number;
+  readonly theme: "system" | "light" | "dark";
+  readonly density: "comfortable" | "compact";
+  readonly locale: "en" | "de" | "system";
+  readonly notifications: {
+    readonly desktop: boolean;
+    readonly sound: boolean;
+    readonly onComplete: boolean;
+    readonly onApproval: boolean;
+    readonly onError: boolean;
+  };
+  readonly updatedAt?: string;
 }
 
 export type PlaceLocation =
@@ -251,19 +276,42 @@ export function baseNameOf(path: string): string {
 // ---------------------------------------------------------------------------
 
 export function isSafeMediaOrLinkUrl(raw: string, allowBlob = false): boolean {
-  const trimmed = String(raw ?? "").trim();
+  const rawStr = String(raw ?? "");
+  // Reject ASCII control characters (CR/LF/NUL/tabs/etc.) before trimming
+  if (/[\u0000-\u001f\u007f]/.test(rawStr)) return false;
+  const trimmed = rawStr.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) return true;
-  if (allowBlob && trimmed.startsWith("blob:")) return true;
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return false;
+    try {
+      const parsed = new URL(trimmed, "https://piggy.invalid");
+      return parsed.origin === "https://piggy.invalid";
+    } catch {
+      return false;
+    }
+  }
+  const lower = trimmed.toLowerCase();
+  if (allowBlob && lower.startsWith("blob:")) {
+    // Allow only blob: backed by http(s) or opaque null origin, never javascript:/data:/vbscript:.
+    return /^blob:(?:https?:\/\/[^/\s\\]+|null)\/[^\s\\]*$/i.test(trimmed);
+  }
   try {
-    const parsed = new URL(trimmed, "https://piggy.invalid");
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    if (lower.startsWith("http://") || lower.startsWith("https://")) {
+      const parsed = new URL(trimmed);
       return parsed.protocol === "http:" || parsed.protocol === "https:";
     }
     return false;
   } catch {
     return false;
   }
+}
+
+export function isAuthOrForbiddenError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status = (err as { status?: number }).status;
+  if (status === 400 || status === 401 || status === 403) return true;
+  const msg = err instanceof Error ? err.message : String((err as { message?: unknown }).message ?? "");
+  return /\b(400|401|403|unauthorized|forbidden|not accessible|escapes workspace|\.git)\b/i.test(msg);
 }
 
 export function workspaceDownloadUrl(relPath: string, cwd?: string): string {

@@ -28,6 +28,18 @@ const (
 
 	// TitleMax is the maximum code-point length of a route title.
 	TitleMax = 256
+
+	// DragFilesMax is the maximum number of files one drag offers the host.
+	DragFilesMax = 100
+
+	// MaxFileID is the maximum code-point length of a dragged file's opaque ID.
+	MaxFileID = 64
+
+	// MaxFileName is the maximum code-point length of a dragged file's name.
+	MaxFileName = 255
+
+	// MaxDownloadURL is the maximum code-point length of a download URL answer.
+	MaxDownloadURL = 8_192
 )
 
 // Rect is a rectangle in the viewport.
@@ -69,10 +81,11 @@ type Region struct {
 // and an optional link base (Radius only).
 // Upstream: apps/p4/plugins/host-bridge/spec/schemas.ts (`Values`).
 type Values struct {
-	Insets       Insets   `json:"insets"`
-	TitlebarArea Rect     `json:"titlebarArea"`
-	Regions      []Region `json:"regions"`
-	LinkBase     *string  `json:"linkBase,omitempty"`
+	Insets                 Insets   `json:"insets"`
+	TitlebarArea           Rect     `json:"titlebarArea"`
+	TitlebarAreaInsetRight *float64 `json:"titlebarAreaInsetRight,omitempty"`
+	Regions                []Region `json:"regions"`
+	LinkBase               *string  `json:"linkBase,omitempty"`
 }
 
 // Appearance is the page's light or dark preference.
@@ -109,10 +122,18 @@ func IsValidRouteEntry(e string) bool {
 type Capability string
 
 const (
-	CapabilityPointer Capability = "pointer"
-	CapabilityRoute   Capability = "route"
-	CapabilitySignIn  Capability = "signIn"
+	CapabilityPointer  Capability = "pointer"
+	CapabilityRoute    Capability = "route"
+	CapabilitySignIn   Capability = "signIn"
+	CapabilityFileDrag Capability = "fileDrag"
 )
+
+// DragFile identifies a single file offered by the page during a drag starting in the document.
+// Upstream: apps/p4/plugins/host-bridge/spec/schemas.ts (`PageMessage` `drag.files[i]`).
+type DragFile struct {
+	File string `json:"file"`
+	Name string `json:"name"`
+}
 
 // HostMessage is a message sent from the host to the page.
 // Upstream: apps/p4/plugins/host-bridge/spec/schemas.ts (`HostMessage`).
@@ -126,6 +147,7 @@ type HostMessage struct {
 	At           *Point     `json:"at,omitempty"`
 	Key          string     `json:"key,omitempty"`
 	Entry        RouteEntry `json:"entry,omitempty"`
+	File         string     `json:"file,omitempty"`
 }
 
 // PageMessage is a message sent from the page to the host.
@@ -141,6 +163,8 @@ type PageMessage struct {
 	Key        string     `json:"key,omitempty"`
 	Title      string     `json:"title,omitempty"`
 	Entry      RouteEntry `json:"entry,omitempty"`
+	Files      []DragFile `json:"files,omitempty"`
+	URL        *string    `json:"url,omitempty"`
 }
 
 // ReadingKind describes how a side takes a message sent by the other side.
@@ -168,6 +192,9 @@ var hostKinds = map[string]bool{
 	"values":   true,
 	"pointer":  true,
 	"navigate": true,
+	"download": true,
+	"over":     true,
+	"drop":     true,
 }
 
 var pageKinds = map[string]bool{
@@ -178,6 +205,26 @@ var pageKinds = map[string]bool{
 	"pointer":    true,
 	"route":      true,
 	"signedOut":  true,
+	"drag":       true,
+	"download":   true,
+}
+
+// IsValidFileName reports whether name is a safe dragged file name: 1 to 255 code points, no `/` or
+// NUL byte, and never `.` or `..`.
+// Upstream: apps/p4/plugins/host-bridge/spec/schemas.ts (`FileName`).
+func IsValidFileName(name string) bool {
+	if _, ok := parseBoundedString(name, 1, MaxFileName); !ok {
+		return false
+	}
+	if name == "." || name == ".." {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] == '/' || name[i] == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // IsRouteKey reports whether key is a route of the page's own that a host may name: a plain
@@ -241,7 +288,7 @@ func ReadHostMessage(value any) Reading[HostMessage] {
 		}
 		seq, ok := parseSequence(m["sequence"])
 		if !ok {
-			return Reading[HostMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [0, 2^53 - 1]"}
+			return Reading[HostMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [1, 2^53 - 1]"}
 		}
 		vals, why := parseValues(m["values"], "/values")
 		if why != "" {
@@ -264,7 +311,7 @@ func ReadHostMessage(value any) Reading[HostMessage] {
 		}
 		seq, ok := parseSequence(m["sequence"])
 		if !ok {
-			return Reading[HostMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [0, 2^53 - 1]"}
+			return Reading[HostMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [1, 2^53 - 1]"}
 		}
 		vals, why := parseValues(m["values"], "/values")
 		if why != "" {
@@ -282,7 +329,7 @@ func ReadHostMessage(value any) Reading[HostMessage] {
 		}
 		ask, ok := parseSequence(m["ask"])
 		if !ok {
-			return Reading[HostMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [0, 2^53 - 1]"}
+			return Reading[HostMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [1, 2^53 - 1]"}
 		}
 		atRaw := m["at"]
 		if atRaw != nil {
@@ -308,6 +355,43 @@ func ReadHostMessage(value any) Reading[HostMessage] {
 		}
 		msg.Key = key
 		msg.Entry = RouteEntry(entry)
+
+	case "download":
+		if why := checkExactKeys(m, "kind", "version", "ask", "file"); why != "" {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: why}
+		}
+		ask, ok := parseSequence(m["ask"])
+		if !ok {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [1, 2^53 - 1]"}
+		}
+		fileID, ok := parseBoundedString(m["file"], 1, MaxFileID)
+		if !ok {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: "/file: expected string of 1 to 64 code points"}
+		}
+		msg.Ask = ask
+		msg.File = fileID
+
+	case "over":
+		if why := checkExactKeys(m, "kind", "version", "at"); why != "" {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: why}
+		}
+		if atRaw := m["at"]; atRaw != nil {
+			pt, why := parsePoint(atRaw, "/at")
+			if why != "" {
+				return Reading[HostMessage]{Kind: ReadingReport, Why: why}
+			}
+			msg.At = &pt
+		}
+
+	case "drop":
+		if why := checkExactKeys(m, "kind", "version", "at"); why != "" {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: why}
+		}
+		pt, why := parsePoint(m["at"], "/at")
+		if why != "" {
+			return Reading[HostMessage]{Kind: ReadingReport, Why: why}
+		}
+		msg.At = &pt
 	}
 
 	return Reading[HostMessage]{Kind: ReadingTake, Message: msg}
@@ -350,7 +434,7 @@ func ReadPageMessage(value any) Reading[PageMessage] {
 		}
 		seq, ok := parseSequence(m["sequence"])
 		if !ok {
-			return Reading[PageMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [0, 2^53 - 1]"}
+			return Reading[PageMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [1, 2^53 - 1]"}
 		}
 		msg.Sequence = seq
 
@@ -375,11 +459,11 @@ func ReadPageMessage(value any) Reading[PageMessage] {
 		}
 		seq, ok := parseSequence(m["sequence"])
 		if !ok {
-			return Reading[PageMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [0, 2^53 - 1]"}
+			return Reading[PageMessage]{Kind: ReadingReport, Why: "/sequence: expected integer in [1, 2^53 - 1]"}
 		}
 		ask, ok := parseSequence(m["ask"])
 		if !ok {
-			return Reading[PageMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [0, 2^53 - 1]"}
+			return Reading[PageMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [1, 2^53 - 1]"}
 		}
 		ctrlRaw := m["control"]
 		if ctrlRaw != nil {
@@ -411,6 +495,33 @@ func ReadPageMessage(value any) Reading[PageMessage] {
 		msg.Key = key
 		msg.Title = title
 		msg.Entry = RouteEntry(entry)
+
+	case "drag":
+		if why := checkExactKeys(m, "kind", "version", "files"); why != "" {
+			return Reading[PageMessage]{Kind: ReadingReport, Why: why}
+		}
+		files, why := parseDragFiles(m["files"], "/files")
+		if why != "" {
+			return Reading[PageMessage]{Kind: ReadingReport, Why: why}
+		}
+		msg.Files = files
+
+	case "download":
+		if why := checkExactKeys(m, "kind", "version", "ask", "url"); why != "" {
+			return Reading[PageMessage]{Kind: ReadingReport, Why: why}
+		}
+		ask, ok := parseSequence(m["ask"])
+		if !ok {
+			return Reading[PageMessage]{Kind: ReadingReport, Why: "/ask: expected integer in [1, 2^53 - 1]"}
+		}
+		if urlRaw := m["url"]; urlRaw != nil {
+			u, ok := parseBoundedString(urlRaw, 1, MaxDownloadURL)
+			if !ok {
+				return Reading[PageMessage]{Kind: ReadingReport, Why: "/url: expected string of 1 to 8192 code points"}
+			}
+			msg.URL = &u
+		}
+		msg.Ask = ask
 	}
 
 	return Reading[PageMessage]{Kind: ReadingTake, Message: msg}
@@ -445,10 +556,41 @@ func checkExactKeys(m map[string]any, allowed ...string) string {
 
 func parseSequence(v any) (int64, bool) {
 	n, ok := asExactInt64(v)
-	if !ok || n < 0 || n > MaxSequence {
+	if !ok || n < 1 || n > MaxSequence {
 		return 0, false
 	}
 	return n, true
+}
+
+func parseDragFiles(v any, path string) ([]DragFile, string) {
+	raw, ok := asAnySlice(v)
+	if !ok {
+		return nil, path + ": expected array"
+	}
+	if len(raw) < 1 || len(raw) > DragFilesMax {
+		return nil, fmt.Sprintf("%s: expected 1 to %d items", path, DragFilesMax)
+	}
+	out := make([]DragFile, len(raw))
+	for i, item := range raw {
+		itemPath := fmt.Sprintf("%s/%d", path, i)
+		m, ok := item.(map[string]any)
+		if !ok || m == nil {
+			return nil, itemPath + ": expected object"
+		}
+		if why := checkExactKeys(m, "file", "name"); why != "" {
+			return nil, itemPath + why
+		}
+		fileID, ok := parseBoundedString(m["file"], 1, MaxFileID)
+		if !ok {
+			return nil, itemPath + "/file: expected string of 1 to 64 code points"
+		}
+		name, ok := m["name"].(string)
+		if !ok || !IsValidFileName(name) {
+			return nil, itemPath + "/name: expected valid file name of 1 to 255 code points"
+		}
+		out[i] = DragFile{File: fileID, Name: name}
+	}
+	return out, ""
 }
 
 func parseLength(v any) (float64, bool) {
@@ -626,7 +768,7 @@ func parseValues(v any, path string) (Values, string) {
 		}
 	}
 	for k := range m {
-		if !required[k] && k != "linkBase" {
+		if !required[k] && k != "linkBase" && k != "titlebarAreaInsetRight" {
 			return Values{}, fmt.Sprintf("%s/%s: unexpected property", path, k)
 		}
 	}
@@ -657,6 +799,13 @@ func parseValues(v any, path string) (Values, string) {
 		Insets:       insets,
 		TitlebarArea: titlebar,
 		Regions:      regions,
+	}
+	if irRaw, exists := m["titlebarAreaInsetRight"]; exists {
+		ir, ok := parseLength(irRaw)
+		if !ok {
+			return Values{}, path + "/titlebarAreaInsetRight: expected length in [0, 100000]"
+		}
+		vals.TitlebarAreaInsetRight = &ir
 	}
 	if lbRaw, exists := m["linkBase"]; exists {
 		lb, ok := parseBoundedString(lbRaw, 1, MaxLinkBase)

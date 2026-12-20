@@ -408,3 +408,62 @@
   border-radius: 8px;
   background: var(--bg-elev);
 }
+
+.pfp-switch-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pfp-switch-locked {
+  opacity: 0.78;
+  cursor: default;
+}
+
+.pfp-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pfp-path-pill-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  position: relative;
+}
+
+.pfp-path-pill[data-path-state="checking"] {
+  opacity: 0.65;
+}
+
+.pfp-path-pill[data-path-state="denied"] {
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.pfp-path-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  min-width: 180px;
+}
+
+.pfp-path-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

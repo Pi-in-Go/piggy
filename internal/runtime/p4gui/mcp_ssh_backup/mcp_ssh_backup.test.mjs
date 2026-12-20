@@ -25,6 +25,16 @@ import { mountSshPanel } from "./ssh-panel.ts";
 import { parseBackupBundlePreview, renderRestoreCard } from "./backup-restore-card.ts";
 import { mountBackupPanel } from "./backup-panel.ts";
 import { ensureStylesheet, safeHref, safeHttpUrl } from "./types.ts";
+import { renderSignInRow } from "./sign-in-row.ts";
+import { renderMcpSignInDescription, renderMcpSignInForm } from "./sign-in-form.ts";
+import {
+  matchMcpConfigTool,
+  parseMcpToolArgs,
+  registerMcpToolCards,
+  renderMcpConfigToolCard,
+} from "./mcp-tool-cards.ts";
+import { renderRecoveryKeyRow } from "./recovery_key.ts";
+import { mountVaultPanel } from "./vault_settings.ts";
 
 function flush() {
   return new Promise((resolve) => setTimeout(resolve, 10));
@@ -549,5 +559,286 @@ describe("Backup restore preview, confirm, and panel", () => {
     await flush();
     expect(sessDeniedHost.querySelector('[data-backup-enabled-toggle]')).toBeNull();
     expect(sessDeniedHost.querySelector('[role="alert"]').textContent).toContain("owner");
+  });
+});
+
+describe("MCP sign-in row/form, policy locks, and tool cards", () => {
+  test("renderSignInRow handles ask, again, finish, signOut, and errors", async () => {
+    resetDOM();
+    const events = [];
+    const host = doc.createElement("div");
+    renderSignInRow(host, {
+      name: "Acme MCP",
+      signIn: "ask",
+      target: "srv-1",
+      onStart: async (method) => {
+        events.push(`start:${method}`);
+        return "attempt-42";
+      },
+      onFinish: async (attempt) => {
+        events.push(`finish:${attempt}`);
+      },
+    });
+    expect(host.querySelector('[data-mcp-sign-in="ask"]')).toBeTruthy();
+    host.querySelector('[data-mcp-sign-in-btn="ask"]').click();
+    await flush();
+    expect(events).toEqual(["start:oauth", "finish:attempt-42"]);
+
+    let signedOut = false;
+    renderSignInRow(host, {
+      name: "Acme MCP",
+      signIn: "again",
+      onStart: async () => {
+        throw new Error("Auth popup blocked");
+      },
+      onSignOut: async () => {
+        signedOut = true;
+      },
+    });
+    host.querySelector('[data-mcp-sign-in-btn="again"]').click();
+    await flush();
+    expect(host.querySelector('[role="alert"]').textContent).toContain("Auth popup blocked");
+    host.querySelector("[data-mcp-sign-out]").click();
+    await flush();
+    expect(signedOut).toBe(true);
+  });
+
+  test("renderMcpSignInForm covers connected, signIn, unavailable, decline, and failed states", async () => {
+    resetDOM();
+    expect(renderMcpSignInDescription("Docs")).toBe("Sign in to Docs");
+    const host = doc.createElement("div");
+    let answered = false;
+    let declined = false;
+
+    renderMcpSignInForm(host, {
+      serverName: "Docs",
+      serverId: "srv-docs",
+      status: { kind: "connected" },
+      canAnswer: true,
+      canEdit: true,
+      hasHttpUrl: true,
+      onAnswer: async () => { answered = true; },
+      onDecline: async () => { declined = true; },
+    });
+    expect(host.querySelector("[data-mcp-sign-in-done]")).toBeTruthy();
+    host.querySelector("[data-mcp-sign-in-finish]").click();
+    expect(answered).toBe(true);
+    host.querySelector("[data-mcp-sign-in-decline]").click();
+    expect(declined).toBe(true);
+
+    renderMcpSignInForm(host, {
+      serverName: "StdioSrv",
+      serverId: "srv-stdio",
+      status: { kind: "signIn" },
+      canAnswer: true,
+      canEdit: true,
+      hasHttpUrl: false,
+      failed: true,
+    });
+    expect(host.querySelector("[data-mcp-sign-in-unavailable]")).toBeTruthy();
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  });
+
+  test("renderMcpFilesSettings renders policy lock lines for ~/.piggy/mcp.json and .pi/mcp.json", () => {
+    resetDOM();
+    const host = doc.createElement("div");
+    renderMcpFilesSettings(host, {
+      switches: { machineFile: true, projectFile: false },
+      servers: [],
+      problems: [],
+    });
+    expect(host.querySelector("[data-mcp-policy-locks]")).toBeTruthy();
+    expect(host.querySelector('[data-mcp-policy-lock="machine"]').textContent).toContain("~/.piggy/mcp.json");
+    expect(host.querySelector('[data-mcp-policy-lock="project"]').textContent).toContain(".pi/mcp.json");
+  });
+
+  test("MCP config/configure tool cards handle object and JSON-stringified tool.args", () => {
+    resetDOM();
+    expect(matchMcpConfigTool("piggy__mcp__config")).toBe("config");
+    expect(matchMcpConfigTool("mcp_files.configure")).toBe("configure");
+    expect(matchMcpConfigTool("unrelated_tool")).toBeNull();
+    expect(parseMcpToolArgs('{"files":"f-1","switches":{"machineFile":true}}')).toEqual({
+      files: "f-1",
+      switches: { machineFile: true },
+    });
+    expect(parseMcpToolArgs("{bad json")).toBeUndefined();
+
+    const registered = [];
+    const dispose = registerMcpToolCards({
+      registerToolCard: (spec) => {
+        registered.push(spec);
+        return () => {};
+      },
+    });
+    expect(registered.length).toBe(2);
+
+    const host = doc.createElement("div");
+    renderMcpConfigToolCard(
+      host,
+      {
+        id: "call-1",
+        name: "mcp_files__configure",
+        status: "ok",
+        args: JSON.stringify({ files: "f-1", switches: { machineFile: true, projectFile: false } }),
+        result: JSON.stringify({ status: "connected", name: "docs" }),
+      },
+      "configure",
+    );
+    expect(host.querySelector('[data-mcp-tool-card="configure"]')).toBeTruthy();
+    expect(host.querySelector("[data-mcp-tool-target]").textContent).toBe("f-1");
+    expect(host.querySelector("[data-mcp-tool-switches]").textContent).toContain("~/.piggy/mcp.json: on");
+    expect(host.querySelector("[data-mcp-tool-switches]").textContent).toContain(".pi/mcp.json: off");
+    expect(host.querySelector("[data-mcp-tool-server-status]").textContent).toContain("connected");
+    dispose();
+  });
+});
+
+describe("Vault & Secrets sub-panel, recovery key, and SSH/Backup policy polish", () => {
+  test("renderRecoveryKeyRow hides for non-owner and supports on-demand reveal or honest unavailable", async () => {
+    resetDOM();
+    const nonOwner = doc.createElement("div");
+    renderRecoveryKeyRow(nonOwner, { isOwner: false });
+    expect(nonOwner.querySelector("[data-secrets-recovery-key-row]")).toBeNull();
+
+    const host = doc.createElement("div");
+    renderRecoveryKeyRow(host, { isOwner: true, backend: "aes-256-gcm" });
+    host.querySelector("[data-secrets-recovery-toggle]").click();
+    await flush();
+    expect(host.querySelector("[data-secrets-recovery-unavailable]")).toBeTruthy();
+
+    const hostWithKey = doc.createElement("div");
+    renderRecoveryKeyRow(hostWithKey, {
+      isOwner: true,
+      onLoadRecoveryKey: async () => "AAAA-BBBB-CCCC",
+    });
+    hostWithKey.querySelector("[data-secrets-recovery-toggle]").click();
+    await flush();
+    expect(hostWithKey.querySelector("[data-secrets-recovery-key]").textContent).toBe("AAAA-BBBB-CCCC");
+  });
+
+  test("mountVaultPanel uses /api/secrets strictly, clears input, and fails closed on 401/403", async () => {
+    resetDOM();
+    const calls = [];
+    const store = [{ key: "OPENAI_KEY", maskedValue: "sk-••••1234", source: "vault" }];
+    const shell = createMockShell({
+      async apiFetch(path, opts) {
+        calls.push({ path, method: opts?.method || "GET", body: opts?.body ? JSON.parse(opts.body) : undefined });
+        if (path === "/api/secrets" && (!opts?.method || opts.method === "GET")) {
+          return { secrets: [...store], backend: "aes-256-gcm", count: store.length };
+        }
+        if (path === "/api/secrets" && opts?.method === "POST") {
+          const parsed = JSON.parse(opts.body);
+          store.push({ key: parsed.key, maskedValue: "••••••••", source: "vault" });
+          return { ok: true, key: parsed.key, maskedValue: "••••••••" };
+        }
+        if (path.startsWith("/api/secrets?key=") && opts?.method === "DELETE") {
+          const k = decodeURIComponent(path.split("key=")[1]);
+          const idx = store.findIndex((s) => s.key === k);
+          if (idx >= 0) store.splice(idx, 1);
+          return { ok: true, key: k };
+        }
+        if (path === "/api/p4/secrets/vault-selection") {
+          return { primaryVaultName: "default-file-vault", selectionValid: true, migrationActive: false };
+        }
+        return {};
+      },
+    });
+
+    const host = doc.createElement("div");
+    mountVaultPanel(host, shell);
+    await flush();
+    expect(host.querySelector("[data-secrets-backend]").textContent).toBe("aes-256-gcm");
+    expect(host.querySelector("[data-secrets-primary-vault]").textContent).toBe("default-file-vault");
+    expect(host.querySelector('[data-secrets-row="OPENAI_KEY"]')).toBeTruthy();
+
+    // Save a secret and confirm input cleared + no plaintext retained
+    const kIn = host.querySelector("[data-secrets-key-input]");
+    const vIn = host.querySelector("[data-secrets-value-input]");
+    kIn.value = "NEW_TOKEN";
+    kIn.dispatchEvent(new Event("input"));
+    vIn.value = "super-secret-value-xyz";
+    vIn.dispatchEvent(new Event("input"));
+    host.querySelector("[data-secrets-save-btn]").click();
+    await flush();
+    expect(host.textContent).not.toContain("super-secret-value-xyz");
+    expect(host.querySelector("[data-secrets-value-input]").value).toBe("");
+    expect(host.querySelector('[data-secrets-row="NEW_TOKEN"]')).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/secrets" && c.method === "POST")).toBe(true);
+
+    // Delete with confirm
+    host.querySelector('[data-secrets-delete="NEW_TOKEN"]').click();
+    host.querySelector('[data-secrets-delete-confirm="NEW_TOKEN"]').click();
+    await flush();
+    expect(host.querySelector('[data-secrets-row="NEW_TOKEN"]')).toBeNull();
+    expect(calls.some((c) => c.path === "/api/secrets?key=NEW_TOKEN" && c.method === "DELETE")).toBe(true);
+
+    // Fail closed on 401
+    const denied401 = doc.createElement("div");
+    mountVaultPanel(
+      denied401,
+      createMockShell({
+        async apiFetch() {
+          const e = new Error("Unauthorized");
+          e.status = 401;
+          throw e;
+        },
+      }),
+    );
+    await flush();
+    expect(denied401.querySelector("[data-secrets-denied]")).toBeTruthy();
+    expect(denied401.querySelector("[data-secrets-key-input]")).toBeNull();
+
+    // Fail closed on 403 from vault-selection even if /api/secrets succeeded
+    const denied403 = doc.createElement("div");
+    mountVaultPanel(
+      denied403,
+      createMockShell({
+        async apiFetch(path) {
+          if (path === "/api/p4/secrets/vault-selection") {
+            const e = new Error("Forbidden");
+            e.status = 403;
+            throw e;
+          }
+          return { secrets: store, backend: "aes-256-gcm", count: store.length };
+        },
+      }),
+    );
+    await flush();
+    expect(denied403.querySelector("[data-secrets-denied]")).toBeTruthy();
+    expect(denied403.querySelector('[data-secrets-row="OPENAI_KEY"]')).toBeNull();
+  });
+
+  test("SSH and Backup panels display policy and placed-path notes", async () => {
+    resetDOM();
+    const sshHost = doc.createElement("div");
+    mountSshPanel(
+      sshHost,
+      createMockShell({
+        async apiFetch(path) {
+          if (path === "/api/ssh/hosts") return { hosts: [] };
+          if (path === "/api/ssh/config-hosts") return { hosts: [{ alias: "prod", hostname: "10.0.0.1", user: "ops", port: 22 }] };
+          return {};
+        },
+      }),
+    );
+    await flush();
+    expect(sshHost.querySelector("[data-ssh-policy-path]").textContent).toContain("~/.ssh/config");
+
+    const backupHost = doc.createElement("div");
+    mountBackupPanel(
+      backupHost,
+      createMockShell({
+        async apiFetch(path) {
+          if (path.startsWith("/api/backup/settings")) {
+            return { ok: true, enabled: true, canManage: true, target: { type: "folder", settings: { machine: "box", path: "/backups/piggy" } } };
+          }
+          if (path.startsWith("/api/backup/sessions")) return { rows: [] };
+          return { commands: [] };
+        },
+      }),
+    );
+    await flush();
+    expect(backupHost.querySelector("[data-backup-placed-path]").textContent).toContain("/backups/piggy");
+    expect(backupHost.querySelector("[data-backup-policy-note]")).toBeTruthy();
   });
 });

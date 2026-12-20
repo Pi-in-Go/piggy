@@ -10,6 +10,8 @@
 // - GET/POST /api/mentions/expand -> { text, mentions: ExpandedMention[], tokens: MentionToken[] }
 // - GET /api/p4/prompt/context -> { plugin, dir, headingKey, agentsFiles, skills, skippedSkills, templates }
 // - POST /api/p4/prompt/template-fill -> { plugin, template, description, argumentHint, text, spans }
+// - GET /api/workspace/prompt-sources -> { cwd, agentsFiles, skills, templates, counts }
+// - GET/PUT /api/preferences -> { version, theme, density, locale, notifications, updatedAt? }
 
 import type {
   FileEntry,
@@ -17,10 +19,12 @@ import type {
   FilesCursor,
   FilesPage,
   MentionItem,
+  PreferencesDocResponse,
   PromptContextData,
   ShellLike,
+  WorkspacePromptSourcesResponse,
 } from "./types.ts";
-import { baseNameOf, workspaceDownloadUrl } from "./types.ts";
+import { baseNameOf, isAuthOrForbiddenError, workspaceDownloadUrl } from "./types.ts";
 
 export interface PlacedMentionPayload {
   readonly type: string;
@@ -58,14 +62,6 @@ const SERVER_TO_LOCAL_VIEWER_ID: Readonly<Record<string, string>> = {
 
 export function normalizeServerViewerId(serverId: string): string {
   return SERVER_TO_LOCAL_VIEWER_ID[serverId] ?? serverId;
-}
-
-function isAuthOrForbiddenError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const status = (err as { status?: number }).status;
-  if (status === 400 || status === 401 || status === 403) return true;
-  const msg = err instanceof Error ? err.message : String((err as { message?: unknown }).message ?? "");
-  return /\b(400|401|403|forbidden|not accessible|escapes workspace|\.git)\b/i.test(msg);
 }
 
 function joinDirPath(dir: string | undefined, name: string): string {
@@ -315,4 +311,44 @@ export async function fillPromptTemplate(
     body: JSON.stringify({ cwd: cwd || undefined, template: templatePath, args }),
   });
   return { text: String(res?.text ?? "") };
+}
+
+export async function fetchWorkspacePromptSources(
+  shell: ShellLike,
+  cwdOverride?: string,
+): Promise<WorkspacePromptSourcesResponse> {
+  if (!shell.apiFetch) throw new Error("API client unavailable");
+  const cwd = cwdOverride || shell.getState?.()?.cwd || "";
+  const params = new URLSearchParams();
+  if (cwd) params.set("cwd", cwd);
+  const qs = params.toString();
+  const res = await shell.apiFetch<WorkspacePromptSourcesResponse>(
+    `/api/workspace/prompt-sources${qs ? `?${qs}` : ""}`,
+  );
+  return {
+    cwd: String(res?.cwd ?? cwd),
+    agentsFiles: Array.isArray(res?.agentsFiles) ? res.agentsFiles : [],
+    skills: Array.isArray(res?.skills) ? res.skills : [],
+    templates: Array.isArray(res?.templates) ? res.templates : [],
+    counts: res?.counts && typeof res.counts === "object" ? res.counts : {},
+  };
+}
+
+export async function fetchPreferences(shell: ShellLike): Promise<PreferencesDocResponse> {
+  if (!shell.apiFetch) throw new Error("API client unavailable");
+  const res = await shell.apiFetch<PreferencesDocResponse>("/api/preferences");
+  return {
+    version: Number(res?.version ?? 1),
+    theme: res?.theme === "light" || res?.theme === "dark" ? res.theme : "system",
+    density: res?.density === "compact" ? "compact" : "comfortable",
+    locale: res?.locale === "de" || res?.locale === "system" ? res.locale : "en",
+    notifications: {
+      desktop: Boolean(res?.notifications?.desktop),
+      sound: Boolean(res?.notifications?.sound),
+      onComplete: res?.notifications?.onComplete !== false,
+      onApproval: res?.notifications?.onApproval !== false,
+      onError: res?.notifications?.onError !== false,
+    },
+    ...(res?.updatedAt ? { updatedAt: String(res.updatedAt) } : {}),
+  };
 }

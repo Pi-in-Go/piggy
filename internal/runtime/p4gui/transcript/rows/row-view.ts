@@ -87,6 +87,10 @@ export function renderRow(row: AnyRow, ctx: TranscriptContextValue): HTMLElement
 				onCopy: ctx.onCopy,
 			});
 			wrap.appendChild(md.el);
+			const foot = document.createElement("div");
+			foot.className = "pg-tr-answer-foot";
+			foot.dataset.transcriptAnswerFoot = "";
+			if (row.final) foot.dataset.arrived = "";
 			const actions = document.createElement("div");
 			actions.className = "pg-tr-answer-actions";
 			const copyBtn = document.createElement("button");
@@ -110,7 +114,16 @@ export function renderRow(row: AnyRow, ctx: TranscriptContextValue): HTMLElement
 				});
 				actions.appendChild(quoteBtn);
 			}
-			wrap.appendChild(actions);
+			foot.appendChild(actions);
+			const ts = row.entry.answeredAt ?? row.entry.timestamp;
+			if (ts !== undefined && Number.isFinite(ts)) {
+				const timeEl = document.createElement("span");
+				timeEl.className = "pg-tr-answer-time";
+				timeEl.dataset.answerTime = "";
+				timeEl.textContent = formatClock(ts);
+				foot.appendChild(timeEl);
+			}
+			wrap.appendChild(foot);
 			if (row.entry.answeredAt !== undefined) ctx.onShown?.(row.entry.answeredAt);
 			return wrap;
 		}
@@ -201,6 +214,9 @@ export function renderRow(row: AnyRow, ctx: TranscriptContextValue): HTMLElement
 				attempt: row.attempt,
 				maxAttempts: row.maxAttempts,
 				semantic: row.semantic,
+				entryId: row.entryId,
+				summary: row.summary,
+				onOpen: row.onOpen ?? ctx.onOpenMarker,
 			});
 		case "failed": {
 			const el = document.createElement("div");
@@ -219,31 +235,61 @@ export function renderRow(row: AnyRow, ctx: TranscriptContextValue): HTMLElement
 			return el;
 		}
 		case "queued": {
-			const el = document.createElement("div");
+			const el = document.createElement("article");
 			el.className = "pg-tr-queued-row";
 			el.dataset.transcriptQueued = row.item.id;
 			el.dataset.mode = row.item.mode;
-			const left = document.createElement("span");
-			left.textContent = `${row.item.mode === "steer" ? msg.queuedSteer : msg.queuedFollowUp}: ${row.item.text}`;
-			const actions = document.createElement("div");
-			actions.className = "pg-tr-notice-actions";
-			if (row.onEdit) {
-				const edit = document.createElement("button");
-				edit.type = "button";
-				edit.className = "pg-tr-btn";
-				edit.textContent = msg.editQueued;
-				edit.addEventListener("click", () => row.onEdit?.(row.item));
-				actions.appendChild(edit);
+			el.dataset.pending = "true";
+			el.setAttribute("aria-label", msg.you);
+
+			const bubble = document.createElement("div");
+			bubble.className = "pg-tr-queued-bubble";
+
+			const body = document.createElement("div");
+			body.className = "pg-tr-queued-text";
+			body.textContent = row.item.text;
+
+			const note = document.createElement("span");
+			note.className = "pg-tr-said-note";
+			note.dataset.transcriptNote = "";
+			note.textContent = row.item.mode === "steer" ? msg.queuedSteer : msg.queuedFollowUp;
+
+			bubble.append(body, note);
+			el.appendChild(bubble);
+
+			const onEdit = row.onEdit ?? ctx.onEditQueued;
+			const onCancel = row.onCancel ?? ctx.onCancelQueued;
+			if (onEdit || onCancel) {
+				const footer = document.createElement("div");
+				footer.className = "pg-tr-queued-footer";
+				const actions = document.createElement("div");
+				actions.className = "pg-tr-message-actions";
+				actions.dataset.transcriptActions = "";
+				if (onEdit) {
+					const edit = document.createElement("button");
+					edit.type = "button";
+					edit.className = "pg-tr-btn pg-tr-queued-action";
+					edit.dataset.transcriptAction = "edit";
+					edit.setAttribute("aria-label", msg.editQueued);
+					edit.textContent = msg.editQueued;
+					edit.disabled = Boolean(row.disabled);
+					edit.addEventListener("click", () => onEdit(row.item));
+					actions.appendChild(edit);
+				}
+				if (onCancel) {
+					const cancel = document.createElement("button");
+					cancel.type = "button";
+					cancel.className = "pg-tr-btn pg-tr-queued-action";
+					cancel.dataset.transcriptAction = "cancel";
+					cancel.setAttribute("aria-label", msg.cancelQueued);
+					cancel.textContent = msg.cancelQueued;
+					cancel.disabled = Boolean(row.disabled);
+					cancel.addEventListener("click", () => onCancel(row.item));
+					actions.appendChild(cancel);
+				}
+				footer.appendChild(actions);
+				el.appendChild(footer);
 			}
-			if (row.onCancel) {
-				const cancel = document.createElement("button");
-				cancel.type = "button";
-				cancel.className = "pg-tr-btn";
-				cancel.textContent = msg.cancelQueued;
-				cancel.addEventListener("click", () => row.onCancel?.(row.item));
-				actions.appendChild(cancel);
-			}
-			el.append(left, actions);
 			return el;
 		}
 		case "compacting":

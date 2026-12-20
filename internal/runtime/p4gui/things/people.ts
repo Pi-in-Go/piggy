@@ -45,6 +45,8 @@ export interface PersonManageProps {
   readonly onOpenGroup?: (workspace: WorkspaceId, group: GroupId) => void;
   readonly onEndSignIns?: (person: PersonId) => Promise<unknown> | void;
   readonly onRemovePerson?: (person: PersonId) => Promise<unknown> | void;
+  readonly onHideParty?: (person: PersonId, shown: boolean) => Promise<unknown> | void;
+  readonly isHidden?: boolean;
   readonly mount?: HTMLElement;
 }
 
@@ -122,8 +124,10 @@ export function PersonActs({
   canManage = false,
   onEndSignIns,
   onRemovePerson,
+  onHideParty,
+  isHidden = false,
   mount,
-}: Pick<PersonManageProps, "row" | "signIns" | "canManage" | "onEndSignIns" | "onRemovePerson" | "mount">): HTMLElement {
+}: Pick<PersonManageProps, "row" | "signIns" | "canManage" | "onEndSignIns" | "onRemovePerson" | "onHideParty" | "isHidden" | "mount">): HTMLElement {
   const wrap = el("div", { className: "pt-sheet-rows" });
   const manage = !row.owner && canManage;
 
@@ -154,6 +158,16 @@ export function PersonActs({
             onConfirm: () => onEndSignIns(row.person),
           });
         },
+      })
+    );
+  }
+
+  if (manage && onHideParty) {
+    actions.push(
+      ActionRow({
+        label: isHidden ? "Show in this place" : "Hide in this place",
+        data: { "data-things-person-hide": row.person },
+        onChoose: () => void onHideParty(row.person, Boolean(isHidden)),
       })
     );
   }
@@ -218,6 +232,8 @@ export function AllPeopleRow({
   readonly onOpenGroup?: (workspace: WorkspaceId, group: GroupId) => void;
   readonly onEndSignIns?: (person: PersonId) => Promise<unknown> | void;
   readonly onRemovePerson?: (person: PersonId) => Promise<unknown> | void;
+  readonly onHideParty?: (person: PersonId, shown: boolean) => Promise<unknown> | void;
+  readonly isHidden?: boolean;
   readonly mount?: HTMLElement;
 }): HTMLLIElement {
   return ValueRow({

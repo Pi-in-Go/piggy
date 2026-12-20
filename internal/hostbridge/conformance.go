@@ -261,6 +261,21 @@ func HostMessages() []MessageCase {
 			Expect:  ReadingReport,
 		},
 		{
+			Name:    "hello numbered 0",
+			Message: map[string]any{"kind": "hello", "version": 1, "sequence": 0, "values": conformanceValues(), "capabilities": []any{}},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "values numbered 0",
+			Message: map[string]any{"kind": "values", "version": 1, "sequence": 0, "values": conformanceValues()},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "pointer asked 0",
+			Message: map[string]any{"kind": "pointer", "version": 1, "ask": 0, "at": nil},
+			Expect:  ReadingReport,
+		},
+		{
 			Name:    "values numbered 1.5",
 			Message: map[string]any{"kind": "values", "version": 1, "sequence": 1.5, "values": conformanceValues()},
 			Expect:  ReadingReport,
@@ -273,6 +288,46 @@ func HostMessages() []MessageCase {
 		{
 			Name:    "pointer without a number",
 			Message: map[string]any{"kind": "pointer", "version": 1, "at": nil},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "download",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 1, "file": "1.1"},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "download without a file",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 1},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "over the page",
+			Message: map[string]any{"kind": "over", "version": 1, "at": map[string]any{"x": 120, "y": 300.5}},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "over: it left",
+			Message: map[string]any{"kind": "over", "version": 1, "at": nil},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "over without a point",
+			Message: map[string]any{"kind": "over", "version": 1},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "drop",
+			Message: map[string]any{"kind": "drop", "version": 1, "at": map[string]any{"x": 120, "y": 300}},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "drop nowhere",
+			Message: map[string]any{"kind": "drop", "version": 1, "at": nil},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "download of an empty file id",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 1, "file": ""},
 			Expect:  ReadingReport,
 		},
 	}
@@ -324,7 +379,7 @@ func PageMessages() []MessageCase {
 		},
 		{Name: "signed out in another version", Message: map[string]any{"kind": "signedOut", "version": 2, "sequence": 3}, Expect: ReadingIgnore},
 		{Name: "signed out without a number", Message: map[string]any{"kind": "signedOut", "version": 1}, Expect: ReadingReport},
-		{Name: "signed out numbered -1", Message: map[string]any{"kind": "signedOut", "version": 1, "sequence": -1}, Expect: ReadingReport},
+		{Name: "signed out numbered 0", Message: map[string]any{"kind": "signedOut", "version": 1, "sequence": 0}, Expect: ReadingReport},
 		{Name: "signed out numbered 2^53", Message: map[string]any{"kind": "signedOut", "version": 1, "sequence": PastMaxSequence}, Expect: ReadingReport},
 		{Name: "hello in another version", Message: map[string]any{"kind": "hello", "version": 2}, Expect: ReadingForeign},
 		{
@@ -346,7 +401,7 @@ func PageMessages() []MessageCase {
 			Message: map[string]any{"kind": "hello", "version": 1, "appearance": "blue"},
 			Expect:  ReadingReport,
 		},
-		{Name: "ready numbered -1", Message: map[string]any{"kind": "ready", "version": 1, "sequence": -1}, Expect: ReadingReport},
+		{Name: "ready numbered 0", Message: map[string]any{"kind": "ready", "version": 1, "sequence": 0}, Expect: ReadingReport},
 		{Name: "ready numbered 2^53", Message: map[string]any{"kind": "ready", "version": 1, "sequence": PastMaxSequence}, Expect: ReadingReport},
 		{Name: "ready without a number", Message: map[string]any{"kind": "ready", "version": 1}, Expect: ReadingReport},
 		{Name: "bye with a field more", Message: map[string]any{"kind": "bye", "version": 1, "reason": "x"}, Expect: ReadingReport},
@@ -382,6 +437,119 @@ func PageMessages() []MessageCase {
 				"control": map[string]any{"x": 0, "y": 0, "width": -1, "height": 1},
 			},
 			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of two files",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{
+					map[string]any{"file": "1.1", "name": "notes.md"},
+					map[string]any{"file": "1.2", "name": "会議\u3000メモ.md"},
+				},
+			},
+			Expect: ReadingTake,
+		},
+		{
+			Name: "drag of a name of 255 supplementary characters",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{
+					map[string]any{"file": "1.1", "name": strings.Repeat("\U0001F600", 255)},
+				},
+			},
+			Expect: ReadingTake,
+		},
+		{
+			Name:    "drag of no file",
+			Message: map[string]any{"kind": "drag", "version": 1, "files": []any{}},
+			Expect:  ReadingReport,
+		},
+		{
+			Name: "drag of 101 files",
+			Message: func() map[string]any {
+				files := make([]any, 101)
+				for i := range files {
+					files[i] = map[string]any{"file": "1." + itoa(i+1), "name": "f" + itoa(i)}
+				}
+				return map[string]any{"kind": "drag", "version": 1, "files": files}
+			}(),
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of a name with a slash",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": "../evil"}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of the name ..",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": ".."}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of the name .",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": "."}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of a name with a NUL",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": "a\x00b"}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of a name of 256 characters",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": strings.Repeat("n", 256)}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of a file id of 65 characters",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": strings.Repeat("f", 65), "name": "a"}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name: "drag of a file with a field more",
+			Message: map[string]any{
+				"kind": "drag", "version": 1,
+				"files": []any{map[string]any{"file": "1.1", "name": "a", "size": 3}},
+			},
+			Expect: ReadingReport,
+		},
+		{
+			Name:    "download, an address",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 2, "url": "http://127.0.0.1:4000/x/pi.files/download/w/m/a?s=1"},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "download, none",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 2, "url": nil},
+			Expect:  ReadingTake,
+		},
+		{
+			Name:    "download of an empty address",
+			Message: map[string]any{"kind": "download", "version": 1, "ask": 2, "url": ""},
+			Expect:  ReadingReport,
+		},
+		{
+			Name:    "download without a number",
+			Message: map[string]any{"kind": "download", "version": 1, "url": nil},
+			Expect:  ReadingReport,
 		},
 	}
 }
@@ -681,7 +849,7 @@ func wConcat(groups ...[]WindowTraceStep) []WindowTraceStep {
 	return out
 }
 
-// WindowTraces returns all 41 desktop app window conformance traces.
+// WindowTraces returns all 47 desktop app window conformance traces.
 // Upstream: apps/p4/plugins/host-bridge/spec/conformance.ts (`WINDOW_TRACES`).
 func WindowTraces() []WindowTrace {
 	ask := WindowEffect{Kind: "ask"}
@@ -724,6 +892,12 @@ func WindowTraces() []WindowTrace {
 		{
 			Name:  "a window with no route loads the root",
 			Apps:  "both",
+			Steps: wConcat(signIn("/"), show()),
+		},
+		{
+			Name:  "a route under /_pi-roam/ is never loaded after a sign-in: the root instead",
+			Apps:  "both",
+			Route: "/_pi-roam/sign-in/owner/x",
 			Steps: wConcat(signIn("/"), show()),
 		},
 		{

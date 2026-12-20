@@ -15,7 +15,7 @@ import { renderThoughtRow } from "./rows/thought-row.ts";
 import { renderScriptDetail } from "./script-detail.ts";
 import { createSendMenu } from "./send-menu.ts";
 import { createSessionComposer } from "./session-composer.ts";
-import { createSessionView, formatSessionRoute, parseSessionRoute } from "./session-view.ts";
+import { createSessionView, chatMessagesToRows, formatSessionRoute, parseSessionRoute } from "./session-view.ts";
 import { createTimelineRoot } from "./stand-ins/timeline.ts";
 import { createStepsView } from "./steps-view.ts";
 import { ATTACH_MAX, safeUrl } from "./types.ts";
@@ -148,6 +148,49 @@ describe("transcript rows", () => {
 		const markerStopped = renderMarkerRow("stopped", false);
 		expect(markerStopped.dataset.placement).toBe("start");
 		expect(markerStopped.textContent).toContain("Stopped");
+
+		const markerCompaction = renderMarkerRow("compaction", true);
+		expect(markerCompaction.dataset.transcriptMarker).toBe("compaction");
+		expect(markerCompaction.getAttribute("role")).toBe("status");
+		expect(markerCompaction.textContent).toContain("Compacting context");
+
+		const markerCompactionDone = renderMarkerRow("compaction", false);
+		expect(markerCompactionDone.textContent).toContain("Context compacted");
+
+		const markerHandoff = renderMarkerRow("handoff", false);
+		expect(markerHandoff.dataset.placement).toBe("center");
+		expect(markerHandoff.textContent).toContain("Context handed off");
+
+		const markerBranch = renderMarkerRow("branch", false, { detail: "from msg-4" });
+		expect(markerBranch.dataset.placement).toBe("center");
+		expect(markerBranch.textContent).toContain("Branched conversation");
+		expect(markerBranch.querySelector("[data-marker-detail]").textContent).toBe("from msg-4");
+
+		const markerRetry = renderMarkerRow("retry", true, { attempt: 2, maxAttempts: 3, detail: "429" });
+		expect(markerRetry.dataset.placement).toBe("start");
+		expect(markerRetry.dataset.semantic).toBe("warning");
+		expect(markerRetry.getAttribute("role")).toBe("status");
+		expect(markerRetry.textContent).toContain("Retrying (attempt 2/3)");
+		expect(markerRetry.querySelector("[data-marker-detail]").textContent).toBe("429");
+
+		const markerError = renderMarkerRow("error", false, { detail: "timeout" });
+		expect(markerError.dataset.placement).toBe("start");
+		expect(markerError.dataset.semantic).toBe("negative");
+		expect(markerError.getAttribute("role")).toBe("alert");
+		expect(markerError.textContent).toContain("Error");
+		expect(markerError.querySelector("[data-marker-detail]").textContent).toBe("timeout");
+
+		const markerCustom = renderMarkerRow("custom", false, { label: "Checkpoint saved", detail: "v2" });
+		expect(markerCustom.dataset.placement).toBe("center");
+		expect(markerCustom.textContent).toContain("Checkpoint saved");
+		expect(markerCustom.querySelector("[data-marker-detail]").textContent).toBe("v2");
+
+		const markerViaRow = renderRow(
+			{ kind: "marker", key: "mk-retry", marks: "retry", active: true, attempt: 1, maxAttempts: 4, detail: "rate limit" },
+			{ session: "s1", conversation: "c1", detail: 2, busy: true },
+		);
+		expect(markerViaRow.dataset.transcriptMarker).toBe("retry");
+		expect(markerViaRow.textContent).toContain("Retrying (attempt 1/4)");
 
 		const nested = renderNestedRow(
 			{
@@ -443,18 +486,220 @@ describe("session-view & written-in", () => {
 		expect(sv.composer.el.querySelector("[data-composer-quote]").textContent).toContain("hello");
 	});
 
-	test("written-in tracks active streaming reveals", () => {
+	test("written-in tracks active streaming reveals, steps chunks, skips, and cleans up on dispose", () => {
 		const reveals = createRevealsTracker();
+		const queue = [];
+		let cancelled = 0;
+		const schedule = (cb) => {
+			queue.push(cb);
+			return () => {
+				cancelled++;
+				const idx = queue.indexOf(cb);
+				if (idx >= 0) queue.splice(idx, 1);
+			};
+		};
+		let completedCount = 0;
 		const w = mountWrittenIn({
 			id: "msg-1",
+			text: "Hello World",
+			chunkSize: 4,
+			complete: false,
+			reveals,
+			schedule,
+			onComplete: () => { completedCount++; },
+		});
+		expect(reveals.isWriting("msg-1")).toBe(true);
+		expect(w.el.dataset.revealing).toBe("true");
+		expect(w.el.getAttribute("style")).toBeNull();
+		expect(w.getShownText()).toBe("");
+
+		// Step 1: 4 chars
+		queue.shift()();
+		expect(w.getShownText()).toBe("Hell");
+		expect(reveals.isWriting("msg-1")).toBe(true);
+
+		// Stream grows while revealing
+		w.update("Hello World!", false);
+		queue.shift()();
+		expect(w.getShownText()).toBe("Hello Wo");
+
+		// User click skips immediately to full text
+		w.el.click();
+		expect(w.getShownText()).toBe("Hello World!");
+		expect(reveals.isWriting("msg-1")).toBe(false);
+		expect(w.el.dataset.revealing).toBe("false");
+		expect(completedCount).toBe(1);
+		expect(cancelled).toBeGreaterThanOrEqual(1);
+
+		// Stream-end update completes immediately
+		const w2 = mountWrittenIn({
+			id: "msg-2",
 			content: document.createTextNode("streaming"),
 			complete: false,
 			reveals,
+			schedule,
 		});
-		expect(reveals.isWriting("msg-1")).toBe(true);
-		w.complete();
-		expect(reveals.isWriting("msg-1")).toBe(false);
-		expect(w.el.dataset.revealing).toBe("false");
+		expect(reveals.isWriting("msg-2")).toBe(true);
+		w2.update("streaming done", true);
+		expect(w2.getShownText()).toBe("streaming done");
+		expect(reveals.isWriting("msg-2")).toBe(false);
+
+		// Dispose cancels pending timer and clears active state
+		let lateComplete = 0;
+		const w3 = mountWrittenIn({
+			id: "msg-3",
+			text: "abcdefgh",
+			chunkSize: 2,
+			complete: false,
+			reveals,
+			schedule,
+			onComplete: () => { lateComplete++; },
+		});
+		expect(reveals.isWriting("msg-3")).toBe(true);
+		const pendingCount = queue.length;
+		expect(pendingCount).toBe(1);
+		w3.dispose();
+		expect(reveals.isWriting("msg-3")).toBe(false);
+		expect(queue.length).toBe(0);
+		expect(lateComplete).toBe(0);
+	});
+
+	test("session-view and session-composer sync live ShellState, steer/followUp/stop, and clean up uploads", async () => {
+		const listeners = new Set();
+		const calls = { sent: [], steered: [], stopped: [] };
+		let state = {
+			activeSessionId: "sess-a",
+			activeDurableId: null,
+			activeRunId: null,
+			activeModel: "model-1",
+			cwd: "/work",
+			streaming: false,
+			canSend: true,
+			compactionState: "idle",
+			contextUsage: { used: 4000, window: 100000 },
+			sessionTokens: { input: 2000, output: 500, cacheRead: 1000, cacheWrite: 0 },
+			messages: [
+				{ id: "m1", role: "user", content: "hello", timestamp: "2026-01-01T00:00:00Z" },
+				{ id: "m2", role: "assistant", content: "hi there", timestamp: "2026-01-01T00:00:01Z" },
+			],
+		};
+		const emit = (patch) => {
+			state = { ...state, ...patch };
+			for (const fn of [...listeners]) fn(state);
+		};
+		const pendingResolvers = [];
+		const shell = {
+			getState: () => state,
+			subscribe: (fn) => {
+				listeners.add(fn);
+				return () => listeners.delete(fn);
+			},
+			async sendPrompt(text, opts) { calls.sent.push({ text, opts }); },
+			async steerRun(runId, text, mode) { calls.steered.push({ runId, text, mode }); },
+			async stopRun(runId) { calls.stopped.push(runId); },
+			uploadAttachment(file) {
+				return new Promise((resolve) => {
+					pendingResolvers.push({ file, resolve });
+				});
+			},
+		};
+
+		const rowsPreview = chatMessagesToRows(
+			[
+				{ id: "c1", kind: "compaction", role: "system", content: "saved tokens" },
+				{ id: "r1", kind: "retry", role: "system", content: "429", retry: { attempt: 2, message: "rate limited" } },
+				{ id: "e1", kind: "error", role: "system", content: "boom" },
+			],
+			{ compactionState: "running", streaming: true },
+		);
+		expect(rowsPreview.map((r) => r.kind)).toEqual(["marker", "marker", "marker", "marker", "working"]);
+
+		const sv = createSessionView({
+			session: "sess-a",
+			conversation: "sess-a",
+			shell,
+		});
+		expect(sv.el.querySelectorAll("[data-transcript-user-row]").length).toBe(1);
+		expect(sv.el.querySelectorAll("[data-transcript-answer-row]").length).toBe(1);
+		expect(sv.composer.el.querySelector("[data-composer-stop]").hidden).toBe(true);
+
+		// Go live streaming with activeRunId
+		emit({
+			streaming: true,
+			activeRunId: "run-99",
+			activeModel: "model-2",
+			compactionState: "running",
+			messages: [
+				...state.messages,
+				{ id: "m3", role: "assistant", content: "working…", streaming: true },
+			],
+		});
+		expect(sv.getActiveRunId()).toBe("run-99");
+		expect(sv.composer.el.querySelector("[data-composer-stop]").hidden).toBe(false);
+		expect(sv.composer.el.querySelector("[data-composer-model-picker]").textContent).toBe("model-2");
+		expect(sv.el.querySelector("[data-transcript-streaming]")).not.toBeNull();
+		expect(sv.el.querySelector('[data-transcript-marker="compaction"]')).not.toBeNull();
+
+		// Stop button hits activeRunId
+		sv.composer.el.querySelector("[data-composer-stop]").click();
+		expect(calls.stopped).toEqual(["run-99"]);
+
+		// Steer while streaming
+		sv.composer.textarea.value = "focus on tests";
+		sv.composer.textarea.dispatchEvent(new Event("input"));
+		sv.composer.el.querySelector("[data-composer-send]").click();
+		await Promise.resolve();
+		expect(calls.steered).toEqual([{ runId: "run-99", text: "focus on tests", mode: "steer" }]);
+
+		// Follow-up (queue) while streaming via send-menu
+		sv.composer.textarea.value = "then summarize";
+		sv.composer.textarea.dispatchEvent(new Event("input"));
+		sv.composer.el.querySelector("[data-composer-send-menu-toggle]").click();
+		sv.composer.el.querySelector('[data-composer-send-as="followUp"]').click();
+		await Promise.resolve();
+		expect(calls.steered).toEqual([
+			{ runId: "run-99", text: "focus on tests", mode: "steer" },
+			{ runId: "run-99", text: "then summarize", mode: "queue" },
+		]);
+
+		// In-flight upload removed before completion must not reappear
+		const uploadPromise = sv.composer.attachFiles([{ name: "temp.txt", size: 12, type: "text/plain" }]);
+		expect(sv.composer.getAttachments().length).toBe(1);
+		sv.composer.el.querySelector(".pg-tr-file-chip").querySelector("button").click();
+		expect(sv.composer.getAttachments().length).toBe(0);
+		pendingResolvers.shift().resolve({ id: "u1", name: "temp.txt", size: 12, mime: "text/plain", path: "/tmp/temp.txt" });
+		await uploadPromise;
+		expect(sv.composer.getAttachments().length).toBe(0);
+
+		// Session switch clears stale attachments & updates activeSessionId
+		const upload2 = sv.composer.attachFiles([{ name: "old.txt", size: 8, type: "text/plain" }]);
+		emit({
+			activeSessionId: "sess-b",
+			activeRunId: null,
+			streaming: false,
+			compactionState: "idle",
+			messages: [{ id: "mb1", role: "user", content: "new session" }],
+		});
+		pendingResolvers.shift().resolve({ id: "u2", name: "old.txt", size: 8, mime: "text/plain", path: "/tmp/old.txt" });
+		await upload2;
+		expect(sv.getActiveSessionId()).toBe("sess-b");
+		expect(sv.composer.getAttachments().length).toBe(0);
+		expect(sv.el.querySelector("[data-transcript-user-row]").textContent).toContain("new session");
+
+		// Idle send calls sendPrompt
+		sv.composer.textarea.value = "fresh prompt";
+		sv.composer.textarea.dispatchEvent(new Event("input"));
+		sv.composer.el.querySelector("[data-composer-send]").click();
+		await Promise.resolve();
+		expect(calls.sent.length).toBe(1);
+		expect(calls.sent[0].text).toBe("fresh prompt");
+		expect(calls.sent[0].opts.model).toBe("model-2");
+
+		// Dispose unsubscribes both view and composer
+		const beforeDispose = listeners.size;
+		expect(beforeDispose).toBe(2);
+		sv.dispose();
+		expect(listeners.size).toBe(0);
 	});
 
 	test("safeUrl and script-detail block protocol-relative and javascript URLs", () => {

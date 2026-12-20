@@ -7,7 +7,24 @@ export type WhenBusy = "steer" | "followUp";
 
 export type CallStatus = "pending" | "running" | "done" | "error" | "interrupted" | "cancelled";
 
-export type MarkerKind = "compacted" | "handoff" | "reset" | "stopped";
+export type MarkerKind =
+	| "compacted"
+	| "compaction"
+	| "handoff"
+	| "reset"
+	| "branch"
+	| "retry"
+	| "error"
+	| "stopped"
+	| "custom";
+
+export interface MarkerOptions {
+	readonly label?: string;
+	readonly detail?: string;
+	readonly attempt?: number;
+	readonly maxAttempts?: number;
+	readonly semantic?: "info" | "warning" | "negative";
+}
 
 export type LabelKind =
 	| "command"
@@ -183,7 +200,17 @@ export type AnyRow =
 	| { readonly kind: "nested"; readonly key: string; readonly call: CallRef; readonly toolCall: string }
 	| { readonly kind: "live-nested"; readonly key: string; readonly parent: string; readonly nested: NestedCall }
 	| { readonly kind: "entry"; readonly key: string; readonly entry: TranscriptEntry }
-	| { readonly kind: "marker"; readonly key: string; readonly marks: MarkerKind; readonly active?: boolean }
+	| {
+			readonly kind: "marker";
+			readonly key: string;
+			readonly marks: MarkerKind;
+			readonly active?: boolean;
+			readonly label?: string;
+			readonly detail?: string;
+			readonly attempt?: number;
+			readonly maxAttempts?: number;
+			readonly semantic?: "info" | "warning" | "negative";
+	  }
 	| { readonly kind: "failed"; readonly key: string; readonly entry: TranscriptEntry }
 	| { readonly kind: "streaming"; readonly key: string; readonly text: string; readonly alone: boolean }
 	| { readonly kind: "queued"; readonly key: string; readonly item: QueuedItem; readonly onEdit?: (item: QueuedItem) => void; readonly onCancel?: (item: QueuedItem) => void }
@@ -232,6 +259,76 @@ export interface TranscriptContextValue {
 	readonly onShown?: (answeredAt: number) => void;
 	readonly onQuote?: (quote: QuotePayload) => void;
 	readonly onCopy?: (text: string) => void;
+}
+
+export interface TranscriptChatMessage {
+	readonly id: string;
+	readonly entryId?: string;
+	readonly kind?: "user" | "assistant" | "shell" | "notice" | "compaction" | "error" | "retry";
+	readonly role: "user" | "assistant" | "system";
+	readonly content: string;
+	readonly harness?: string;
+	readonly timestamp?: string;
+	readonly streaming?: boolean;
+	readonly thinking?: string;
+	readonly tokens?: {
+		readonly input?: number;
+		readonly output?: number;
+		readonly cacheRead?: number;
+		readonly cacheWrite?: number;
+	};
+	readonly cost?: number;
+	readonly retry?: {
+		readonly attempt: number;
+		readonly nextAt?: string;
+		readonly message?: string;
+	};
+	readonly toolCalls?: readonly {
+		readonly id?: string;
+		readonly name: string;
+		readonly input?: string;
+		readonly output?: string;
+		readonly status?: string;
+	}[];
+}
+
+export interface TranscriptShellStateLike {
+	readonly activeSessionId?: string | null;
+	readonly activeDurableId?: string | null;
+	readonly activeRunId?: string | null;
+	readonly activeModel?: string;
+	readonly cwd?: string;
+	readonly streaming?: boolean;
+	readonly canSend?: boolean;
+	readonly compactionState?: "queued" | "running" | "idle";
+	readonly contextUsage?: { readonly used: number; readonly window: number };
+	readonly sessionTokens?: {
+		readonly input?: number;
+		readonly output?: number;
+		readonly cacheRead?: number;
+		readonly cacheWrite?: number;
+	};
+	readonly messages?: readonly TranscriptChatMessage[];
+}
+
+export interface TranscriptShellLike {
+	getState(): TranscriptShellStateLike;
+	subscribe?(fn: (state: TranscriptShellStateLike) => void): () => void;
+	sendPrompt?(
+		prompt: string,
+		opts?: {
+			cwd?: string;
+			model?: string;
+			attachments?: Array<{ id?: string; name?: string; path?: string; mime?: string }>;
+			quote?: QuotePayload;
+		},
+	): Promise<void>;
+	steerRun?(runId: string, text: string, mode?: "steer" | "queue" | "interrupt"): Promise<void>;
+	stopRun?(runId?: string): Promise<void>;
+	uploadAttachment?(
+		file: File,
+		opts?: { onProgress?: (pct: number) => void },
+	): Promise<{ id: string; name: string; path: string; mime: string; size: number; createdAt?: string }>;
 }
 
 export const ATTACH_MAX = 25 * 1024 * 1024;
@@ -328,6 +425,10 @@ export const msg = {
 	compacted: "Context compacted",
 	handoff: "Context handed off",
 	reset: "New context",
+	branch: "Branched conversation",
+	retry: "Retrying…",
+	markerError: "Error",
+	customMarker: "Event",
 	compacting: "Compacting context…",
 	stopped: "Stopped",
 	answerFailed: "The answer failed",
@@ -457,7 +558,7 @@ export function truncate(text: string, max: number): string {
 export function safeUrl(url: string): string | null {
 	const trimmed = url.trim();
 	if (!trimmed) return null;
-	if (trimmed.startsWith("//")) return null;
+	if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return null;
 	if (trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../") || trimmed.startsWith("#")) {
 		return trimmed;
 	}

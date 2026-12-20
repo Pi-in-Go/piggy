@@ -72,6 +72,25 @@
   border-color: var(--accent, #25c99b);
 }
 
+.pg-tr-marker[data-semantic="warning"] .pg-tr-marker-label {
+  color: var(--warn, #f0c674);
+  border-color: var(--warn, #f0c674);
+}
+
+.pg-tr-marker[data-semantic="negative"] .pg-tr-marker-label {
+  color: var(--err, #f4948c);
+  border-color: var(--err, #f4948c);
+}
+
+.pg-tr-marker-detail {
+  color: var(--text-dim, #7f958c);
+  font-size: 11px;
+}
+
+.pg-tr-marker-detail::before {
+  content: "· ";
+}
+
 /* User & Answer rows */
 .pg-tr-user-row {
   align-self: flex-end;
@@ -368,6 +387,13 @@
 /* Text reveal */
 .pg-tr-reveal[data-revealing="true"] {
   opacity: 0.94;
+}
+
+.pg-tr-reveal[data-revealing="true"] .pg-tr-reveal-text::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--accent, #25c99b);
+  opacity: 0.8;
 }
 
 /* Timeline stand-in & Steps view */

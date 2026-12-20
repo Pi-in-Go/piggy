@@ -241,7 +241,7 @@ export default defineFacet((host) => {
       render: (container) =>
         renderFilesPane(container, {
           held: { kind: "ready", files: createShellFilesClient(shell as ShellLike) },
-          path: shell.getState()?.cwd || ".",
+          path: ".",
           onOpenFile: (p) => {
             selectedFilePath = p;
             void shell.selectFile?.(p);

@@ -12,7 +12,7 @@ import { renderRailFoot } from "./rail-foot.ts";
 import { buildLevel, buildRowMenuItems, groupThingsByKind } from "./rail-model.ts";
 import { renderPlacesSection } from "./rail-sections.ts";
 import { renderRailView } from "./rail-view.ts";
-import { renderSessionArea } from "./session-area.ts";
+import { renderSessionArea, SESSION_SPLIT_KEY, clampSplitShare, quantizeSplitPct } from "./session-area.ts";
 import { renderSessionHere } from "./session-here.ts";
 import { renderSessionMarkIcon, renderSessionTime } from "./session-rows.ts";
 import { renderSessionStrip, TRANSCRIPT_PANE_ID } from "./session-strip.ts";
@@ -614,5 +614,215 @@ describe("@piggy/gui-coding DOM components", () => {
     assert.ok(menuItems.some((m) => m.id === "rename"));
     assert.ok(menuItems.some((m) => m.id === "archive"));
     assert.ok(menuItems.some((m) => m.id === "remove" && m.danger));
+  });
+
+  it("supports @ mention completion popover, Arrow/Enter/Escape selection, and FirstLogin in StartComposer", async () => {
+    const mentionCalls = [];
+    const prompts = [];
+    const { shell } = makeRichShell({}, {
+      async apiFetch(path, opts) {
+        if (path === "/api/mentions/complete") {
+          const body = JSON.parse(opts.body);
+          mentionCalls.push(body);
+          return {
+            query: body.query,
+            trigger: { start: 0, end: body.cursor, query: body.query },
+            items: [
+              { key: "file:README.md", label: "README.md", hint: "file", typed: "README.md" },
+              { key: "file:src/app.ts", label: "src/app.ts", hint: "file", typed: "src/app.ts" },
+            ],
+            count: 2,
+          };
+        }
+        return {};
+      },
+      async sendPrompt(text) {
+        prompts.push(text);
+      },
+    });
+
+    const el = renderStartComposer({
+      root: "pi",
+      place: "/workspace/alpha",
+      places: [{ workspace: "/workspace/alpha", kind: "project", name: "Alpha", path: "/workspace/alpha", text: "Alpha" }],
+      shell,
+    });
+    const input = el.querySelector("[data-coding-start-input]");
+    const popover = el.querySelector("[data-coding-mention-popover]");
+    assert.equal(popover.hidden, true);
+
+    input.value = "@re";
+    input.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(mentionCalls.length, 1);
+    assert.equal(mentionCalls[0].cwd, "/workspace/alpha");
+    assert.equal(mentionCalls[0].query, "re");
+    assert.equal(popover.hidden, false);
+    assert.equal(popover.querySelectorAll("[data-coding-mention-item]").length, 2);
+
+    // ArrowDown highlights second item; Enter inserts without submitting form.
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true }));
+    const items = popover.querySelectorAll("[data-coding-mention-item]");
+    assert.equal(items[1].getAttribute("aria-selected"), "true");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    assert.equal(input.value, "@src/app.ts ");
+    assert.equal(popover.hidden, true);
+    assert.equal(prompts.length, 0);
+
+    // Open again and close with Escape.
+    input.value = "@sr";
+    input.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(popover.hidden, false);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    assert.equal(popover.hidden, true);
+
+    // FirstLogin banner appears when no models exist.
+    let added = false;
+    const emptyEl = renderStartComposer({
+      root: "pi",
+      place: "pi",
+      places: [{ workspace: "pi", kind: "pi", name: "Global", path: "", text: "Global" }],
+      models: [],
+      shell,
+      onAddProvider: () => { added = true; },
+    });
+    const banner = emptyEl.querySelector("[data-coding-first-login]");
+    assert.ok(banner);
+    emptyEl.querySelector("[data-coding-first-login-action]").click();
+    assert.equal(added, true);
+  });
+
+  it("clamps and persists SessionArea split ratio via keyboard and pointer drag", () => {
+    const store = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    const winListeners = new Map();
+    globalThis.window = {
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    const emitWin = (type, ev) => {
+      for (const fn of Array.from(winListeners.get(type) ?? [])) fn(ev);
+    };
+
+    const resizes = [];
+    const area = renderSessionArea({
+      focused: "files",
+      persistKey: SESSION_SPLIT_KEY,
+      splitShare: 0.5,
+      onFocus: () => {},
+      onClose: () => {},
+      onResize: (s) => resizes.push(s),
+      panes: [
+        { pane: TRANSCRIPT_PANE_ID, title: "Chat", closable: false, render: () => document.createTextNode("chat") },
+        { pane: "files", title: "Files", closable: true, render: () => document.createTextNode("files") },
+      ],
+    });
+    const grid = area.querySelector("[data-coding-pane-grid]");
+    const divider = area.querySelector("[data-coding-divider]");
+    assert.equal(grid.getAttribute("data-split-pct"), "50");
+
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    assert.equal(grid.getAttribute("data-split-pct"), "55");
+    assert.equal(divider.getAttribute("aria-valuenow"), "55");
+    assert.equal(store.get(SESSION_SPLIT_KEY), "0.55");
+
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
+    assert.equal(grid.getAttribute("data-split-pct"), "20");
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+    assert.equal(grid.getAttribute("data-split-pct"), "80");
+
+    // Pointer drag clamps strictly to [0.2, 0.8].
+    grid.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 600 });
+    divider.dispatchEvent(new Event("pointerdown", { button: 0, pointerId: 3, clientX: 800 }));
+    emitWin("pointermove", { pointerId: 3, clientX: 100 });
+    emitWin("pointerup", { pointerId: 3, clientX: 100 });
+    assert.equal(clampSplitShare(0.05), 0.2);
+    assert.equal(clampSplitShare(0.95), 0.8);
+    assert.equal(quantizeSplitPct(0.2), "20");
+    assert.equal(grid.getAttribute("data-split-pct"), "20");
+    assert.ok(resizes.length >= 4);
+  });
+
+  it("wires rail-data opensWith, inheritThings, moveWorkspace, and loadAsync to server endpoints with rollback", async () => {
+    const requests = [];
+    let failOpensWith = false;
+    let failInherit = false;
+    const { shell } = makeRichShell({}, {
+      async apiFetch(path, opts) {
+        requests.push({ path, method: opts?.method || "GET", body: opts?.body ? JSON.parse(opts.body) : null });
+        if (path === "/api/p4/coding/layout") {
+          return { codingPlugin: "pi.coding", layoutPlugin: "pi.layout", panes: ["transcript", "files"] };
+        }
+        if (path.startsWith("/api/things/workspaces") && (!opts?.method || opts.method === "GET")) {
+          return { info: { workspace: "pi", parent: "", view: "terminal", showsThings: false } };
+        }
+        if (path === "/api/things/workspaces" && opts?.method === "PATCH") {
+          if (failOpensWith) throw new Error("forbidden");
+          return { ok: true };
+        }
+        if (path === "/api/things/managed" && opts?.method === "PATCH") {
+          if (failInherit) throw new Error("forbidden");
+          return { ok: true };
+        }
+        if (path === "/api/things/workspaces/move" && opts?.method === "POST") {
+          return { ok: true, uses: {} };
+        }
+        return {};
+      },
+    });
+    const store = createRailStore(shell, {
+      onChange: () => {},
+      onSelectTarget: () => {},
+      onOpenSettings: () => {},
+    });
+
+    await store.loadAsync();
+    assert.equal(store.getOpensWith("pi"), "terminal");
+    assert.equal(store.getInheritThings("pi"), false);
+
+    await store.setOpensWith("conv-1", "coding");
+    assert.equal(store.getOpensWith("conv-1"), "coding");
+    assert.ok(requests.some((r) => r.path === "/api/things/workspaces" && r.method === "PATCH" && r.body.view === "coding"));
+
+    // Rollback on failure.
+    failOpensWith = true;
+    await assert.rejects(() => store.setOpensWith("conv-1", "broken"));
+    assert.equal(store.getOpensWith("conv-1"), "coding");
+
+    await store.setInheritThings("conv-1", false);
+    assert.equal(store.getInheritThings("conv-1"), false);
+    assert.ok(requests.some((r) => r.path === "/api/things/managed" && r.method === "PATCH" && r.body.showsThings === false));
+
+    failInherit = true;
+    await assert.rejects(() => store.setInheritThings("conv-1", true));
+    assert.equal(store.getInheritThings("conv-1"), false);
+
+    await store.model.moveWorkspace("conv-1", "/workspace/beta");
+    assert.ok(requests.some((r) => r.path === "/api/things/workspaces/move" && r.method === "POST" && r.body.to === "/workspace/beta"));
+
+    await store.model.moveWorkspace("conv-1", store.model.root);
+    const rootMove = requests.filter((r) => r.path === "/api/things/workspaces/move" && r.method === "POST").pop();
+    assert.equal(rootMove.body.to, "pi");
+    const apiOnlyStore = createRailStore(
+      { ...shell, renameSession: undefined },
+      { onChange: () => {}, onSelectTarget: () => {}, onOpenSettings: () => {} },
+    );
+    await apiOnlyStore.loadAsync();
+    failOpensWith = false;
+    await apiOnlyStore.renameTarget(apiOnlyStore.model.root, "Workspace Pi");
+    const rootRename = requests.filter((r) => r.path === "/api/things/workspaces" && r.method === "PATCH").pop();
+    assert.equal(rootRename.body.workspace, "pi");
+    apiOnlyStore.dispose();
+    store.dispose();
   });
 });

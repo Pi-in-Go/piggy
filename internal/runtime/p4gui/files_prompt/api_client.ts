@@ -1,9 +1,15 @@
 // Server API adapter bridging PiggyShell.apiFetch/fetchResponse to FilesClient, Mentions, and Prompt APIs.
-// Wired endpoints:
-// - /api/workspace/files, /api/workspace/file, /api/workspace/file/download
-// - /api/files/index, /api/files/complete, /api/files/viewer-pick
-// - /api/mentions/complete, /api/mentions/expand
-// - /api/p4/prompt/context, /api/p4/prompt/template-fill
+// Verified endpoints against internal/server/{server,files_download,slice6_api,slice7_api}.go:
+// - GET /api/workspace/files -> { cwd, files: string[], count }
+// - GET /api/workspace/file -> { path, content, size, truncated, binary } (400/403/404)
+// - GET/HEAD /api/workspace/file/download -> attachment bytes with inert MIME + nosniff + sandbox CSP
+// - GET /api/files/index -> { cwd, dir, query, files: FilesFoundEntry[], partial }
+// - GET /api/files/complete -> { cwd, dir, prefix, entries: FilesCompletedEntry[], partial }
+// - GET /api/files/viewer-pick -> { cwd, path, classification, downloadMime, isPage, viewers }
+// - GET/POST /api/mentions/complete -> { query, trigger, items: SourceItem[], count }
+// - GET/POST /api/mentions/expand -> { text, mentions: ExpandedMention[], tokens: MentionToken[] }
+// - GET /api/p4/prompt/context -> { plugin, dir, headingKey, agentsFiles, skills, skippedSkills, templates }
+// - POST /api/p4/prompt/template-fill -> { plugin, template, description, argumentHint, text, spans }
 
 import type {
   FileEntry,
@@ -16,6 +22,59 @@ import type {
 } from "./types.ts";
 import { baseNameOf, workspaceDownloadUrl } from "./types.ts";
 
+export interface PlacedMentionPayload {
+  readonly type: string;
+  readonly subject: unknown;
+  readonly label: string;
+  readonly at: number;
+  readonly end: number;
+}
+
+export interface ServerViewerPickResponse {
+  readonly cwd: string;
+  readonly path: string;
+  readonly classification: {
+    readonly kind: string;
+    readonly mime: string;
+    readonly ext?: string;
+  };
+  readonly downloadMime: string;
+  readonly isPage: boolean;
+  readonly viewers: ReadonlyArray<{
+    readonly viewer: string;
+    readonly title?: { readonly namespace?: string; readonly key?: string };
+    readonly extensions?: readonly string[];
+    readonly holds?: string;
+  }>;
+}
+
+const SERVER_TO_LOCAL_VIEWER_ID: Readonly<Record<string, string>> = {
+  picture: "pi.files.picture",
+  media: "pi.files.sound",
+  pdf: "pi.files.pdf",
+  page: "pi.files.page",
+  text: "pi.files.text",
+};
+
+export function normalizeServerViewerId(serverId: string): string {
+  return SERVER_TO_LOCAL_VIEWER_ID[serverId] ?? serverId;
+}
+
+function isAuthOrForbiddenError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status = (err as { status?: number }).status;
+  if (status === 400 || status === 401 || status === 403) return true;
+  const msg = err instanceof Error ? err.message : String((err as { message?: unknown }).message ?? "");
+  return /\b(400|401|403|forbidden|not accessible|escapes workspace|\.git)\b/i.test(msg);
+}
+
+function joinDirPath(dir: string | undefined, name: string): string {
+  if (!dir || dir === ".") return name;
+  const cleanDir = dir.replace(/\/+$/, "");
+  const cleanName = name.replace(/^\/+/, "");
+  return cleanDir ? `${cleanDir}/${cleanName}` : cleanName;
+}
+
 export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): FilesClient {
   const cwd = () => cwdOverride || shell.getState?.()?.cwd || "";
 
@@ -24,9 +83,11 @@ export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): 
     throw new Error("API client unavailable");
   };
 
-  const toEntry = (raw: any): FileEntry => {
-    const p = String(raw?.path ?? raw?.name ?? "");
-    const name = raw?.name ? String(raw.name) : baseNameOf(p);
+  const toEntry = (raw: any, parentDir?: string): FileEntry => {
+    const rawName = raw?.name ? String(raw.name) : "";
+    const rawPath = raw?.path ? String(raw.path) : "";
+    const p = rawPath || (parentDir ? joinDirPath(parentDir, rawName) : rawName);
+    const name = rawName || baseNameOf(p);
     const kind =
       raw?.isDir || raw?.kind === "directory" || raw?.kind === "dir"
         ? "directory"
@@ -36,15 +97,30 @@ export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): 
     return { name, path: p, kind, size: Number(raw?.size ?? 0) };
   };
 
+  const relativizeDir = (rawDir?: string): string => {
+    const clean = String(rawDir ?? "").trim();
+    if (!clean || clean === ".") return "";
+    const root = cwd().replace(/\/+$/, "");
+    if (root && (clean === root || clean === `${root}/`)) return "";
+    if (root && clean.startsWith(`${root}/`)) {
+      return clean.slice(root.length + 1).replace(/^\/+/, "");
+    }
+    return clean;
+  };
+
   const listDir = async (dir: string, _after?: FilesCursor, signal?: AbortSignal): Promise<FilesPage> => {
+    const rel = relativizeDir(dir);
     const params = new URLSearchParams();
     if (cwd()) params.set("cwd", cwd());
-    if (dir && dir !== ".") params.set("dir", dir);
+    if (rel) params.set("dir", rel);
     try {
       const res = await api<any>(`/api/files/index?${params.toString()}`, { signal });
-      const entries = Array.isArray(res?.files) ? res.files.map(toEntry) : [];
+      const entries = Array.isArray(res?.files) ? res.files.map((f: any) => toEntry(f)) : [];
       return { entries };
-    } catch {
+    } catch (err) {
+      if (isAuthOrForbiddenError(err) || rel) {
+        throw err;
+      }
       const fallback = await api<any>(`/api/workspace/files${cwd() ? `?cwd=${encodeURIComponent(cwd())}` : ""}`, { signal });
       const rawFiles: any[] = Array.isArray(fallback?.files) ? fallback.files : [];
       const entries = rawFiles.map((f) =>
@@ -61,19 +137,26 @@ export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): 
     async info(path, signal) {
       const params = new URLSearchParams({ path });
       if (cwd()) params.set("cwd", cwd());
-      const picked = await api<any>(`/api/files/viewer-pick?${params.toString()}`, { signal });
+      const picked = await api<ServerViewerPickResponse>(`/api/files/viewer-pick?${params.toString()}`, { signal });
+      const resolvedPath = String(picked?.path || path);
       return {
-        name: baseNameOf(picked?.path || path),
-        path: String(picked?.path || path),
+        name: baseNameOf(resolvedPath),
+        path: resolvedPath,
         kind: picked?.classification?.kind === "directory" ? "directory" : "file",
-        size: Number(picked?.size ?? 0),
+        size: Number((picked as { size?: number })?.size ?? 0),
       };
     },
     entries: listDir,
     async read(path, signal) {
       const params = new URLSearchParams({ path });
       if (cwd()) params.set("cwd", cwd());
-      const preview = await api<any>(`/api/workspace/file?${params.toString()}`, { signal });
+      const preview = await api<{
+        path?: string;
+        content?: string;
+        size?: number;
+        truncated?: boolean;
+        binary?: boolean;
+      }>(`/api/workspace/file?${params.toString()}`, { signal });
       if (preview?.binary) return { kind: "binary" };
       return { kind: "text", text: String(preview?.content ?? "") };
     },
@@ -84,20 +167,23 @@ export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): 
       return workspaceDownloadUrl(path, cwd() || undefined);
     },
     async search(query, dir, signal) {
+      const rel = relativizeDir(dir);
       const params = new URLSearchParams();
       if (cwd()) params.set("cwd", cwd());
-      if (dir) params.set("dir", dir);
+      if (rel) params.set("dir", rel);
       if (query) params.set("q", query);
       const res = await api<any>(`/api/files/index?${params.toString()}`, { signal });
-      return Array.isArray(res?.files) ? res.files.map(toEntry) : [];
+      return Array.isArray(res?.files) ? res.files.map((f: any) => toEntry(f)) : [];
     },
     async complete(prefix, dir, signal) {
+      const rel = relativizeDir(dir);
       const params = new URLSearchParams();
       if (cwd()) params.set("cwd", cwd());
-      if (dir) params.set("dir", dir);
+      if (rel) params.set("dir", rel);
       if (prefix) params.set("prefix", prefix);
       const res = await api<any>(`/api/files/complete?${params.toString()}`, { signal });
-      return Array.isArray(res?.entries) ? res.entries.map(toEntry) : [];
+      const effectiveDir = typeof res?.dir === "string" ? res.dir : dir;
+      return Array.isArray(res?.entries) ? res.entries.map((e: any) => toEntry(e, effectiveDir)) : [];
     },
     async upload(file, _folder, onProgress) {
       if (!shell.uploadAttachment) throw new Error("Upload unavailable");
@@ -116,6 +202,31 @@ export function createShellFilesClient(shell: ShellLike, cwdOverride?: string): 
   };
 }
 
+export async function fetchViewerPick(
+  shell: ShellLike,
+  path: string,
+  cwdOverride?: string,
+  signal?: AbortSignal,
+): Promise<ServerViewerPickResponse> {
+  if (!shell.apiFetch) throw new Error("API client unavailable");
+  const cwd = cwdOverride || shell.getState?.()?.cwd || "";
+  const params = new URLSearchParams({ path });
+  if (cwd) params.set("cwd", cwd);
+  const res = await shell.apiFetch<ServerViewerPickResponse>(`/api/files/viewer-pick?${params.toString()}`, { signal });
+  return {
+    cwd: String(res?.cwd ?? cwd),
+    path: String(res?.path ?? path),
+    classification: {
+      kind: String(res?.classification?.kind ?? "text"),
+      mime: String(res?.classification?.mime ?? "application/octet-stream"),
+      ext: res?.classification?.ext ? String(res.classification.ext) : undefined,
+    },
+    downloadMime: String(res?.downloadMime ?? "application/octet-stream"),
+    isPage: Boolean(res?.isPage),
+    viewers: Array.isArray(res?.viewers) ? res.viewers : [],
+  };
+}
+
 export async function fetchMentionCompletions(
   shell: ShellLike,
   query: string,
@@ -128,37 +239,49 @@ export async function fetchMentionCompletions(
   if (query) params.set("q", query);
   const res = await shell.apiFetch<any>(`/api/mentions/complete?${params.toString()}`);
   const items: any[] = Array.isArray(res?.items) ? res.items : [];
-  return items.map((it, idx) => ({
-    key: String(it?.key ?? `item:${idx}`),
-    type: String(it?.hint ?? "file"),
-    label: String(it?.label ?? it?.typed ?? ""),
-    typed: it?.typed ? String(it.typed) : undefined,
-    hint: it?.hint ? String(it.hint) : undefined,
-    subject: it?.subject ?? {},
-    iconKind:
-      it?.hint === "party"
-        ? "person"
-        : String(it?.label ?? "").endsWith("/")
-          ? "folder"
-          : "file",
-    score: Number(it?.score ?? 1),
-  }));
+  return items.map((it, idx) => {
+    const hint = it?.hint ? String(it.hint) : undefined;
+    const label = String(it?.label ?? it?.typed ?? "");
+    const subject = it?.subject ?? {};
+    const iconKind: MentionItem["iconKind"] =
+      hint === "party"
+        ? subject?.kind === "agent"
+          ? "agent"
+          : "person"
+        : hint === "skill"
+          ? "skill"
+          : label.endsWith("/")
+            ? "folder"
+            : "file";
+    return {
+      key: String(it?.key ?? `item:${idx}`),
+      type: hint ?? "file",
+      label,
+      typed: it?.typed ? String(it.typed) : undefined,
+      hint,
+      subject,
+      iconKind,
+      score: Number(it?.score ?? 1),
+    };
+  });
 }
 
 export async function expandMentionsText(
   shell: ShellLike,
   text: string,
   cwdOverride?: string,
-): Promise<{ readonly text: string; readonly tokens?: readonly any[] }> {
-  if (!shell.apiFetch) return { text };
+  mentions: readonly PlacedMentionPayload[] = [],
+): Promise<{ readonly text: string; readonly mentions: readonly any[]; readonly tokens: readonly any[] }> {
+  if (!shell.apiFetch) return { text, mentions: [], tokens: [] };
   const cwd = cwdOverride || shell.getState?.()?.cwd || "";
   const res = await shell.apiFetch<any>("/api/mentions/expand", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, mentions: [], cwd: cwd || undefined }),
+    body: JSON.stringify({ text, mentions, cwd: cwd || undefined }),
   });
   return {
     text: String(res?.text ?? text),
+    mentions: Array.isArray(res?.mentions) ? res.mentions : [],
     tokens: Array.isArray(res?.tokens) ? res.tokens : [],
   };
 }

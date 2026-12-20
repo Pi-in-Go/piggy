@@ -64,45 +64,14 @@ export default defineFacet((host) => {
 					busy: Boolean(state.streaming),
 					canSend: state.canSend !== false,
 					modelLabel: state.activeModel || msg.pickModel,
+					shell,
 					onOpenSteps: openSteps,
-					onSend: async ({ text, mode, attachments, quote }) => {
-						if (mode === "followUp" && state.streaming && state.activeRunId) {
-							await shell.steerRun(state.activeRunId, text, "queue");
-							return;
-						}
-						if (mode === "steer" && state.streaming && state.activeRunId) {
-							await shell.steerRun(state.activeRunId, text, "steer");
-							return;
-						}
-						await shell.sendPrompt(text, {
-							cwd: state.cwd,
-							model: state.activeModel,
-							attachments: attachments.map((a) => ({
-								id: a.id,
-								name: a.name,
-								path: a.path,
-								mime: a.mime,
-							})),
-							quote,
-						});
-					},
-					onStop: () => shell.stopRun(state.activeRunId ?? undefined),
-					onUpload: async (file) => {
-						const res = await shell.uploadAttachment(file);
-						return {
-							id: res.id,
-							name: res.name,
-							size: res.size,
-							mime: res.mime,
-							path: res.path,
-							status: "ready",
-						};
-					},
 				});
 				sessionViews.add(view);
 				el.replaceChildren(view.el);
 				return () => {
 					sessionViews.delete(view);
+					view.dispose();
 				};
 			},
 		}),
@@ -119,37 +88,12 @@ export default defineFacet((host) => {
 					where: state.activeSessionId ?? state.activeDurableId ?? "session",
 					streaming: Boolean(state.streaming),
 					modelLabel: state.activeModel || msg.pickModel,
-					onSend: async ({ text, mode, attachments, quote }) => {
-						if (state.streaming && state.activeRunId) {
-							await shell.steerRun(state.activeRunId, text, mode === "followUp" ? "queue" : "steer");
-							return;
-						}
-						await shell.sendPrompt(text, {
-							cwd: state.cwd,
-							model: state.activeModel,
-							attachments: attachments.map((a) => ({
-								id: a.id,
-								name: a.name,
-								path: a.path,
-								mime: a.mime,
-							})),
-							quote,
-						});
-					},
-					onStop: () => shell.stopRun(state.activeRunId ?? undefined),
-					onUpload: async (file) => {
-						const res = await shell.uploadAttachment(file);
-						return {
-							id: res.id,
-							name: res.name,
-							size: res.size,
-							mime: res.mime,
-							path: res.path,
-							status: "ready",
-						};
-					},
+					shell,
 				});
 				el.replaceChildren(comp.el);
+				return () => {
+					comp.dispose();
+				};
 			},
 		}),
 	);

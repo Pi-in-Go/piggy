@@ -1,18 +1,28 @@
 // Port of apps/p4/plugins/chrome/language.tsx
-// LanguagePicker supporting system | en | de + extra installed catalog locales, preserving unavailable saved tags.
+// LanguagePicker supporting system | en | de + extra installed catalog locales,
+// preserving unavailable saved tags, wired to GET/PUT /api/preferences and GET /api/i18n/de.
 
 import { type LocaleChoice, type Translator, el, makeTranslator } from "./types.ts";
+
+export interface PreferencesDoc {
+  version?: number;
+  theme?: "system" | "light" | "dark";
+  density?: "comfortable" | "compact";
+  locale?: string;
+  updatedAt?: string;
+}
 
 export interface LanguageShellLike {
   getLocale?: () => string;
   setLocale?: (locale: LocaleChoice) => Promise<unknown>;
-  apiFetch?: <T = unknown>(path: string) => Promise<T>;
+  apiFetch?: <T = unknown>(path: string, opts?: RequestInit) => Promise<T>;
 }
 
 export interface LanguagePickerOptions {
   shell?: LanguageShellLike;
   locales?: string[];
   initial?: string;
+  namespace?: string;
   t?: Translator;
   onChange?: (locale: string, deCatalog?: Record<string, string>) => void;
 }
@@ -21,7 +31,11 @@ export interface LanguagePickerHandle {
   element: HTMLElement;
   setValue(locale: string): void;
   getValue(): string;
+  loadPreference(): Promise<string>;
 }
+
+const SERVER_LOCALES = new Set<string>(["system", "en", "de"]);
+const PREFERENCES_VERSION = 1;
 
 function displayLabelFor(locale: string): string {
   try {
@@ -45,8 +59,15 @@ function canonicalLocale(tag: string): string {
   return tag;
 }
 
+function applyHtmlLang(locale: string) {
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.setAttribute("lang", locale === "system" ? "en" : locale);
+  }
+}
+
 export function createLanguagePicker(opts: LanguagePickerOptions = {}): LanguagePickerHandle {
   const t = opts.t ?? makeTranslator("en");
+  const namespace = opts.namespace ?? "p4.chrome";
   const offered = Array.from(new Set(["en", "de", ...(opts.locales ?? [])])).filter(Boolean);
   const items: Array<{ value: string; label: string }> = [
     { value: "system", label: t("browserLanguage") },
@@ -55,13 +76,22 @@ export function createLanguagePicker(opts: LanguagePickerOptions = {}): Language
 
   let selected = opts.initial ?? opts.shell?.getLocale?.() ?? "system";
   if (!selected) selected = "system";
-  if (selected !== "system") {
-    const canon = canonicalLocale(selected);
-    if (items.some((item) => item.value === canon)) {
-      selected = canon;
-    } else {
-      items.push({ value: selected, label: `${selected} (not available)` });
+
+  function ensureOptionFor(tag: string): string {
+    if (!tag || tag === "system") return "system";
+    const canon = canonicalLocale(tag);
+    if (items.some((item) => item.value === canon)) return canon;
+    if (!items.some((item) => item.value === tag)) {
+      const label = `${tag} (not available)`;
+      items.push({ value: tag, label });
+      select.appendChild(
+        el("option", {
+          text: label,
+          attrs: { value: tag, "data-preference-option": tag },
+        })
+      );
     }
+    return tag;
   }
 
   const wrap = el("label", { className: "pg-cs-field" });
@@ -79,37 +109,74 @@ export function createLanguagePicker(opts: LanguagePickerOptions = {}): Language
       text: item.label,
       attrs: { value: item.value, "data-preference-option": item.value },
     });
-    if (item.value === selected) opt.setAttribute("selected", "selected");
     select.appendChild(opt);
   }
+  selected = ensureOptionFor(selected);
   select.value = selected;
+  for (const child of Array.from(select.children)) {
+    if (child.getAttribute("value") === selected) child.setAttribute("selected", "selected");
+  }
 
   const errLine = el("span", { className: "pg-cs-error-line pg-cs-hidden", attrs: { role: "alert" } });
 
+  async function fetchDeCatalog(): Promise<Record<string, string> | undefined> {
+    if (!opts.shell?.apiFetch) return undefined;
+    try {
+      const res = await opts.shell.apiFetch<{ messages?: Record<string, string> }>(
+        `/api/i18n/de?namespace=${encodeURIComponent(namespace)}`
+      );
+      return res && typeof res === "object" && res.messages ? res.messages : undefined;
+    } catch {
+      // Offline or unauthenticated fallback uses embedded German labels.
+      return undefined;
+    }
+  }
+
+  async function loadPreference(): Promise<string> {
+    if (!opts.shell?.apiFetch) return selected;
+    try {
+      const doc = await opts.shell.apiFetch<PreferencesDoc>("/api/preferences");
+      if (doc && typeof doc.locale === "string" && doc.locale.trim()) {
+        const next = ensureOptionFor(doc.locale.trim());
+        selected = next;
+        select.value = next;
+        applyHtmlLang(next);
+        const deCatalog = next === "de" ? await fetchDeCatalog() : undefined;
+        opts.onChange?.(next, deCatalog);
+      }
+    } catch {
+      // Unauthenticated or offline keeps initial locale selection.
+    }
+    return selected;
+  }
+
   select.addEventListener("change", async () => {
+    const prev = selected;
     const next = select.value || "system";
     errLine.classList.add("pg-cs-hidden");
+    errLine.textContent = "";
     select.disabled = true;
     try {
+      // Persist to /api/preferences matching internal/server/prompt_sources_preferences.go.
+      if (SERVER_LOCALES.has(next) && opts.shell?.apiFetch) {
+        await opts.shell.apiFetch<PreferencesDoc>("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version: PREFERENCES_VERSION, locale: next }),
+        });
+      }
+      if (SERVER_LOCALES.has(next) && opts.shell?.setLocale) {
+        await opts.shell.setLocale(next as LocaleChoice);
+      }
       selected = next;
-      if (typeof document !== "undefined" && document.documentElement) {
-        if (next === "system") document.documentElement.setAttribute("lang", "en");
-        else document.documentElement.setAttribute("lang", next);
-      }
-      let deCatalog: Record<string, string> | undefined;
-      if (next === "de" && opts.shell?.apiFetch) {
-        try {
-          const res = await opts.shell.apiFetch<{ messages?: Record<string, string> }>("/api/i18n/de?namespace=p4.chrome");
-          if (res && res.messages) deCatalog = res.messages;
-        } catch {
-          // Offline or unauthenticated fallback uses embedded German labels.
-        }
-      }
-      if ((next === "en" || next === "de" || next === "system") && opts.shell?.setLocale) {
-        await opts.shell.setLocale(next);
-      }
+      applyHtmlLang(next);
+      const deCatalog = next === "de" ? await fetchDeCatalog() : undefined;
       opts.onChange?.(next, deCatalog);
     } catch (err) {
+      // Roll back selection on persistence failure.
+      selected = prev;
+      select.value = prev;
+      applyHtmlLang(prev);
       errLine.textContent = err instanceof Error ? err.message : "Failed to change language";
       errLine.classList.remove("pg-cs-hidden");
     } finally {
@@ -123,9 +190,10 @@ export function createLanguagePicker(opts: LanguagePickerOptions = {}): Language
   return {
     element: wrap,
     setValue(next: string) {
-      selected = next || "system";
+      selected = ensureOptionFor(next || "system");
       select.value = selected;
     },
     getValue: () => selected,
+    loadPreference,
   };
 }

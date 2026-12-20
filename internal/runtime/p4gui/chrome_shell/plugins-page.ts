@@ -1,6 +1,7 @@
 // Port of apps/p4/plugins/chrome/plugins-page.tsx
 // Owner Plugins page wired to /api/control/plugins and /api/plugins/apply,
-// with state ordering, detail sheet, restart confirmation sheet, discovery problems, and last apply view.
+// with state ordering, detail sheet, discovery problems, last apply view,
+// and complete apply + restart confirmation/polling/error-recovery state machine.
 
 import {
   type ApplyRecordInfo,
@@ -20,6 +21,15 @@ export type ComputedPluginState =
   | { kind: "changed" }
   | { kind: "loaded" };
 
+export type PluginsPhase =
+  | { readonly kind: "idle" }
+  | { readonly kind: "applying" }
+  | { readonly kind: "apply_error"; readonly message: string; readonly details?: readonly string[] }
+  | { readonly kind: "restart_confirm" }
+  | { readonly kind: "restarting"; readonly sinceMarksKey: string; readonly attempts: number }
+  | { readonly kind: "restart_error"; readonly message: string }
+  | { readonly kind: "refresh_error"; readonly message: string };
+
 const STATE_ORDER: Record<ComputedPluginState["kind"], number> = {
   failed: 0,
   needs_install: 1,
@@ -35,6 +45,11 @@ function inWords(raw: string): string {
   const seg = raw.split("/").filter(Boolean).pop() ?? raw;
   const words = seg.replaceAll("-", " ");
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : raw;
+}
+
+function baseMarksKey(snapshot: ControlPluginsSnapshot): string {
+  const base = snapshot.marks?.base ?? [];
+  return JSON.stringify([...base].sort());
 }
 
 export function computeChipState(snapshot: ControlPluginsSnapshot): ChipState {
@@ -80,6 +95,15 @@ function failureLinesFor(id: string, failures: HostFailureInfo[]): Array<{ host:
   return out;
 }
 
+export interface PluginsApplyResponse {
+  ok?: boolean;
+  error?: string;
+  errors?: string[];
+  reloadedPlugins?: string[];
+  dirtyPlugins?: string[];
+  steps?: string[];
+}
+
 export interface PluginsPageShellLike {
   apiFetch?: <T = unknown>(path: string, opts?: RequestInit) => Promise<T>;
   applyPlugins?: () => Promise<unknown>;
@@ -92,14 +116,19 @@ export interface PluginsPageOptions {
   titled?: "host" | "self";
   sheetHost?: HTMLElement;
   t?: Translator;
-  onApply?: () => Promise<void> | void;
+  pollIntervalMs?: number;
+  maxPollAttempts?: number;
+  onApply?: () => Promise<unknown> | unknown;
   onRestart?: () => Promise<void> | void;
+  onPhaseChange?: (phase: PluginsPhase) => void;
 }
 
 export interface PluginsPageHandle {
   element: HTMLElement;
   update(snapshot: ControlPluginsSnapshot): void;
   refresh(): Promise<void>;
+  getPhase(): PluginsPhase;
+  dispose(): void;
 }
 
 export function createPluginsSettingRow(opts: {
@@ -128,19 +157,35 @@ export function createPluginsSettingRow(opts: {
 
 export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHandle {
   const t = opts.t ?? makeTranslator("en");
+  const pollIntervalMs = opts.pollIntervalMs ?? 500;
+  const maxPollAttempts = opts.maxPollAttempts ?? 20;
+
   let snapshot: ControlPluginsSnapshot = opts.snapshot ?? { owner: true, plugins: [], marks: {}, failures: [], problems: [] };
-  let applying = false;
-  let applyError = "";
-  let restarting = false;
+  let phase: PluginsPhase = { kind: "idle" };
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
 
   const root = el("section", {
     className: "pg-cs-plugins-page",
-    attrs: { "data-chrome-plugins": "" },
+    attrs: { "data-chrome-plugins": "", "data-plugins-phase": phase.kind },
   });
 
-  function openSheet(title: string, content: HTMLElement, dataAttr?: Record<string, string>) {
+  function setPhase(next: PluginsPhase) {
+    phase = next;
+    root.setAttribute("data-plugins-phase", next.kind);
+    opts.onPhaseChange?.(next);
+  }
+
+  function clearPollTimer() {
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function openSheet(title: string, content: HTMLElement, dataAttr?: Record<string, string>, onDismiss?: () => void) {
     const host = opts.sheetHost ?? (typeof document !== "undefined" ? document.body : null);
-    if (!host) return;
+    if (!host) return null;
     const backdrop = el("div", {
       className: "pg-cs-sheet-backdrop",
       attrs: { role: "dialog", "aria-modal": "true", "aria-label": title, ...(dataAttr ?? {}) },
@@ -153,19 +198,23 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       text: "✕",
       attrs: { type: "button", "aria-label": t("close"), "data-sheet-close": "" },
     });
-    const close = () => backdrop.remove();
+    const close = () => {
+      backdrop.remove();
+      onDismiss?.();
+    };
     closeBtn.addEventListener("click", close);
     backdrop.addEventListener("click", (ev) => {
       if (ev.target === backdrop) close();
     });
     backdrop.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") close();
+      if ((ev as KeyboardEvent).key === "Escape") close();
     });
     head.appendChild(closeBtn);
     panel.appendChild(head);
     panel.appendChild(content);
     backdrop.appendChild(panel);
     host.appendChild(backdrop);
+    return { close, element: backdrop };
   }
 
   function showPluginSheet(row: PluginRowInfo, state: ComputedPluginState) {
@@ -214,6 +263,11 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       body.appendChild(el("div", { className: "pg-cs-sheet-label", text: `Stopped at ${record.stopped.step}` }));
       body.appendChild(el("pre", { className: "pg-cs-lines", text: record.stopped.lines.join("\n") }));
     }
+    if (record.comparison?.kind === "not_compared") {
+      body.appendChild(el("div", { className: "pg-cs-sheet-label", text: t("notCompared") }));
+      const lines = (record.comparison.failed ?? []).map((f) => `${f.base}: ${f.error}`);
+      if (lines.length > 0) body.appendChild(el("pre", { className: "pg-cs-lines", text: lines.join("\n") }));
+    }
     if (record.restartNeeded && record.restartNeeded.length > 0) {
       body.appendChild(el("div", { className: "pg-cs-sheet-label", text: t("restartNeeded") }));
       body.appendChild(el("pre", { className: "pg-cs-lines", text: record.restartNeeded.join("\n") }));
@@ -221,28 +275,173 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
     openSheet(`Last apply #${record.seq}`, body);
   }
 
+  async function pollUntilRestarted(sinceMarksKey: string, initialAttempt = 1) {
+    if (disposed) return;
+    if (!opts.shell?.apiFetch) {
+      setPhase({ kind: "idle" });
+      render();
+      return;
+    }
+
+    let attempt = initialAttempt;
+    const step = async () => {
+      if (disposed || phase.kind !== "restarting") return;
+      try {
+        const next = await opts.shell!.apiFetch!<ControlPluginsSnapshot>("/api/control/plugins");
+        if (disposed) return;
+        if (next && typeof next === "object") {
+          snapshot = next;
+          const nextKey = baseMarksKey(next);
+          if ((next.marks?.base ?? []).length === 0 || nextKey !== sinceMarksKey || attempt >= 2) {
+            clearPollTimer();
+            setPhase({ kind: "idle" });
+            render();
+            return;
+          }
+        }
+      } catch {
+        // Server may still be restarting; retry until maxPollAttempts.
+      }
+
+      if (attempt >= maxPollAttempts) {
+        clearPollTimer();
+        setPhase({ kind: "restart_error", message: "Server did not come back in time. Check status and retry." });
+        render();
+        return;
+      }
+
+      attempt += 1;
+      setPhase({ kind: "restarting", sinceMarksKey, attempts: attempt });
+      render();
+      pollTimer = setTimeout(() => {
+        void step();
+      }, pollIntervalMs);
+    };
+
+    pollTimer = setTimeout(() => {
+      void step();
+    }, pollIntervalMs);
+  }
+
+  async function runRestart(sinceMarksKey: string) {
+    clearPollTimer();
+    setPhase({ kind: "restarting", sinceMarksKey, attempts: 1 });
+    render();
+    try {
+      if (opts.onRestart) await opts.onRestart();
+      else if (opts.shell?.reloadServer) await opts.shell.reloadServer();
+      else if (opts.shell?.apiFetch) await opts.shell.apiFetch("/api/runtime/stop", { method: "POST" });
+      await pollUntilRestarted(sinceMarksKey, 1);
+    } catch (err) {
+      clearPollTimer();
+      setPhase({
+        kind: "restart_error",
+        message: err instanceof Error ? err.message : "Restart failed.",
+      });
+      render();
+    }
+  }
+
   function showRestartConfirm() {
+    if (phase.kind === "restarting") return;
+    const sinceMarksKey = baseMarksKey(snapshot);
+    setPhase({ kind: "restart_confirm" });
+    render();
+
     const body = el("div", { className: "pg-cs-sheet-group", attrs: { "data-chrome-plugins-restart-confirm": "" } });
     body.appendChild(el("p", { text: t("restartWhat") }));
+    const actions = el("div", { className: "pg-cs-prefs" });
+    const cancelBtn = el("button", {
+      className: "pg-cs-icon-btn",
+      text: t("cancel"),
+      attrs: { type: "button", "data-restart-confirm-cancel": "" },
+    });
     const confirmBtn = el("button", {
       className: "pg-cs-icon-btn pg-cs-btn-primary",
       text: t("restart"),
       attrs: { type: "button", "data-restart-confirm-go": "" },
     });
-    confirmBtn.addEventListener("click", async () => {
-      restarting = true;
-      confirmBtn.closest("[data-restart-confirm-sheet]")?.remove();
+    let sheetRef: { close: () => void; element: HTMLElement } | null = null;
+    let confirmed = false;
+
+    cancelBtn.addEventListener("click", () => {
+      sheetRef?.close();
+    });
+    confirmBtn.addEventListener("click", () => {
+      confirmed = true;
+      sheetRef?.close();
+      void runRestart(sinceMarksKey);
+    });
+    actions.appendChild(cancelBtn);
+    actions.appendChild(confirmBtn);
+    body.appendChild(actions);
+
+    sheetRef = openSheet(
+      t("restartAsk"),
+      body,
+      { "data-restart-confirm-sheet": "" },
+      () => {
+        if (!confirmed && phase.kind === "restart_confirm") {
+          setPhase({ kind: "idle" });
+          render();
+        }
+      }
+    );
+  }
+
+  async function runApply() {
+    if (phase.kind === "applying" || phase.kind === "restarting") return;
+    setPhase({ kind: "applying" });
+    render();
+    try {
+      let result: unknown;
+      if (opts.onApply) result = await opts.onApply();
+      else if (opts.shell?.applyPlugins) result = await opts.shell.applyPlugins();
+      else if (opts.shell?.apiFetch) result = await opts.shell.apiFetch("/api/plugins/apply", { method: "POST" });
+
+      // Detect structured failure responses from /api/plugins/apply ({ ok: false, error, errors }).
+      if (result && typeof result === "object") {
+        const res = result as PluginsApplyResponse;
+        if (res.ok === false) {
+          const details = Array.isArray(res.errors) ? res.errors.filter(Boolean) : undefined;
+          const msg = res.error || details?.[0] || t("applyFailed");
+          setPhase({ kind: "apply_error", message: msg, details });
+          render();
+          return;
+        }
+      }
+      const refreshed = await refreshInternal();
+      if (refreshed) setPhase({ kind: "idle" });
       render();
-      try {
-        if (opts.onRestart) await opts.onRestart();
-        else if (opts.shell?.reloadServer) await opts.shell.reloadServer();
-      } finally {
-        restarting = false;
+    } catch (err) {
+      setPhase({
+        kind: "apply_error",
+        message: err instanceof Error ? err.message : t("applyFailed"),
+      });
+      render();
+    }
+  }
+
+  async function refreshInternal(): Promise<boolean> {
+    if (!opts.shell?.apiFetch) return true;
+    try {
+      const next = await opts.shell.apiFetch<ControlPluginsSnapshot>("/api/control/plugins");
+      if (disposed) return false;
+      if (next && typeof next === "object") {
+        snapshot = next;
+        if (phase.kind === "refresh_error") setPhase({ kind: "idle" });
         render();
       }
-    });
-    body.appendChild(confirmBtn);
-    openSheet(t("restartAsk"), body, { "data-restart-confirm-sheet": "" });
+      return true;
+    } catch (err) {
+      if (disposed) return false;
+      setPhase({
+        kind: "refresh_error",
+        message: err instanceof Error ? err.message : "Could not refresh plugin status.",
+      });
+      render();
+      return false;
+    }
   }
 
   function render() {
@@ -269,9 +468,13 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
     ).length;
     const failedCount = listed.filter((x) => x.state.kind === "failed").length;
     const baseFiles = snapshot.marks?.base ?? [];
+    const isApplying = phase.kind === "applying";
+    const isRestarting = phase.kind === "restarting";
+    const isConfirming = phase.kind === "restart_confirm";
 
-    const statusText =
-      failedCount > 0
+    const statusText = isRestarting
+      ? t("restarting")
+      : failedCount > 0
         ? formatCount(failedCount, "1 plugin failed", `${failedCount} plugins failed`)
         : baseFiles.length > 0
           ? `${t("restartNeeded")}: ${baseFiles[0]}${baseFiles.length > 1 ? ` +${baseFiles.length - 1}` : ""}`
@@ -290,30 +493,41 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       nodes.push(head);
     }
 
+    if (phase.kind === "refresh_error") {
+      const errWrap = el("div", { className: "pg-cs-sheet-group", attrs: { role: "alert", "data-chrome-plugins-refresh-error": "" } });
+      errWrap.appendChild(el("p", { className: "pg-cs-error-line", text: phase.message }));
+      const retryBtn = el("button", {
+        className: "pg-cs-icon-btn",
+        text: "Retry",
+        attrs: { type: "button", "data-chrome-plugins-retry-refresh": "" },
+      });
+      retryBtn.addEventListener("click", () => {
+        void refreshInternal();
+      });
+      errWrap.appendChild(retryBtn);
+      nodes.push(errWrap);
+    }
+
     if (changes > 0) {
       const applyBtn = el("button", {
         className: "pg-cs-icon-btn pg-cs-btn-primary",
-        text: applying ? t("applying") : formatCount(changes, "Apply 1 change", `Apply ${changes} changes`),
-        attrs: { type: "button", disabled: applying ? true : undefined, "data-chrome-plugins-apply": "" },
+        text: isApplying ? t("applying") : formatCount(changes, "Apply 1 change", `Apply ${changes} changes`),
+        attrs: {
+          type: "button",
+          disabled: isApplying || isRestarting ? true : undefined,
+          "data-chrome-plugins-apply": "",
+        },
       });
-      applyBtn.addEventListener("click", async () => {
-        applying = true;
-        applyError = "";
-        render();
-        try {
-          if (opts.onApply) await opts.onApply();
-          else if (opts.shell?.applyPlugins) await opts.shell.applyPlugins();
-          else if (opts.shell?.apiFetch) await opts.shell.apiFetch("/api/plugins/apply", { method: "POST" });
-          await refresh();
-        } catch (err) {
-          applyError = err instanceof Error ? err.message : t("applyFailed");
-        } finally {
-          applying = false;
-          render();
-        }
+      applyBtn.addEventListener("click", () => {
+        void runApply();
       });
       nodes.push(applyBtn);
-      if (applyError) nodes.push(el("p", { className: "pg-cs-error-line", text: applyError, attrs: { role: "alert" } }));
+      if (phase.kind === "apply_error") {
+        nodes.push(el("p", { className: "pg-cs-error-line", text: phase.message, attrs: { role: "alert", "data-chrome-plugins-apply-error": "" } }));
+        if (phase.details && phase.details.length > 1) {
+          nodes.push(el("pre", { className: "pg-cs-lines", text: phase.details.join("\n") }));
+        }
+      }
     }
 
     if (baseFiles.length > 0) {
@@ -336,12 +550,43 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
       if (snapshot.supervised) {
         const restartBtn = el("button", {
           className: "pg-cs-icon-btn",
-          text: restarting ? t("restarting") : t("restart"),
-          attrs: { type: "button", disabled: restarting ? true : undefined, "data-chrome-plugins-restart-go": "" },
+          text: isRestarting ? t("restarting") : t("restart"),
+          attrs: {
+            type: "button",
+            disabled: isConfirming || isRestarting ? true : undefined,
+            "data-chrome-plugins-restart-go": "",
+          },
         });
         restartBtn.addEventListener("click", showRestartConfirm);
         nodes.push(restartBtn);
       }
+    }
+
+    if (phase.kind === "restart_error") {
+      const errWrap = el("div", { className: "pg-cs-sheet-group", attrs: { role: "alert", "data-chrome-plugins-restart-error": "" } });
+      errWrap.appendChild(el("p", { className: "pg-cs-error-line", text: phase.message }));
+      const actions = el("div", { className: "pg-cs-prefs" });
+      const retryBtn = el("button", {
+        className: "pg-cs-icon-btn",
+        text: "Retry",
+        attrs: { type: "button", "data-chrome-plugins-retry-restart": "" },
+      });
+      retryBtn.addEventListener("click", () => {
+        void runRestart(baseMarksKey(snapshot));
+      });
+      const dismissBtn = el("button", {
+        className: "pg-cs-icon-btn",
+        text: t("close"),
+        attrs: { type: "button", "data-chrome-plugins-dismiss-error": "" },
+      });
+      dismissBtn.addEventListener("click", () => {
+        setPhase({ kind: "idle" });
+        render();
+      });
+      actions.appendChild(retryBtn);
+      actions.appendChild(dismissBtn);
+      errWrap.appendChild(actions);
+      nodes.push(errWrap);
     }
 
     const listEl = el("div", { className: "pg-cs-row-list", attrs: { "data-chrome-plugins-list": "" } });
@@ -397,27 +642,26 @@ export function createPluginsPage(opts: PluginsPageOptions = {}): PluginsPageHan
     root.replaceChildren(...nodes);
   }
 
-  async function refresh() {
-    if (!opts.shell?.apiFetch) return;
-    try {
-      const next = await opts.shell.apiFetch<ControlPluginsSnapshot>("/api/control/plugins");
-      if (next && typeof next === "object") {
-        snapshot = next;
-        render();
-      }
-    } catch {
-      // Keep last known snapshot on transient fetch error.
-    }
-  }
-
   render();
 
   return {
     element: root,
     update(next: ControlPluginsSnapshot) {
+      const prevKey = baseMarksKey(snapshot);
       snapshot = next;
+      if (phase.kind === "restarting" && (baseMarksKey(next) !== prevKey || (next.marks?.base ?? []).length === 0)) {
+        clearPollTimer();
+        setPhase({ kind: "idle" });
+      }
       render();
     },
-    refresh,
+    async refresh() {
+      await refreshInternal();
+    },
+    getPhase: () => phase,
+    dispose() {
+      disposed = true;
+      clearPollTimer();
+    },
   };
 }

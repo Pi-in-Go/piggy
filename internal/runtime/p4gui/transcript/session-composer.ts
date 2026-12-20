@@ -1,6 +1,6 @@
 // Port of apps/p4/plugins/transcript/session-composer.tsx
-// Full interactive session composer with attachments, upload notices, quote preview,
-// send mode menu (Steer / Queue), Stop button, extension buttons, model picker button, and figures bar.
+// Full interactive session composer with attachments, upload cleanup, upload notices, quote preview,
+// send mode menu (Steer / Queue), Stop button, live ShellState sync, extension buttons, model picker, and figures bar.
 
 import { createComposerButtons } from "./composer-buttons.ts";
 import { createConversationFigures, type FiguresSnapshot } from "./figures.ts";
@@ -12,6 +12,8 @@ import {
 	formatFileSize,
 	msg,
 	type QuotePayload,
+	type TranscriptShellLike,
+	type TranscriptShellStateLike,
 	type UploadFailure,
 	type WhenBusy,
 } from "./types.ts";
@@ -26,7 +28,8 @@ export interface SessionComposerOptions {
 	readonly narrow?: boolean;
 	readonly figures?: FiguresSnapshot;
 	readonly partButtons?: readonly ComposerPartButton[];
-	readonly onSend: (payload: {
+	readonly shell?: TranscriptShellLike;
+	readonly onSend?: (payload: {
 		text: string;
 		mode: WhenBusy;
 		attachments: readonly AttachmentItem[];
@@ -43,11 +46,37 @@ export interface SessionComposerHandle {
 	readonly attachFiles: (files: File[]) => Promise<void>;
 	readonly setQuote: (quote: QuotePayload | undefined) => void;
 	readonly setStreaming: (streaming: boolean) => void;
+	readonly setActiveRunId: (runId: string | null) => void;
 	readonly setModelLabel: (label: string) => void;
 	readonly setModelRefused: (name: string, reason: string | null) => void;
 	readonly updateFigures: (snap: FiguresSnapshot) => void;
 	readonly focus: () => void;
 	readonly getValue: () => string;
+	readonly getActiveRunId: () => string | null;
+	readonly getAttachments: () => readonly AttachmentItem[];
+	readonly dispose: () => void;
+}
+
+function figuresFromState(state: TranscriptShellStateLike): FiguresSnapshot | undefined {
+	if (!state.contextUsage && !state.sessionTokens) return undefined;
+	const used = state.contextUsage?.used ?? 0;
+	const windowSize = state.contextUsage?.window ?? null;
+	const tok = state.sessionTokens;
+	const usage = tok
+		? {
+				input: tok.input ?? 0,
+				output: tok.output ?? 0,
+				cacheRead: tok.cacheRead ?? 0,
+				cacheWrite: tok.cacheWrite ?? 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			}
+		: undefined;
+	return {
+		context: used,
+		contextWindow: windowSize,
+		last: usage,
+		spent: usage,
+	};
 }
 
 export function createSessionComposer(opts: SessionComposerOptions): SessionComposerHandle {
@@ -55,11 +84,20 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	root.className = "pg-tr-composer";
 	root.dataset.sessionComposer = "";
 
-	let streaming = Boolean(opts.streaming);
+	const initialState = opts.shell?.getState();
+	let activeSessionId: string | null =
+		initialState?.activeSessionId ?? initialState?.activeDurableId ?? opts.where ?? null;
+	let activeRunId: string | null = initialState?.activeRunId ?? null;
+	let activeModel = initialState?.activeModel || "";
+	let activeCwd = initialState?.cwd;
+	let streaming = opts.streaming ?? Boolean(initialState?.streaming);
 	let quote: QuotePayload | undefined;
 	let attachments: AttachmentItem[] = [];
 	let failedUploads: Array<{ file: File; failure: UploadFailure }> = [];
 	let leftOutNames: string[] = [];
+	let removedIds = new Set<string>();
+	let uploadEpoch = 0;
+	let disposed = false;
 
 	// Status notices (archived subagent restore / model refusal)
 	const statusNotices = document.createElement("div");
@@ -147,8 +185,11 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 				rm.setAttribute("aria-label", `Remove ${att.name}`);
 				rm.textContent = "×";
 				rm.addEventListener("click", () => {
+					removedIds.add(att.id);
 					attachments = attachments.filter((a) => a.id !== att.id);
+					failedUploads = failedUploads.filter((f) => f.failure.id !== att.id);
 					renderFileChips();
+					syncUploadNotices();
 					syncSendDisabled();
 				});
 				chip.append(label, rm);
@@ -168,7 +209,39 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		}
 	};
 
+	const resetSessionAttachments = () => {
+		uploadEpoch++;
+		attachments = [];
+		failedUploads = [];
+		leftOutNames = [];
+		removedIds = new Set<string>();
+		setQuote(undefined);
+		renderFileChips();
+		syncUploadNotices();
+		syncSendDisabled();
+	};
+
+	const resolveUploader = (): ((file: File) => Promise<AttachmentItem>) | undefined => {
+		if (opts.onUpload) return opts.onUpload;
+		if (opts.shell?.uploadAttachment) {
+			const uploadFn = opts.shell.uploadAttachment.bind(opts.shell);
+			return async (file: File) => {
+				const res = await uploadFn(file);
+				return {
+					id: res.id,
+					name: res.name,
+					size: res.size,
+					mime: res.mime,
+					path: res.path,
+					status: "ready",
+				};
+			};
+		}
+		return undefined;
+	};
+
 	const attachFiles = async (files: File[]) => {
+		if (disposed) return;
 		const valid: File[] = [];
 		const tooLarge: string[] = [];
 		for (const file of files) {
@@ -179,9 +252,12 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 			leftOutNames = [...leftOutNames, ...tooLarge];
 			syncUploadNotices();
 		}
+		const uploader = resolveUploader();
+		const myEpoch = uploadEpoch;
 		for (const file of valid) {
+			if (disposed || myEpoch !== uploadEpoch) return;
 			const tempId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-			if (!opts.onUpload) {
+			if (!uploader) {
 				attachments = [
 					...attachments,
 					{ id: tempId, name: file.name, size: file.size, mime: file.type, status: "ready" },
@@ -196,9 +272,15 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 			];
 			renderFileChips();
 			try {
-				const uploaded = await opts.onUpload(file);
+				const uploaded = await uploader(file);
+				if (disposed || myEpoch !== uploadEpoch || removedIds.has(tempId)) {
+					continue;
+				}
 				attachments = attachments.map((a) => (a.id === tempId ? { ...uploaded, status: "ready" } : a));
 			} catch (err) {
+				if (disposed || myEpoch !== uploadEpoch || removedIds.has(tempId)) {
+					continue;
+				}
 				const why = err instanceof Error ? err.message : String(err);
 				attachments = attachments.map((a) =>
 					a.id === tempId ? { ...a, status: "failed", error: why } : a,
@@ -226,7 +308,13 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	stopBtn.textContent = msg.stop;
 	stopBtn.hidden = !streaming;
 	stopBtn.addEventListener("click", () => {
-		void opts.onStop?.();
+		if (opts.onStop) {
+			void opts.onStop();
+			return;
+		}
+		if (opts.shell?.stopRun) {
+			void opts.shell.stopRun(activeRunId ?? undefined);
+		}
 	});
 
 	const syncSendDisabled = () => {
@@ -234,17 +322,51 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		sendMenu.setDisabled(!hasContent);
 	};
 
+	const dispatchSend = async (payload: {
+		text: string;
+		mode: WhenBusy;
+		attachments: readonly AttachmentItem[];
+		quote?: QuotePayload;
+	}) => {
+		if (opts.onSend) {
+			await opts.onSend(payload);
+			return;
+		}
+		if (!opts.shell) return;
+		const live = opts.shell.getState();
+		const runId = live.activeRunId ?? activeRunId;
+		const isBusy = Boolean(live.streaming ?? streaming);
+		if (isBusy && runId && opts.shell.steerRun) {
+			await opts.shell.steerRun(runId, payload.text, payload.mode === "followUp" ? "queue" : "steer");
+			return;
+		}
+		if (opts.shell.sendPrompt) {
+			await opts.shell.sendPrompt(payload.text, {
+				cwd: live.cwd ?? activeCwd,
+				model: live.activeModel ?? (activeModel || undefined),
+				attachments: payload.attachments.map((a) => ({
+					id: a.id,
+					name: a.name,
+					path: a.path,
+					mime: a.mime,
+				})),
+				quote: payload.quote,
+			});
+		}
+	};
+
 	const submit = async (mode: WhenBusy) => {
+		if (disposed) return;
 		const text = textarea.value.trim();
 		const ready = attachments.filter((a) => a.status === "ready");
 		if (!text && ready.length === 0) return;
 		const sentQuote = quote;
 		textarea.value = "";
-		attachments = [];
+		attachments = attachments.filter((a) => a.status === "uploading");
 		setQuote(undefined);
 		renderFileChips();
 		syncSendDisabled();
-		await opts.onSend({ text, mode, attachments: ready, quote: sentQuote });
+		await dispatchSend({ text, mode, attachments: ready, quote: sentQuote });
 	};
 
 	textarea.addEventListener("input", syncSendDisabled);
@@ -284,7 +406,7 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	const controlsExt = createComposerButtons({
 		slot: "controls",
 		buttons: opts.partButtons ?? [],
-		where: opts.where ?? "session",
+		where: opts.where ?? activeSessionId ?? "session",
 		narrow: opts.narrow,
 		insert: insertText,
 		focus: focusComposer,
@@ -305,13 +427,13 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 	modelBtn.type = "button";
 	modelBtn.className = "pg-tr-btn";
 	modelBtn.dataset.composerModelPicker = "";
-	modelBtn.textContent = opts.modelLabel ?? msg.pickModel;
+	modelBtn.textContent = opts.modelLabel ?? (activeModel || msg.pickModel);
 	modelBtn.addEventListener("click", () => opts.onPickModel?.());
 
 	const footerExt = createComposerButtons({
 		slot: "footer",
 		buttons: opts.partButtons ?? [],
-		where: opts.where ?? "session",
+		where: opts.where ?? activeSessionId ?? "session",
 		narrow: opts.narrow,
 		insert: insertText,
 		focus: focusComposer,
@@ -319,15 +441,40 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 
 	footerLeft.append(attachBtn, fileInput, modelBtn, footerExt);
 
-	const figures = createConversationFigures(
-		opts.figures ?? { context: 0, contextWindow: 128000 },
-	);
+	const initialFigures =
+		opts.figures ?? (initialState ? figuresFromState(initialState) : undefined) ?? { context: 0, contextWindow: 128000 };
+	const figures = createConversationFigures(initialFigures);
 
 	const footer = document.createElement("div");
 	footer.className = "pg-tr-composer-footer";
 	footer.append(footerLeft, figures.el);
 
 	root.append(statusNotices, modelRefusal, uploadNotices.el, box, footer);
+
+	const syncFromState = (state: TranscriptShellStateLike) => {
+		if (disposed) return;
+		const nextSession = state.activeSessionId ?? state.activeDurableId ?? null;
+		if (nextSession !== null && activeSessionId !== null && nextSession !== activeSessionId) {
+			resetSessionAttachments();
+		}
+		if (nextSession !== null) activeSessionId = nextSession;
+		activeRunId = state.activeRunId ?? null;
+		activeCwd = state.cwd;
+		streaming = Boolean(state.streaming);
+		stopBtn.hidden = !streaming;
+		root.dataset.streaming = streaming ? "true" : "false";
+		if (activeRunId) root.dataset.activeRunId = activeRunId;
+		else delete root.dataset.activeRunId;
+		if (state.activeModel !== undefined && state.activeModel !== activeModel) {
+			activeModel = state.activeModel;
+			modelBtn.textContent = activeModel || msg.pickModel;
+		}
+		const snap = figuresFromState(state);
+		if (snap) figures.update(snap);
+	};
+
+	const unsub = opts.shell?.subscribe ? opts.shell.subscribe(syncFromState) : undefined;
+	if (initialState) syncFromState(initialState);
 
 	return {
 		el: root,
@@ -337,8 +484,15 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		setStreaming(next) {
 			streaming = next;
 			stopBtn.hidden = !streaming;
+			root.dataset.streaming = streaming ? "true" : "false";
+		},
+		setActiveRunId(runId) {
+			activeRunId = runId;
+			if (runId) root.dataset.activeRunId = runId;
+			else delete root.dataset.activeRunId;
 		},
 		setModelLabel(label) {
+			activeModel = label;
 			modelBtn.textContent = label;
 		},
 		setModelRefused(name, reason) {
@@ -355,5 +509,16 @@ export function createSessionComposer(opts: SessionComposerOptions): SessionComp
 		},
 		focus: focusComposer,
 		getValue: () => textarea.value,
+		getActiveRunId: () => activeRunId,
+		getAttachments: () => attachments,
+		dispose() {
+			if (disposed) return;
+			disposed = true;
+			uploadEpoch++;
+			unsub?.();
+			attachments = [];
+			failedUploads = [];
+			removedIds.clear();
+		},
 	};
 }

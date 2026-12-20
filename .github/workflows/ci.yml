@@ -217,6 +217,7 @@ jobs:
           node --check internal/server/testdata/move_drag_transcript_e2e.mjs
           node --check internal/server/testdata/terminal_e2e.mjs
           node --check internal/server/testdata/things_views_e2e.mjs
+          node --check internal/server/testdata/p4gui_plugins_e2e.mjs
           node --check internal/server/testdata/remote_browser_e2e.mjs
 
       - name: Run headless Chromium E2E suite (when Chrome is present)
@@ -229,4 +230,5 @@ jobs:
           export CHROME_BIN="$CHROME_PATH"
           bun internal/server/testdata/move_drag_transcript_e2e.mjs
           bun internal/server/testdata/things_views_e2e.mjs
+          bun internal/server/testdata/p4gui_plugins_e2e.mjs
           bun internal/server/testdata/remote_browser_e2e.mjs

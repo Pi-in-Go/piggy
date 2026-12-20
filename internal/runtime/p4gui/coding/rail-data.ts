@@ -1,5 +1,11 @@
 // Port of apps/p4/plugins/coding/rail-data.tsx.
-// Live state store bridging PiggyShell workspaces/projects/sessions/conversations/things into RailModel.
+// Live state store bridging PiggyShell workspaces/projects/sessions/conversations/things into RailModel,
+// wired to real internal/server endpoints:
+// - GET /api/p4/coding/layout
+// - GET / PATCH /api/things/workspaces (SetWorkspaceView / RenameWorkspace)
+// - PATCH /api/things/managed (SetWorkspaceShowsThings / SetThingHidden)
+// - POST /api/things/workspaces/move (MoveWorkspace)
+// - POST /api/things/workspaces/archive (ArchiveWorkspace)
 
 import { basenameOf, copyTextSafe } from "./dom.ts";
 import { buildLevel, buildRowMenuItems } from "./rail-model.ts";
@@ -24,6 +30,7 @@ export interface RailStoreCallbacks {
   onChange: () => void;
   onSelectTarget: (row: RailRow) => void;
   onOpenSettings: (row: RailRow) => void;
+  onError?: (err: unknown) => void;
 }
 
 export interface RailStore {
@@ -34,11 +41,24 @@ export interface RailStore {
   syncFromShell(): void;
   loadAsync(): Promise<void>;
   getOpensWith(workspace: WorkspaceId): string;
-  setOpensWith(workspace: WorkspaceId, app: string): void;
+  setOpensWith(workspace: WorkspaceId, app: string): Promise<void>;
   getInheritThings(workspace: WorkspaceId): boolean;
-  setInheritThings(workspace: WorkspaceId, next: boolean): void;
+  setInheritThings(workspace: WorkspaceId, next: boolean): Promise<void>;
   renameTarget(id: string, nextName: string): Promise<void>;
   dispose(): void;
+}
+
+interface WorkspaceInfoPayload {
+  info?: {
+    workspace?: string;
+    parent?: string;
+    view?: string;
+    showsThings?: boolean;
+  };
+}
+
+function jsonHeaders(): Record<string, string> {
+  return { "Content-Type": "application/json" };
 }
 
 export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks): RailStore {
@@ -46,16 +66,31 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
   const hiddenThings = new Set<string>();
   const opensWithMap = new Map<string, string>();
   const inheritMap = new Map<string, boolean>();
+  const parentMap = new Map<string, string>();
   const localProjects = new Map<string, { path: string; name: string }>();
 
   let showThings = false;
   let archiveOpen = false;
   let layout: CodingLayoutPayload | null = null;
+  let resolvedRootId = ROOT_ID;
   let disposed = false;
+
+  const serverWsId = (id: WorkspaceId): WorkspaceId => (id === ROOT_ID ? resolvedRootId : id);
 
   const sections: readonly RailSectionSpec[] = [{ id: "piggy.coding.places", order: 50 }];
 
   const getShellState = () => shell.getState?.() || {};
+
+  const parentOf = (workspace: WorkspaceId): WorkspaceId => {
+    const known = parentMap.get(workspace);
+    if (known) return known;
+    const st = getShellState();
+    const conv = (st.durableConversations || []).find((c: any) => c?.id === workspace);
+    if (conv?.cwd) return conv.cwd;
+    const sess = (st.sessions || []).find((s: any) => s?.id === workspace);
+    if (sess?.cwd) return sess.cwd;
+    return ROOT_ID;
+  };
 
   const getPlaces = (): PlaceOption[] => {
     const st = getShellState();
@@ -107,6 +142,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       if (!expandedMap.has(place.workspace)) {
         expandedMap.set(place.workspace, place.workspace === st.cwd);
       }
+      parentMap.set(place.workspace, ROOT_ID);
       push(ROOT_ID, {
         kind: "workspace",
         workspace: place.workspace,
@@ -123,6 +159,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       if (!conv?.id) continue;
       seenSessions.add(conv.id);
       const parent: WorkspaceId = conv.cwd && places.some((p) => p.workspace === conv.cwd) ? conv.cwd : ROOT_ID;
+      parentMap.set(conv.id, parent);
       if (conv.archived) {
         const parentPlace = places.find((p) => p.workspace === parent);
         archived.push({
@@ -156,6 +193,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
     for (const sess of st.sessions || []) {
       if (!sess?.id || seenSessions.has(sess.id)) continue;
       const parent: WorkspaceId = sess.cwd && places.some((p) => p.workspace === sess.cwd) ? sess.cwd : ROOT_ID;
+      parentMap.set(sess.id, parent);
       push(parent, {
         kind: "workspace",
         workspace: sess.id,
@@ -210,7 +248,7 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       return out;
     }
 
-    // Inherit global things on child places when inheritThings is enabled.
+    // Inherit global things on child places when inheritThings / showsThings is enabled.
     if (inheritMap.get(workspace) !== false) {
       for (const g of getThingsForLevel(ROOT_ID)) {
         out.push({ ...g, workspace, from: ROOT_ID });
@@ -285,9 +323,22 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       if (shell.renameSession) {
         await shell.renameSession(row.durableId || row.workspace, nextName);
       }
-    } else if (row.kind === "workspace" && localProjects.has(row.workspace)) {
-      const existing = localProjects.get(row.workspace)!;
-      localProjects.set(row.workspace, { ...existing, name: nextName });
+    } else if (row.kind === "workspace") {
+      if (localProjects.has(row.workspace)) {
+        const existing = localProjects.get(row.workspace)!;
+        localProjects.set(row.workspace, { ...existing, name: nextName });
+      }
+      if (typeof shell.apiFetch === "function") {
+        await shell.apiFetch("/api/things/workspaces", {
+          method: "PATCH",
+          headers: jsonHeaders(),
+          body: JSON.stringify({
+            parent: serverWsId(row.parent || parentOf(row.workspace)),
+            workspace: serverWsId(row.workspace),
+            name: nextName,
+          }),
+        });
+      }
     }
     cb.onChange();
   };
@@ -298,6 +349,16 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
     } else if (row.workspaceKind === "project" && shell.removeProject) {
       await shell.removeProject(row.cwd || row.workspace);
       localProjects.delete(row.workspace);
+    } else if (typeof shell.apiFetch === "function") {
+      await shell.apiFetch("/api/things/workspaces/archive", {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify({
+          parent: serverWsId(row.parent || parentOf(row.workspace)),
+          workspace: serverWsId(row.workspace),
+          archived: true,
+        }),
+      });
     }
     cb.onChange();
   };
@@ -309,9 +370,76 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       await shell.removeProject(row.cwd || row.workspace);
       localProjects.delete(row.workspace);
     } else if (row.kind === "thing") {
+      const prev = hiddenThings.has(row.thing);
       hiddenThings.add(row.thing);
+      if (typeof shell.apiFetch === "function") {
+        try {
+          await shell.apiFetch("/api/things/managed", {
+            method: "PATCH",
+            headers: jsonHeaders(),
+            body: JSON.stringify({
+              workspace: serverWsId(row.workspace),
+              thingId: row.thing,
+              shown: false,
+            }),
+          });
+        } catch (err) {
+          if (!prev) hiddenThings.delete(row.thing);
+          cb.onError?.(err);
+        }
+      }
     }
     cb.onChange();
+  };
+
+  const setOpensWith = async (workspace: WorkspaceId, app: string): Promise<void> => {
+    const hadPrev = opensWithMap.has(workspace);
+    const prev = opensWithMap.get(workspace);
+    opensWithMap.set(workspace, app);
+    cb.onChange();
+    if (typeof shell.apiFetch !== "function") return;
+    try {
+      await shell.apiFetch("/api/things/workspaces", {
+        method: "PATCH",
+        headers: jsonHeaders(),
+        body: JSON.stringify({
+          parent: serverWsId(parentOf(workspace)),
+          workspace: serverWsId(workspace),
+          view: app,
+        }),
+      });
+    } catch (err) {
+      // Roll back optimistic change if server rejects.
+      if (hadPrev && prev !== undefined) opensWithMap.set(workspace, prev);
+      else opensWithMap.delete(workspace);
+      cb.onError?.(err);
+      cb.onChange();
+      throw err;
+    }
+  };
+
+  const setInheritThings = async (workspace: WorkspaceId, next: boolean): Promise<void> => {
+    const hadPrev = inheritMap.has(workspace);
+    const prev = inheritMap.get(workspace);
+    inheritMap.set(workspace, next);
+    cb.onChange();
+    if (typeof shell.apiFetch !== "function") return;
+    try {
+      await shell.apiFetch("/api/things/managed", {
+        method: "PATCH",
+        headers: jsonHeaders(),
+        body: JSON.stringify({
+          workspace: serverWsId(workspace),
+          showsThings: next,
+        }),
+      });
+    } catch (err) {
+      if (hadPrev && prev !== undefined) inheritMap.set(workspace, prev);
+      else inheritMap.delete(workspace);
+      cb.onError?.(err);
+      cb.onChange();
+      throw err;
+    }
   };
 
   const model: RailModel = {
@@ -386,6 +514,23 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
         toggleThingHidden: async (tRow, hidden) => {
           if (hidden) hiddenThings.add(tRow.thing);
           else hiddenThings.delete(tRow.thing);
+          if (typeof shell.apiFetch === "function") {
+            try {
+              await shell.apiFetch("/api/things/managed", {
+                method: "PATCH",
+                headers: jsonHeaders(),
+                body: JSON.stringify({
+                  workspace: serverWsId(tRow.workspace),
+                  thingId: tRow.thing,
+                  shown: !hidden,
+                }),
+              });
+            } catch (err) {
+              if (hidden) hiddenThings.delete(tRow.thing);
+              else hiddenThings.add(tRow.thing);
+              cb.onError?.(err);
+            }
+          }
           cb.onChange();
         },
         archiveRow,
@@ -414,6 +559,16 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
     async restoreArchived(item: ArchivedItemRow): Promise<void> {
       if (shell.archiveSession) {
         await shell.archiveSession(item.workspace, false);
+      } else if (typeof shell.apiFetch === "function") {
+        await shell.apiFetch("/api/things/workspaces/archive", {
+          method: "POST",
+          headers: jsonHeaders(),
+          body: JSON.stringify({
+            parent: serverWsId(item.parent || parentOf(item.workspace)),
+            workspace: serverWsId(item.workspace),
+            archived: false,
+          }),
+        });
       }
       cb.onChange();
     },
@@ -439,6 +594,19 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
       cb.onChange();
     },
     async moveWorkspace(workspace: WorkspaceId, targetParent: WorkspaceId): Promise<void> {
+      const prevParent = parentOf(workspace);
+      if (typeof shell.apiFetch === "function") {
+        await shell.apiFetch("/api/things/workspaces/move", {
+          method: "POST",
+          headers: jsonHeaders(),
+          body: JSON.stringify({
+            parent: serverWsId(prevParent),
+            workspace: serverWsId(workspace),
+            to: serverWsId(targetParent),
+          }),
+        });
+      }
+      parentMap.set(workspace, targetParent);
       if (targetParent && targetParent !== ROOT_ID && shell.selectProject) {
         await shell.selectProject(targetParent).catch(() => "");
       }
@@ -481,26 +649,46 @@ export function createRailStore(shell: CodingShellLike, cb: RailStoreCallbacks):
         } catch {
           // Layout endpoint optional in standalone mocks.
         }
+        try {
+          const ws = await shell.apiFetch<WorkspaceInfoPayload>("/api/things/workspaces");
+          if (ws?.info) {
+            if (typeof ws.info.workspace === "string" && ws.info.workspace) {
+              resolvedRootId = ws.info.workspace;
+            }
+            if (typeof ws.info.view === "string" && ws.info.view) {
+              opensWithMap.set(ROOT_ID, ws.info.view);
+            }
+            if (typeof ws.info.showsThings === "boolean") {
+              inheritMap.set(ROOT_ID, ws.info.showsThings);
+            }
+          }
+        } catch {
+          // Workspace info optional in standalone mocks.
+        }
       }
       if (!disposed) cb.onChange();
     },
     getOpensWith(workspace: WorkspaceId) {
       return opensWithMap.get(workspace) || "coding";
     },
-    setOpensWith(workspace: WorkspaceId, app: string) {
-      opensWithMap.set(workspace, app);
-      cb.onChange();
-    },
+    setOpensWith,
     getInheritThings(workspace: WorkspaceId) {
       return inheritMap.get(workspace) !== false;
     },
-    setInheritThings(workspace: WorkspaceId, next: boolean) {
-      inheritMap.set(workspace, next);
-      cb.onChange();
-    },
+    setInheritThings,
     async renameTarget(id: string, nextName: string) {
       if (shell.renameSession) {
         await shell.renameSession(id, nextName);
+      } else if (typeof shell.apiFetch === "function") {
+        await shell.apiFetch("/api/things/workspaces", {
+          method: "PATCH",
+          headers: jsonHeaders(),
+          body: JSON.stringify({
+            parent: serverWsId(parentOf(id)),
+            workspace: serverWsId(id),
+            name: nextName,
+          }),
+        });
       }
       cb.onChange();
     },

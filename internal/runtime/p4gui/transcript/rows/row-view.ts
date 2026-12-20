@@ -195,7 +195,13 @@ export function renderRow(row: AnyRow, ctx: TranscriptContextValue): HTMLElement
 			return el;
 		}
 		case "marker":
-			return renderMarkerRow(row.marks, Boolean(row.active));
+			return renderMarkerRow(row.marks, Boolean(row.active), {
+				label: row.label,
+				detail: row.detail,
+				attempt: row.attempt,
+				maxAttempts: row.maxAttempts,
+				semantic: row.semantic,
+			});
 		case "failed": {
 			const el = document.createElement("div");
 			el.className = "pg-tr-notice";

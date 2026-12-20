@@ -23,8 +23,15 @@ import {
   renderTemplatesSettings,
 } from "./prompt_forms.ts";
 import { formatSize, isSafeMediaOrLinkUrl, matchingSkills, matchingTemplates, offered } from "./types.ts";
+import {
+  createShellFilesClient,
+  expandMentionsText,
+  fetchMentionCompletions,
+  fetchViewerPick,
+  normalizeServerViewerId,
+} from "./api_client.ts";
 import { createUploadsManager, renderUploadCard } from "./upload_card.ts";
-import { createViewerRegistry, PDF_VIEWER } from "./viewers.ts";
+import { createViewerRegistry, PAGE_VIEWER, PDF_VIEWER, PICTURE_VIEWER, SOUND_VIEWER, TEXT_VIEWER, VIDEO_VIEWER } from "./viewers.ts";
 
 function makeMockFilesClient(overrides = {}) {
   const tree = {
@@ -442,5 +449,269 @@ describe("files_prompt GUI components", () => {
     dropEv.dataTransfer = { files: [{ name: "x.txt", size: 5 }] };
     section.dispatchEvent(dropEv);
     expect(dropped).toEqual({ count: 1, folder: "/home/user" });
+  });
+
+  test("api_client matches exact server endpoint contracts and surfaces 404/403 errors", async () => {
+    const requests = [];
+    const shell = {
+      getState: () => ({ cwd: "/work/repo" }),
+      async apiFetch(url, opts) {
+        requests.push({ url, opts });
+        if (url.startsWith("/api/files/index?")) {
+          if (url.includes("dir=..%2Fetc")) {
+            const err = new Error("path escapes workspace root");
+            err.status = 403;
+            throw err;
+          }
+          if (url.includes("q=miss")) return { cwd: "/work/repo", dir: ".", query: "miss", files: [], partial: false };
+          return {
+            cwd: "/work/repo",
+            dir: ".",
+            query: "",
+            files: [
+              { path: "src/main.go", kind: "file", score: 100 },
+              { path: "src", kind: "directory", score: 80 },
+            ],
+            partial: false,
+          };
+        }
+        if (url.startsWith("/api/files/complete?")) {
+          return {
+            cwd: "/work/repo",
+            dir: "src",
+            prefix: "m",
+            entries: [
+              { name: "main.go", kind: "file" },
+              { name: "models", kind: "directory" },
+            ],
+            partial: false,
+          };
+        }
+        if (url.startsWith("/api/files/viewer-pick?")) {
+          if (url.includes("..%2F")) {
+            const err = new Error("path escapes workspace root");
+            err.status = 403;
+            throw err;
+          }
+          return {
+            cwd: "/work/repo",
+            path: "src/photo.png",
+            classification: { kind: "image", mime: "image/png", ext: "png" },
+            downloadMime: "image/png",
+            isPage: false,
+            viewers: [{ viewer: "picture", holds: "bytes" }],
+          };
+        }
+        if (url.startsWith("/api/workspace/file?")) {
+          if (url.includes("missing.txt")) {
+            const err = new Error("file not found");
+            err.status = 404;
+            throw err;
+          }
+          if (url.includes("secret.txt")) {
+            const err = new Error("path escapes workspace root");
+            err.status = 403;
+            throw err;
+          }
+          if (url.includes("bin.dat")) {
+            return { path: "bin.dat", content: "", size: 128, truncated: false, binary: true };
+          }
+          return { path: "README.md", content: "# Hello\n", size: 8, truncated: false, binary: false };
+        }
+        if (url.startsWith("/api/mentions/complete?")) {
+          return {
+            query: "a",
+            trigger: null,
+            items: [
+              { key: "file:src/app.ts", label: "src/app.ts", hint: "file", typed: "src/app.ts", subject: { machine: "local", path: "src/app.ts" }, score: 90 },
+              { key: "file:src/", label: "src/", hint: "file", typed: "src", subject: { machine: "local", path: "src" }, score: 85 },
+              { key: "party:agent", label: "pi", hint: "party", subject: { kind: "agent", session: "s1" }, score: 80 },
+              { key: "party:person:p1", label: "Alice", hint: "party", subject: { kind: "person", person: "p1" }, score: 75 },
+              { key: "skill:review", label: "review", hint: "skill", subject: { name: "review" }, score: 70 },
+            ],
+            count: 5,
+          };
+        }
+        if (url === "/api/mentions/expand") {
+          const body = JSON.parse(opts.body);
+          return {
+            text: `expanded:${body.text}`,
+            mentions: body.mentions.map((m) => ({ mention: { ...m, outcome: "expanded" }, content: [{ type: "text", text: "ok" }] })),
+            tokens: [{ raw: "@src/app.ts", label: "src/app.ts", start: 0, end: 11, utf16Start: 0, utf16End: 11 }],
+          };
+        }
+        if (url.startsWith("/api/workspace/files?")) {
+          return { cwd: "/work/repo", files: ["README.md"], count: 1 };
+        }
+        throw new Error(`unexpected URL: ${url}`);
+      },
+    };
+
+    const client = createShellFilesClient(shell);
+    const listed = await client.entries(".");
+    expect(listed.entries).toEqual([
+      { name: "main.go", path: "src/main.go", kind: "file", size: 0 },
+      { name: "src", path: "src", kind: "directory", size: 0 },
+    ]);
+
+    // 403 on /api/files/index must NOT be swallowed by /api/workspace/files fallback
+    let listErr = null;
+    try {
+      await client.entries("../etc");
+    } catch (err) {
+      listErr = err;
+    }
+    expect(listErr?.status).toBe(403);
+    expect(requests.some((r) => r.url.startsWith("/api/workspace/files"))).toBe(false);
+
+    // /api/files/complete joins dir into path
+    const completed = await client.complete("m", "src");
+    expect(completed).toEqual([
+      { name: "main.go", path: "src/main.go", kind: "file", size: 0 },
+      { name: "models", path: "src/models", kind: "directory", size: 0 },
+    ]);
+
+    // /api/workspace/file text, binary, 404, 403
+    expect(await client.read("README.md")).toEqual({ kind: "text", text: "# Hello\n" });
+    expect(await client.read("bin.dat")).toEqual({ kind: "binary" });
+    await expect(client.read("missing.txt")).rejects.toThrow("file not found");
+    await expect(client.read("secret.txt")).rejects.toThrow("path escapes workspace root");
+
+    // /api/workspace/file/download URL encoding & safety
+    const dlUrl = await client.downloadUrl("src/my file.png");
+    expect(dlUrl).toBe("/api/workspace/file/download?path=src%2Fmy+file.png&cwd=%2Fwork%2Frepo");
+    expect(isSafeMediaOrLinkUrl(dlUrl, false)).toBe(true);
+    expect(isSafeMediaOrLinkUrl("/\\evil.com/x", true)).toBe(false);
+
+    // /api/files/viewer-pick full payload + normalizeServerViewerId + 403
+    const vp = await fetchViewerPick(shell, "src/photo.png");
+    expect(vp.classification.kind).toBe("image");
+    expect(vp.downloadMime).toBe("image/png");
+    expect(vp.isPage).toBe(false);
+    expect(normalizeServerViewerId(vp.viewers[0].viewer)).toBe("pi.files.picture");
+    await expect(fetchViewerPick(shell, "../etc/passwd")).rejects.toThrow("path escapes workspace root");
+
+    // /api/mentions/complete iconKind mapping
+    const mentions = await fetchMentionCompletions(shell, "a");
+    expect(mentions.map((m) => m.iconKind)).toEqual(["file", "folder", "agent", "person", "skill"]);
+
+    // /api/mentions/expand forwards mentions and returns { text, mentions, tokens }
+    const expanded = await expandMentionsText(shell, "@src/app.ts", undefined, [
+      { type: "file", subject: { machine: "local", path: "src/app.ts" }, label: "src/app.ts", at: 0, end: 11 },
+    ]);
+    expect(expanded.text).toBe("expanded:@src/app.ts");
+    expect(expanded.mentions.length).toBe(1);
+    expect(expanded.tokens.length).toBe(1);
+  });
+
+  test("viewers enforce URL safety, sandboxed page viewer, PDF revocation, and 404/403 failure states", async () => {
+    const host = document.createElement("div");
+
+    // Text viewer error (404)
+    let textStatus = null;
+    TEXT_VIEWER.render(
+      host,
+      { name: "missing.txt", path: "missing.txt", size: 0, text: async () => { throw new Error("404 not found"); }, url: async () => "", page: async () => "" },
+      "pane",
+      (s) => { textStatus = s; },
+    );
+    await flush();
+    expect(textStatus).toEqual({ kind: "failed", text: "404 not found" });
+
+    // Picture viewer blocks unsafe URLs
+    for (const bad of ["//evil.com/a.png", "javascript:alert(1)", "/\\evil.com/a.png"]) {
+      let picStatus = null;
+      PICTURE_VIEWER.render(
+        host,
+        { name: "a.png", path: "a.png", size: 10, text: async () => undefined, url: async () => bad, page: async () => "" },
+        "inline",
+        (s) => { picStatus = s; },
+      );
+      await flush();
+      expect(picStatus?.kind).toBe("failed");
+    }
+
+    // Audio & video block unsafe URLs
+    for (const viewer of [SOUND_VIEWER, VIDEO_VIEWER]) {
+      let mediaStatus = null;
+      viewer.render(
+        host,
+        { name: "m.mp4", path: "m.mp4", size: 10, text: async () => undefined, url: async () => "javascript:void(0)", page: async () => "" },
+        "inline",
+        (s) => { mediaStatus = s; },
+      );
+      await flush();
+      expect(mediaStatus?.kind).toBe("failed");
+    }
+
+    // Page viewer rejects blob: and enforces sandbox="" + referrerpolicy="no-referrer"
+    let pageStatus = null;
+    PAGE_VIEWER.render(
+      host,
+      { name: "p.html", path: "p.html", size: 10, text: async () => "", url: async () => "", page: async () => "blob:https://local/1" },
+      "pane",
+      (s) => { pageStatus = s; },
+    );
+    await flush();
+    expect(pageStatus?.kind).toBe("failed");
+
+    PAGE_VIEWER.render(
+      host,
+      { name: "p.html", path: "p.html", size: 10, text: async () => "", url: async () => "", page: async () => "/api/workspace/file/download?path=p.html" },
+      "pane",
+      (s) => { pageStatus = s; },
+    );
+    await flush();
+    const pageFrame = host.querySelector("[data-files-page]");
+    expect(pageFrame?.getAttribute("sandbox")).toBe("");
+    expect(pageFrame?.getAttribute("referrerpolicy")).toBe("no-referrer");
+
+    // PDF viewer creates and revokes blob URL when bytes() is provided
+    const prevURL = globalThis.URL;
+    const prevNav = globalThis.navigator;
+    let created = 0;
+    let revoked = 0;
+    globalThis.navigator = { pdfViewerEnabled: true };
+    globalThis.URL = Object.assign(Object.create(prevURL), {
+      createObjectURL: () => { created++; return "blob:https://local/pdf-1"; },
+      revokeObjectURL: () => { revoked++; },
+    });
+    let pdfStatus = null;
+    const disposePdf = PDF_VIEWER.render(
+      host,
+      {
+        name: "doc.pdf",
+        path: "doc.pdf",
+        size: 16,
+        text: async () => undefined,
+        url: async () => "/api/workspace/file/download?path=doc.pdf",
+        page: async () => "",
+        bytes: async () => new ArrayBuffer(8),
+      },
+      "pane",
+      (s) => { pdfStatus = s; },
+    );
+    await flush();
+    expect(pdfStatus?.kind).toBe("shown");
+    expect(created).toBe(1);
+    expect(host.querySelector("[data-files-pdf]")?.getAttribute("src")).toBe("blob:https://local/pdf-1");
+    disposePdf();
+    expect(revoked).toBe(1);
+    globalThis.URL = prevURL;
+    globalThis.navigator = prevNav;
+
+    // file_view download surfaces 403/unsafe URL errors in alert
+    const badDlHost = document.createElement("div");
+    renderFileView(badDlHost, {
+      files: makeMockFilesClient({
+        async downloadUrl() { return "//evil.example/payload"; },
+      }),
+      entry: { name: "README.md", path: "README.md", kind: "file", size: 12 },
+      place: "pane",
+    });
+    await flush();
+    badDlHost.querySelector("[data-files-download]").click();
+    await flush();
+    expect(badDlHost.querySelector("[role=alert]")?.hidden).toBe(false);
   });
 });

@@ -16,9 +16,13 @@ func TestP4GUIPluginsSeededAndStylesServedWithStrictCSP(t *testing.T) {
 	_, srv, _, _ := setupSkinExtrasTestServer(t, true)
 
 	wantPlugins := []string{
+		"gui-auth-providers",
 		"gui-chrome-shell",
 		"gui-coding",
 		"gui-files-prompt",
+		"gui-mcp-ssh-backup",
+		"gui-sessions-notes-tools",
+		"gui-subagents-ops",
 		"gui-terminals-ui",
 		"gui-things",
 		"gui-transcript",

@@ -353,8 +353,8 @@ test("offers-hold, link-sheet revoke, private-choice, picker-shell, and web face
         };
       }
       if (path.startsWith("/api/things/who-may")) return { rows: [] };
-      if (path.startsWith("/api/things/people")) return { people: [{ person: "p-1", name: "Ann", owner: true, roles: [], groups: [] }] };
-      if (path.startsWith("/api/things/groups")) return { groups: [] };
+      if (path.startsWith("/api/things/people")) return { people: [{ person: "p-1", name: "Ann", owner: true, roles: [], groups: [] }], groups: [] };
+      if (path.startsWith("/api/things/groups")) throw new Error("unexpected GET /api/things/groups (server only allows POST)");
       if (path.startsWith("/api/things/invites")) return { invites: [] };
       return { ok: true };
     },

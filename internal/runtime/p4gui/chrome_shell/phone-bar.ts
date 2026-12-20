@@ -1,6 +1,7 @@
 // Port of apps/p4/plugins/chrome/phone-bar.tsx
 // Responsive <48rem top bar with AppSwitcher, View sheet trigger (when TopBarSlot filled),
 // compact Plugins chip, connection badge, and Account sheet trigger.
+// Synchronizes mutually exclusive sheets, aria-expanded states, and TopBarSlot lifecycle.
 
 import { createAppSwitcher } from "./app-switcher.ts";
 import { createConnectionBadge, createPluginsChip } from "./chrome-menu.ts";
@@ -36,15 +37,20 @@ export interface PhoneBarOptions {
 export interface PhoneBarHandle {
   element: HTMLElement;
   setShownKey(nextKey: string | undefined): void;
+  update(patch: Partial<Pick<PhoneBarOptions, "chip" | "connection" | "page">>): void;
   dispose(): void;
 }
 
 export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
   const t = opts.t ?? makeTranslator("en");
   let shownKey = opts.shownKey;
+  let chip = opts.chip;
+  let connection = opts.connection;
+  let page = opts.page;
   let viewSheet: SheetFrameHandle | null = null;
   let accountSheet: SheetFrameHandle | null = null;
   let askedOnShown: string | undefined = undefined;
+  let accountBtn: HTMLButtonElement | null = null;
 
   const bar = el("header", {
     className: "pg-cs-phone-bar",
@@ -52,7 +58,7 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
   });
   const identity = el("div", { className: "pg-cs-phone-identity" });
   const switcher = createAppSwitcher({
-    page: opts.page,
+    page,
     entries: opts.entries,
     t,
     onNavigate: opts.onNavigate,
@@ -67,12 +73,38 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
     attrs: {
       type: "button",
       "aria-label": t("view"),
+      "aria-expanded": "false",
+      "aria-haspopup": "dialog",
       "data-view-button": "",
     },
   });
+
+  function closeViewSheet() {
+    if (viewSheet) {
+      viewSheet.close();
+      viewSheet = null;
+    }
+    askedOnShown = undefined;
+    viewBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function closeAccountSheet() {
+    if (accountSheet) {
+      accountSheet.close();
+      accountSheet = null;
+    }
+    accountBtn?.setAttribute("aria-expanded", "false");
+  }
+
   viewBtn.addEventListener("click", () => {
     const host = opts.sheetHost ?? (typeof document !== "undefined" ? document.body : null);
-    if (!host || viewSheet) return;
+    if (!host) return;
+    if (viewSheet) {
+      closeViewSheet();
+      return;
+    }
+    // Sheets are mutually exclusive on narrow viewports.
+    closeAccountSheet();
     askedOnShown = shownKey;
     viewSheet = createViewSheet({
       t,
@@ -80,60 +112,82 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
       onClose: () => {
         viewSheet = null;
         askedOnShown = undefined;
+        viewBtn.setAttribute("aria-expanded", "false");
       },
     });
+    viewBtn.setAttribute("aria-expanded", "true");
     host.appendChild(viewSheet.element);
   });
+
+  const statusSlot = el("span", { className: "pg-cs-phone-actions", attrs: { "data-phone-status": "" } });
+
+  function renderStatusBadges() {
+    const badgeNodes: HTMLElement[] = [];
+    const nextChip = createPluginsChip(chip, { compact: true, t, onClick: opts.onOpenPlugins });
+    if (nextChip) badgeNodes.push(nextChip);
+    const nextConn = createConnectionBadge(connection, t);
+    if (nextConn) badgeNodes.push(nextConn);
+    statusSlot.replaceChildren(...badgeNodes);
+  }
 
   function syncViewButton() {
     const filled = opts.slotController.isFilled();
     viewBtn.classList.toggle("pg-cs-hidden", !filled);
+    viewBtn.setAttribute("aria-hidden", filled ? "false" : "true");
     if (!filled && viewSheet) {
-      viewSheet.close();
+      closeViewSheet();
     }
   }
 
   actions.appendChild(viewBtn);
-  const chipEl = createPluginsChip(opts.chip, { compact: true, t, onClick: opts.onOpenPlugins });
-  if (chipEl) actions.appendChild(chipEl);
-  const connEl = createConnectionBadge(opts.connection, t);
-  if (connEl) actions.appendChild(connEl);
+  actions.appendChild(statusSlot);
 
   if (opts.me?.kind === "person") {
-    const accountBtn = el("button", {
+    accountBtn = el("button", {
       className: "pg-cs-icon-btn pg-cs-touch",
       attrs: {
         type: "button",
         "aria-label": t("account"),
+        "aria-expanded": "false",
+        "aria-haspopup": "dialog",
         "data-account-menu": "",
       },
     });
     accountBtn.appendChild(createPersonInitial(opts.me.name));
     accountBtn.addEventListener("click", () => {
       const host = opts.sheetHost ?? (typeof document !== "undefined" ? document.body : null);
-      if (!host || accountSheet) return;
+      if (!host) return;
+      if (accountSheet) {
+        closeAccountSheet();
+        return;
+      }
+      closeViewSheet();
       accountSheet = createAccountSheet({
         me: opts.me,
-        chip: opts.chip,
-        connection: opts.connection,
+        chip,
+        connection,
         t,
         onClose: () => {
           accountSheet = null;
+          accountBtn?.setAttribute("aria-expanded", "false");
         },
         onNavigate: (path, appId) => {
-          accountSheet?.close();
+          closeAccountSheet();
           opts.onNavigate?.(path, appId);
         },
         onOpenPlugins: () => {
-          accountSheet?.close();
+          closeAccountSheet();
           opts.onOpenPlugins?.();
         },
         onSignOut: opts.onSignOut,
       });
+      accountBtn?.setAttribute("aria-expanded", "true");
       host.appendChild(accountSheet.element);
     });
     actions.appendChild(accountBtn);
   }
+
+  renderStatusBadges();
 
   bar.appendChild(identity);
   bar.appendChild(actions);
@@ -146,13 +200,19 @@ export function createPhoneBar(opts: PhoneBarOptions): PhoneBarHandle {
     setShownKey(nextKey: string | undefined) {
       shownKey = nextKey;
       if (viewSheet && askedOnShown !== nextKey) {
-        viewSheet.close();
+        closeViewSheet();
       }
+    },
+    update(patch) {
+      if (patch.chip !== undefined) chip = patch.chip;
+      if (patch.connection !== undefined) connection = patch.connection;
+      if (patch.page !== undefined) page = patch.page;
+      renderStatusBadges();
     },
     dispose() {
       unsub();
-      viewSheet?.close();
-      accountSheet?.close();
+      closeViewSheet();
+      closeAccountSheet();
     },
   };
 }

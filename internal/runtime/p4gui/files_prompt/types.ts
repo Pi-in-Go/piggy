@@ -253,7 +253,7 @@ export function baseNameOf(path: string): string {
 export function isSafeMediaOrLinkUrl(raw: string, allowBlob = false): boolean {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) return true;
   if (allowBlob && trimmed.startsWith("blob:")) return true;
   try {
     const parsed = new URL(trimmed, "https://piggy.invalid");

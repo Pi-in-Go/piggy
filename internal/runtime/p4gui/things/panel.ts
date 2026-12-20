@@ -83,11 +83,10 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
       return {};
     }
   };
-  const [managed, whoMay, peopleSnap, groupsSnap, invitesSnap] = await Promise.all([
+  const [managed, whoMay, peopleSnap, invitesSnap] = await Promise.all([
     shell.apiFetch<any>(`/api/things/managed${qs}`),
     optionalFetch(`/api/things/who-may${qs}`),
     optionalFetch(`/api/things/people${qs}`),
-    optionalFetch(`/api/things/groups${qs}`),
     optionalFetch(`/api/things/invites${qs}`),
   ]);
 
@@ -141,10 +140,10 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
     groups: Array.isArray(p.groups) ? p.groups : [],
   }));
 
-  const groupsRaw = Array.isArray(groupsSnap?.groups)
-    ? groupsSnap.groups
-    : Array.isArray(groupsSnap)
-      ? groupsSnap
+  const groupsRaw = Array.isArray(peopleSnap?.groups)
+    ? peopleSnap.groups
+    : Array.isArray(managed?.groups)
+      ? managed.groups
       : [];
   const groups: PiGroupRow[] = groupsRaw.map((g: any) => ({
     group: String(g.group ?? g.id ?? ""),

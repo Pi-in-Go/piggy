@@ -21,8 +21,8 @@ func TestP4GUILiveIntegration(t *testing.T) {
 	ts, srv, workDir, _ := setupSkinExtrasTestServer(t, true)
 
 	specs := runtime.P4GUIPlugins()
-	if len(specs) < 6 {
-		t.Fatalf("P4GUIPlugins() returned %d plugins, want at least 6", len(specs))
+	if len(specs) < 16 {
+		t.Fatalf("P4GUIPlugins() returned %d plugins, want at least 16", len(specs))
 	}
 
 	builtinRoot := srv.cfg.Runtime.BuiltinPluginsDir()

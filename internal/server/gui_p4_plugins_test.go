@@ -19,13 +19,19 @@ func TestP4GUIPluginsSeededAndStylesServedWithStrictCSP(t *testing.T) {
 		"gui-auth-providers",
 		"gui-chrome-shell",
 		"gui-coding",
+		"gui-commands-search",
+		"gui-debug-context",
+		"gui-docs-canvas",
 		"gui-files-prompt",
 		"gui-mcp-ssh-backup",
+		"gui-onboarding",
+		"gui-ports-addr",
 		"gui-sessions-notes-tools",
 		"gui-subagents-ops",
 		"gui-terminals-ui",
 		"gui-things",
 		"gui-transcript",
+		"gui-vcs-git",
 	}
 	builtinRoot := srv.cfg.Runtime.BuiltinPluginsDir()
 	specs := runtime.P4GUIPlugins()

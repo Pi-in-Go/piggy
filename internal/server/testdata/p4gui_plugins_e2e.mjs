@@ -216,8 +216,8 @@ try {
   );
   await waitFor(
     cdp,
-    `document.head.querySelectorAll('link[rel="stylesheet"][href*="/plugins/@piggy/gui-"]').length >= 10`,
-    "at least 10 @piggy/gui-* stylesheets loaded",
+    `document.head.querySelectorAll('link[rel="stylesheet"][href*="/plugins/@piggy/gui-"]').length >= 16`,
+    "at least 16 @piggy/gui-* stylesheets loaded",
     15000,
   );
 
@@ -244,8 +244,8 @@ try {
     }
     return results;
   })()`);
-  if (!Array.isArray(styleCheck) || styleCheck.length < 10) {
-    throw new Error("expected >= 10 @piggy/gui-* stylesheet links, got: " + JSON.stringify(styleCheck));
+  if (!Array.isArray(styleCheck) || styleCheck.length < 16) {
+    throw new Error("expected >= 16 @piggy/gui-* stylesheet links, got: " + JSON.stringify(styleCheck));
   }
   for (const s of styleCheck) {
     if (s.status !== 200 || !s.ct.includes("text/css") || s.length === 0 || s.ruleCount <= 0) {
@@ -393,8 +393,8 @@ try {
     }
   }
 
-  if (visitedGuiViews.length < 30) {
-    throw new Error(`expected >= 30 @piggy/gui-* inspector views, visited ${visitedGuiViews.length}: ${JSON.stringify(visitedGuiViews)}`);
+  if (visitedGuiViews.length < 45) {
+    throw new Error(`expected >= 45 @piggy/gui-* inspector views, visited ${visitedGuiViews.length}: ${JSON.stringify(visitedGuiViews)}`);
   }
 
   // 5. Switch to Workspace Inspector (piggy.coding.inspector) and cycle through coding inspector tabs.

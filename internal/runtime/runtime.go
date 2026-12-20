@@ -592,7 +592,9 @@ func (r *Runtime) startChordUnlocked(ctx context.Context, apiModulePath string, 
 		Name:    "piggy-" + r.name,
 		DataDir: r.chordDir,
 		Root:    r.builtinPluginsDir,
-		Listen:  &chordhttp.ListenAddress{Host: "127.0.0.1", Port: 0},
+		// Built-in plugins are app-shipped (D26/D210); skip recursive fsnotify watches to avoid Windows startup deadlock while user plugins stay watched.
+		RootInstalled: true,
+		Listen:        &chordhttp.ListenAddress{Host: "127.0.0.1", Port: 0},
 		API: chordapp.AppAPI{
 			Name:     "@piggy/app",
 			Versions: []string{"v1"},

@@ -88,11 +88,11 @@ func SignOutPage(ctx context.Context, opts SignOutOptions) error {
 		if resp.StatusCode == http.StatusForbidden {
 			return data.NewChordError(data.ChordErrorInit{
 				Code:    data.CodeForbidden,
-				Message: "p4: the server can't end this sign-in",
+				Message: "piggy: the server can't end this sign-in",
 			}, nil)
 		}
 		if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusUnauthorized {
-			return fmt.Errorf("p4: signing out failed (%d)", resp.StatusCode)
+			return fmt.Errorf("piggy: signing out failed (%d)", resp.StatusCode)
 		}
 		if opts.ForgetSignIn != nil {
 			opts.ForgetSignIn(token)

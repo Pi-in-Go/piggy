@@ -14,7 +14,7 @@ var catalogBackup = surfaces.Translation{
 		"plugin":       "Sicherung",
 		"kindTitle":    "Sicherung",
 		"tickManage":   "Verwalten",
-		"enabled":      "Dieses Pi sichern",
+		"enabled":      "Dieses Piggy sichern",
 		"where":        "Speicherort der Sicherungen",
 		"newPlace":     "Ein anderer Ordner oder Rechner ist eine neue Sicherung: Jede Sitzung wird vollständig dorthin hochgeladen.",
 		"chooseTarget": "Auswählen",
@@ -25,7 +25,7 @@ var catalogBackup = surfaces.Translation{
 			return fmt.Sprintf("Ein Ziel vom Typ %s", argStr(args, 0)), nil
 		}),
 		"clear":       "Entfernen",
-		"serverStore": "Die Daten dieses Pi",
+		"serverStore": "Die Daten dieses Piggy",
 		"notYet":      "Noch nicht gesichert",
 		"sessions":    "Sitzungen",
 		"synced":      "Gesichert",
@@ -60,21 +60,21 @@ var catalogBackup = surfaces.Translation{
 		"radius":        "Dein Radius-Konto",
 		"useRadius":     "In deinem Radius-Konto sichern",
 		"restoreTitle":  "Aus einer Sicherung wiederherstellen",
-		"restoreWhy":    "Dieses Pi ist neu: Es kann aus seiner Sicherung zu einem deiner Pis werden. Wo liegt die Sicherung?",
+		"restoreWhy":    "Dieses Piggy ist neu: Es kann aus seiner Sicherung zu einem deiner Piggys werden. Wo liegt die Sicherung?",
 		"restoreFolder": "Ein Ordner",
 		"restoreWhose":  "Wessen Sicherung?",
-		"restoreNone":   "Dort liegt keine Sicherung eines Pi.",
+		"restoreNone":   "Dort liegt keine Sicherung eines Piggy.",
 		"restoreDevice": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 2 {
 				return "", fmt.Errorf("pi.backup.restoreDevice: expected 2 args, got %d", len(args))
 			}
 			return fmt.Sprintf("%s · %s", argStr(args, 0), argStr(args, 1)), nil
 		}),
-		"restoreUnnamed":          "Ein Pi",
+		"restoreUnnamed":          "Ein Piggy",
 		"restoreBack":             "Zurück",
-		"restoreDone":             "Dein Pi wird wiederhergestellt… Diese Seite lädt neu, sobald es bereit ist.",
-		"radiusSignedOut":         "Dieses Pi ist derzeit nicht bei Radius angemeldet.",
-		"radiusOtherOrganization": "Dieses Pi ist bei einer anderen Radius-Organisation angemeldet als der, in der seine Sicherungen liegen.",
+		"restoreDone":             "Dein Piggy wird wiederhergestellt… Diese Seite lädt neu, sobald es bereit ist.",
+		"radiusSignedOut":         "Dieses Piggy ist derzeit nicht bei Radius angemeldet.",
+		"radiusOtherOrganization": "Dieses Piggy ist bei einer anderen Radius-Organisation angemeldet als der, in der seine Sicherungen liegen.",
 		"noTargetType": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.backup.noTargetType: expected 1 args, got %d", len(args))
@@ -104,7 +104,7 @@ var catalogBackup = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.backup.noAccess: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Pi darf nicht in %s schreiben.", argStr(args, 0)), nil
+			return fmt.Sprintf("Piggy darf nicht in %s schreiben.", argStr(args, 0)), nil
 		}),
 		"notAbsolute": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -112,9 +112,9 @@ var catalogBackup = surfaces.Translation{
 			}
 			return fmt.Sprintf("%s ist kein vollständiger Pfad: Beginne an der Wurzel des Dateisystems.", argStr(args, 0)), nil
 		}),
-		"insidePiData": "Eine Sicherung darf nicht in Pis eigenem Datenordner liegen.",
+		"insidePiData": "Eine Sicherung darf nicht in Piggys eigenem Datenordner liegen.",
 		"noTarget":     "Wähle zuerst einen Speicherort für Sicherungen.",
-		"notNewPi":     "Dieses Pi ist nicht neu: Eine Wiederherstellung würde seine Daten ersetzen.",
+		"notNewPi":     "Dieses Piggy ist nicht neu: Eine Wiederherstellung würde seine Daten ersetzen.",
 		"noBackupThere": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.backup.noBackupThere: expected 1 args, got %d", len(args))

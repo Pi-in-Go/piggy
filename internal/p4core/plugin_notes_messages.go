@@ -57,7 +57,7 @@ var notesMessages = mustDefineMessages(NotesPluginName, surfaces.LocaleCatalog{
 		"remove":       "Delete",
 		"save":         "Save",
 		"cancel":       "Cancel",
-		"byPi":         "Pi",
+		"byPi":         "Piggy",
 		"noNote":       "This note is not here any more.",
 		"orderChanged": "The notebook's order changed; read it again from the start.",
 		"written": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {

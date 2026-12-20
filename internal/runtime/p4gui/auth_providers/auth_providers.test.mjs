@@ -493,7 +493,7 @@ describe("model picker, search, provider settings & preferences", () => {
       { kind: "env", variable: "OPENAI_API_KEY", followed: false },
     );
     expect(line.getAttribute("data-providers-followed")).toBe("false");
-    expect(line.textContent).toContain("changes aren't picked up until Pi restarts");
+    expect(line.textContent).toContain("changes aren't picked up until Piggy restarts");
 
     const host = document.createElement("div");
     const manyModels = Array.from({ length: MODELS_SEARCH_FROM }, (_, i) => ({

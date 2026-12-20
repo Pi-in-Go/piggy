@@ -144,7 +144,7 @@ func readApplyRecord(file string, report func(error)) *ApplyRecord {
 	}
 	if err := validateApplyRecordJSON(check); err != nil {
 		if report != nil {
-			report(fmt.Errorf("p4: %s is no apply record: %w", file, err))
+			report(fmt.Errorf("piggy: %s is no apply record: %w", file, err))
 		}
 		return nil
 	}

@@ -40,7 +40,7 @@ func mustSessionAccessContract() *contracts.Contract {
 		},
 	})
 	if err != nil {
-		panic(fmt.Sprintf("p4 base: define SessionAccess contract: %v", err))
+		panic(fmt.Sprintf("piggy base: define SessionAccess contract: %v", err))
 	}
 	return c
 }
@@ -158,7 +158,7 @@ func AdmitBySessionAccess(typ *contracts.Contract, declaredTicks ...string) (hos
 		rtVal := regVal.Value()
 		rt, ok := rtVal.(*WorkerRuntime)
 		if !ok || rt == nil {
-			return nil, fmt.Errorf("p4: WorkerRuntime registry not available")
+			return nil, fmt.Errorf("piggy: WorkerRuntime registry not available")
 		}
 		session := rt.Session
 

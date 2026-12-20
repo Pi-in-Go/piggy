@@ -58,7 +58,7 @@ var placeSchema = map[string]any{
 var placePathSchema = map[string]any{
 	"type":        "array",
 	"items":       placeSchema,
-	"description": "The places from Pi down to it, itself last, each with its id and name.",
+	"description": "The places from Piggy down to it, itself last, each with its id and name.",
 }
 
 // ThingRowSchema is the described JSON Schema for ThingRow (apps/p4/plugins/harness/agent-tools.ts:89).
@@ -94,7 +94,7 @@ var ThingRowSchema = map[string]any{
 			"type":        "object",
 			"properties":  placeSchema["properties"],
 			"required":    placeSchema["required"],
-			"description": "Where it lives: that place's id and name (on the path from Pi to the place you asked about).",
+			"description": "Where it lives: that place's id and name (on the path from Piggy to the place you asked about).",
 		},
 		"may": map[string]any{
 			"type":  "array",
@@ -544,7 +544,7 @@ func WorkspacesTool(scope ChordScope) HarnessTool {
 			Replay: durable.ReplaySafe,
 			ToolSchema: ai.ToolSchema{
 				Name: AgentTool(WorkspaceKindName, "workspaces"),
-				Description: "Workspaces where you have a role, each with your role and its path from Pi, a parent before its " +
+				Description: "Workspaces where you have a role, each with your role and its path from Piggy, a parent before its " +
 					"children; without `kind`, also their ancestors where you have none (`inert`). Each row's " +
 					"fields say what they mean.",
 				Parameters: map[string]any{
@@ -553,7 +553,7 @@ func WorkspacesTool(scope ChordScope) HarnessTool {
 						"under": map[string]any{
 							"type":        "string",
 							"minLength":   1,
-							"description": "Only places at or below this one (a row's `workspace`); Pi when left out.",
+							"description": "Only places at or below this one (a row's `workspace`); Piggy when left out.",
 						},
 						"kind": map[string]any{
 							"type":        "string",

@@ -21,7 +21,7 @@ func checkDataDir(dataDir string) (fs.FileMode, error) {
 	vol := filepath.VolumeName(dataDir)
 	root := vol + string(filepath.Separator)
 	if dataDir == home || dataDir == root {
-		return 0, fmt.Errorf("p4: the data directory %s must be a directory of p4's own", dataDir)
+		return 0, fmt.Errorf("piggy: the data directory %s must be a directory of piggy's own", dataDir)
 	}
 	info, err := os.Stat(dataDir)
 	if err != nil {

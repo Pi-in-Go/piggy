@@ -25,9 +25,9 @@ var catalogSignIn = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.sign-in.nextTime: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Öffne Pi beim nächsten Mal unter %s: Dieser Browser bleibt angemeldet.", argStr(args, 0)), nil
+			return fmt.Sprintf("Öffne Piggy beim nächsten Mal unter %s: Dieser Browser bleibt angemeldet.", argStr(args, 0)), nil
 		}),
-		"continueToPi":      "Weiter zu Pi",
+		"continueToPi":      "Weiter zu Piggy",
 		"yourName":          "Dein Name",
 		"yourNameHint":      "Der Name, den andere hier sehen.",
 		"join":              "Beitreten",

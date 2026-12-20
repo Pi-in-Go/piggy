@@ -89,7 +89,7 @@ func TestMessagesFormatting(t *testing.T) {
 		{MsgBadTargetSettings, []any{"bad path"}, "These settings do not fit the backup target: bad path"},
 		{MsgFolderMissing, []any{"/mnt/usb"}, "The folder /mnt/usb is not there now (a drive or share not connected?)."},
 		{MsgNotAFolder, []any{"/tmp/f"}, "/tmp/f is not a folder."},
-		{MsgNoAccess, []any{"/root/b"}, "Pi may not write in /root/b."},
+		{MsgNoAccess, []any{"/root/b"}, "Piggy may not write in /root/b."},
 		{MsgNotAbsolute, []any{"rel/dir"}, "rel/dir is not a full path: start it at the top of the machine's file system."},
 		{MsgNoBackupThere, []any{"dev-z"}, "There is no backup of dev-z here."},
 	}

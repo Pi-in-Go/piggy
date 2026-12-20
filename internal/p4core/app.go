@@ -60,16 +60,16 @@ func ValidatePrincipal(p P4Principal) error {
 		return nil
 	case PrincipalKindWorker:
 		if p.Session == "" {
-			return fmt.Errorf("p4: worker principal requires session")
+			return fmt.Errorf("piggy: worker principal requires session")
 		}
 		return nil
 	case PrincipalKindPerson:
 		if p.Person == "" {
-			return fmt.Errorf("p4: person principal requires person id")
+			return fmt.Errorf("piggy: person principal requires person id")
 		}
 		return nil
 	default:
-		return fmt.Errorf("p4: unknown principal kind %q", p.Kind)
+		return fmt.Errorf("piggy: unknown principal kind %q", p.Kind)
 	}
 }
 
@@ -83,16 +83,16 @@ func CallerKey(p P4Principal) (base.CallerKey, error) {
 		return base.CallerKey("server"), nil
 	case PrincipalKindPerson:
 		if p.Person == "" {
-			return "", fmt.Errorf("p4: person principal requires person id")
+			return "", fmt.Errorf("piggy: person principal requires person id")
 		}
 		return base.CallerKey("person:" + string(p.Person)), nil
 	case PrincipalKindWorker:
 		if p.Session == "" {
-			return "", fmt.Errorf("p4: worker principal requires session")
+			return "", fmt.Errorf("piggy: worker principal requires session")
 		}
 		return base.CallerKey("worker:" + string(p.Session)), nil
 	default:
-		return "", fmt.Errorf("p4: unknown principal kind %q", p.Kind)
+		return "", fmt.Errorf("piggy: unknown principal kind %q", p.Kind)
 	}
 }
 

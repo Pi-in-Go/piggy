@@ -33,7 +33,7 @@ export const authMessages = {
 export const loginImportMessages = {
   plugin: "Login import",
   title: "Import existing logins",
-  why: "Import the API keys your existing Pi uses: from your shell's environment, followed as the variable changes, or copied from auth.json.",
+  why: "Import the API keys your existing Pi or PiG uses: from your shell's environment, followed as the variable changes, or copied from auth.json.",
   look: "Look for logins",
   looking: "Looking…",
   nothing: "No logins found.",
@@ -41,7 +41,7 @@ export const loginImportMessages = {
   fromVariable: (variable: string) => `From ${variable}`,
   follows: "Follows the variable: a change in your shell's environment updates the login.",
   copy: "A copy: a later change to auth.json doesn't change the login.",
-  fromPi: "Pi's auth.json",
+  fromPi: "Pi / PiG auth.json",
   alsoIn: (places: string) => `Also in ${places}`,
   keyEnding: (last4: string) => `…${last4}`,
   import: "Import selected",
@@ -69,7 +69,7 @@ export const providerMessages = {
   methodApiKey: "API key",
   fromVariable: (variable: string) => `From environment variable ${variable}`,
   fromVariableNotFollowed: (variable: string) =>
-    `From environment variable ${variable} · changes aren't picked up until Pi restarts`,
+    `From environment variable ${variable} · changes aren't picked up until Piggy restarts`,
   signInAgain: "Sign in again",
   finishSignIn: "Finish signing in first.",
   models: "Models",

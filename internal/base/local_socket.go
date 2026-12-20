@@ -120,7 +120,7 @@ func CheckSocketPaths(dataDir string) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"p4: the socket path %s is %d bytes, longer than the %d this system allows; use a data directory with a shorter path",
+		"piggy: the socket path %s is %d bytes, longer than the %d this system allows; use a data directory with a shorter path",
 		p, len(p), MaxSocketPathBytes,
 	)
 }
@@ -141,7 +141,7 @@ func AskServer(dataDir string, req ServerRequest, timeout time.Duration) (Reply[
 		if len(s) > 200 {
 			s = s[:200]
 		}
-		return Reply[ServerAnswer]{}, fmt.Errorf("p4: %s answered %s", ServerSocketPath(dataDir), s)
+		return Reply[ServerAnswer]{}, fmt.Errorf("piggy: %s answered %s", ServerSocketPath(dataDir), s)
 	}
 	return Reply[ServerAnswer]{Kind: ReplyAnswered, Answer: ans}, nil
 }
@@ -162,7 +162,7 @@ func AskSupervisor(dataDir string, req SupervisorRequest, timeout time.Duration)
 		if len(s) > 200 {
 			s = s[:200]
 		}
-		return Reply[SupervisorAnswer]{}, fmt.Errorf("p4: %s answered %s", SupervisorSocketPath(dataDir), s)
+		return Reply[SupervisorAnswer]{}, fmt.Errorf("piggy: %s answered %s", SupervisorSocketPath(dataDir), s)
 	}
 	return Reply[SupervisorAnswer]{Kind: ReplyAnswered, Answer: ans}, nil
 }
@@ -221,7 +221,7 @@ func Exchange(path string, request any, timeout time.Duration) (Reply[any], erro
 	}
 	var value any
 	if err := json.Unmarshal(line, &value); err != nil {
-		return Reply[any]{}, fmt.Errorf("p4: %s answered no JSON", path)
+		return Reply[any]{}, fmt.Errorf("piggy: %s answered no JSON", path)
 	}
 	return Reply[any]{Kind: ReplyAnswered, Answer: value}, nil
 }

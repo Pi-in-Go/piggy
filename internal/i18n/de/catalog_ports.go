@@ -34,7 +34,7 @@ var catalogPorts = surfaces.Translation{
 		"publicHint":      "Alle dürfen sie ohne Anmeldung öffnen. Aus: nur der Eigentümer, angemeldet.",
 		"openedByPerson":  "Geöffnet von",
 		"openedByAgents":  "Geöffnet von den Agenten von",
-		"openedElsewhere": "Nicht von diesem Pi geöffnet",
+		"openedElsewhere": "Nicht von diesem Piggy geöffnet",
 		"aSession":        "einer Sitzung",
 		"aPerson":         "jemandem",
 		"publicShort":     "Öffentlich",

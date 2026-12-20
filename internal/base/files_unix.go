@@ -20,7 +20,7 @@ func checkDataDir(dataDir string) (fs.FileMode, error) {
 		home = homeRaw
 	}
 	if dataDir == home || dataDir == string(filepath.Separator) {
-		return 0, fmt.Errorf("p4: the data directory %s must be a directory of p4's own", dataDir)
+		return 0, fmt.Errorf("piggy: the data directory %s must be a directory of piggy's own", dataDir)
 	}
 	info, err := os.Stat(dataDir)
 	if err != nil {
@@ -32,7 +32,7 @@ func checkDataDir(dataDir string) (fs.FileMode, error) {
 	}
 	own := uint32(os.Getuid())
 	if st.Uid != own {
-		return 0, fmt.Errorf("p4: the data directory %s belongs to another user (uid %d)", dataDir, st.Uid)
+		return 0, fmt.Errorf("piggy: the data directory %s belongs to another user (uid %d)", dataDir, st.Uid)
 	}
 	if err := checkParent(dataDir, own); err != nil {
 		return 0, err
@@ -58,13 +58,13 @@ func checkParent(dataDir string, own uint32) error {
 	if (st.Uid == own || st.Uid == 0) && !othersWrite {
 		return nil
 	}
-	return fmt.Errorf("p4: the data directory %s is in %s, which other users may change; choose another", dataDir, parent)
+	return fmt.Errorf("piggy: the data directory %s is in %s, which other users may change; choose another", dataDir, parent)
 }
 
 func checkPrivateMode(dataDir string, mode fs.FileMode) error {
 	perm := mode.Perm()
 	if perm&0o077 != 0 {
-		return fmt.Errorf("p4: the data directory %s is not private (mode %o; p4 makes it 0700 at every start)", dataDir, perm)
+		return fmt.Errorf("piggy: the data directory %s is not private (mode %o; piggy makes it 0700 at every start)", dataDir, perm)
 	}
 	return nil
 }

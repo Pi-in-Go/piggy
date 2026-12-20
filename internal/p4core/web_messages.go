@@ -25,10 +25,10 @@ var pageMessages = mustDefineMessages(PagePluginName, surfaces.LocaleCatalog{
 	Locale: "en",
 	Catalog: surfaces.Catalog{
 		"signedOut":     "Signed out",
-		"signInHere":    "Open a sign-in link to use Pi here.",
-		"ownerLink":     "On the computer Pi runs on, the p4 command prints the owner's sign-in link.",
-		"tooOld":        "This browser is too old for Pi",
-		"updateBrowser": "Open Pi in a current Chrome, Safari or Firefox, or update this browser.",
+		"signInHere":    "Open a sign-in link to use Piggy here.",
+		"ownerLink":     "On the computer Piggy runs on, the piggy command prints the owner's sign-in link.",
+		"tooOld":        "This browser is too old for Piggy",
+		"updateBrowser": "Open Piggy in a current Chrome, Safari or Firefox, or update this browser.",
 	},
 })
 

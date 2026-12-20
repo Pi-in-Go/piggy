@@ -63,7 +63,7 @@ var (
 	nonAlnumRunPattern = regexp.MustCompile(`[^A-Za-z0-9]+`)
 )
 
-const unexpandedVarReason = `Pi expands no variables in mcp.json files; set the variable on the machine and write "NAME": "${NAME}" under env, or write the value`
+const unexpandedVarReason = `Piggy expands no variables in mcp.json files; set the variable on the machine and write "NAME": "${NAME}" under env, or write the value`
 
 type refusedFieldRule struct {
 	field string

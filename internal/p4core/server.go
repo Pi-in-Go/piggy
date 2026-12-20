@@ -138,7 +138,7 @@ func HomeFolder(path string) (base.FolderPath, error) {
 		return "", err
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("p4: the home %s is no folder", path)
+		return "", fmt.Errorf("piggy: the home %s is no folder", path)
 	}
 	return base.FolderPath(real), nil
 }
@@ -152,7 +152,7 @@ func ListenFailedError(host string, port int, cause error) error {
 	} else if cause != nil {
 		why = cause.Error()
 	}
-	return fmt.Errorf("p4: cannot listen on %s:%d: %s: %w", host, port, why, cause)
+	return fmt.Errorf("piggy: cannot listen on %s:%d: %s: %w", host, port, why, cause)
 }
 
 func isAddrInUse(err error) bool {
@@ -376,7 +376,7 @@ func runIsolatedHook(plugin base.PluginPath, reportErr func(label string, err an
 	defer func() {
 		if r := recover(); r != nil {
 			if reportErr != nil {
-				reportErr(fmt.Sprintf("p4: %s's link hook", plugin), r)
+				reportErr(fmt.Sprintf("piggy: %s's link hook", plugin), r)
 			}
 			res = nil
 		}
@@ -450,7 +450,7 @@ func PageHTML(nonce, pageScriptsHTML, signedOut string) string {
 		"<head>",
 		`<meta charset="utf-8">`,
 		`<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">`,
-		"<title>Pi</title>",
+		"<title>Piggy</title>",
 		fmt.Sprintf(`<script nonce="%s">%s</script>`, nonce, signedOut),
 	)
 	lines = append(lines, InstallableHead...)
@@ -551,7 +551,7 @@ func CloseAll(ctx context.Context, closers []func(context.Context) error) error 
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("p4: the server's close failed: %w", errors.Join(failed...))
+		return fmt.Errorf("piggy: the server's close failed: %w", errors.Join(failed...))
 	}
 	return nil
 }
@@ -676,7 +676,7 @@ func LoadPageAssets(publicDir, elanorFontsDir, tokensCSSPath string) (map[string
 	serveFile := func(urlPath, fsPath, mimeOverride string) error {
 		data, err := os.ReadFile(fsPath)
 		if err != nil {
-			return fmt.Errorf("p4: read page asset %s: %w", urlPath, err)
+			return fmt.Errorf("piggy: read page asset %s: %w", urlPath, err)
 		}
 		mime := mimeOverride
 		if mime == "" {
@@ -699,7 +699,7 @@ func LoadPageAssets(publicDir, elanorFontsDir, tokensCSSPath string) (map[string
 	for _, sub := range []string{"files", "licenses"} {
 		entries, err := os.ReadDir(filepath.Join(elanorFontsDir, sub))
 		if err != nil {
-			return nil, fmt.Errorf("p4: read elanor %s: %w", sub, err)
+			return nil, fmt.Errorf("piggy: read elanor %s: %w", sub, err)
 		}
 		for _, entry := range entries {
 			if strings.HasPrefix(strings.ToLower(entry.Name()), "niphra") {

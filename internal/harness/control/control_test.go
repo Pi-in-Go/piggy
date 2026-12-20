@@ -75,7 +75,7 @@ func TestControlPluginStateApplyAnswerAndCommands(t *testing.T) {
 		"    crashed",
 		"stopped at its web step",
 		"    build failed",
-		"restart needed: server/main.go (p4 restart applies it)",
+		"restart needed: server/main.go (piggy restart applies it)",
 		"base not compared: web: missing dir",
 	}
 	if !slices.Equal(ans.Lines, wantLines) {

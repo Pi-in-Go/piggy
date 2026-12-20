@@ -241,7 +241,7 @@ func (h *PageHost) open(target Target, opening Opening) {
 		cancel()
 		if err != nil {
 			if h.onError != nil {
-				h.onError("p4 web: a target's path wasn't found", err)
+				h.onError("piggy web: a target's path wasn't found", err)
 			}
 			return
 		}

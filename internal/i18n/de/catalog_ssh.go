@@ -20,22 +20,22 @@ var catalogSsh = surfaces.Translation{
 		"aliases":         "Aus ~/.ssh/config",
 		"port":            "Port",
 		"user":            "Benutzer",
-		"signIn":          "Wie Pi sich anmeldet",
+		"signIn":          "Wie Piggy sich anmeldet",
 		"signInPassword":  "Passwort",
-		"signInManaged":   "Pis Schlüssel",
+		"signInManaged":   "Piggys Schlüssel",
 		"signInPasted":    "Privaten Schlüssel einfügen",
 		"signInSystem":    "SSH-Einstellungen dieses Rechners",
 		"password":        "Passwort",
 		"passwordSaved":   "Passwort gespeichert.",
-		"passwordHint":    "In Pis Tresor gespeichert; wird nie wieder angezeigt.",
+		"passwordHint":    "In Piggys Tresor gespeichert; wird nie wieder angezeigt.",
 		"replacePassword": "Passwort ersetzen",
 		"publicKey":       "Öffentlicher Schlüssel",
 		"copied":          "Kopiert",
 		"publicKeyHint":   "Füge ihn auf dem Host zu ~/.ssh/authorized_keys hinzu, etwa mit diesem Befehl dort:",
 		"install":         "Mit dem Passwort installieren",
-		"installHint":     "Pi meldet sich einmal mit dem Passwort an und fügt seinen Schlüssel zu ~/.ssh/authorized_keys hinzu. Das Passwort wird nicht gespeichert.",
+		"installHint":     "Piggy meldet sich einmal mit dem Passwort an und fügt seinen Schlüssel zu ~/.ssh/authorized_keys hinzu. Das Passwort wird nicht gespeichert.",
 		"privateKey":      "Privater Schlüssel",
-		"privateKeyHint":  "OpenSSH oder PEM. In Pis Tresor gespeichert; wird nie wieder angezeigt.",
+		"privateKeyHint":  "OpenSSH oder PEM. In Piggys Tresor gespeichert; wird nie wieder angezeigt.",
 		"passphrase":      "Passphrase (falls der Schlüssel eine hat)",
 		"replaceKey":      "Schlüssel ersetzen",
 		"keyFacts": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
@@ -57,7 +57,7 @@ var catalogSsh = surfaces.Translation{
 		"stepReach":        "Host erreichen",
 		"stepHostKey":      "Hostschlüssel",
 		"stepSignIn":       "Anmelden",
-		"stepPi":           "Pi auf dem Host",
+		"stepPi":           "Piggy auf dem Host",
 		"factAddress":      "Adresse",
 		"factVia":          "Über",
 		"factSystem":       "System",
@@ -66,13 +66,13 @@ var catalogSsh = surfaces.Translation{
 		"trust":            "Diesem Schlüssel vertrauen",
 		"trustNew":         "Dem neuen Schlüssel vertrauen",
 		"keyNew":           "Erster Kontakt. Vergleiche diesen Fingerabdruck mit dem des Hosts, bevor du ihm vertraust:",
-		"keyKnown":         "Erster Kontakt für Pi; der Schlüssel stimmt mit ~/.ssh/known_hosts überein:",
+		"keyKnown":         "Erster Kontakt für Piggy; der Schlüssel stimmt mit ~/.ssh/known_hosts überein:",
 		"keyTrusted":       "Stimmt mit dem vertrauenswürdigen Schlüssel überein.",
 		"keyChanged": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 2 {
 				return "", fmt.Errorf("pi.ssh.keyChanged: expected 2 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Der Hostschlüssel hat sich geändert: Pi vertraut %s, der Host zeigt jetzt %s. Dies könnte ein Angriff sein; vertraue dem neuen Schlüssel nur, wenn du weißt, warum er sich geändert hat.", argStr(args, 0), argStr(args, 1)), nil
+			return fmt.Sprintf("Der Hostschlüssel hat sich geändert: Piggy vertraut %s, der Host zeigt jetzt %s. Dies könnte ein Angriff sein; vertraue dem neuen Schlüssel nur, wenn du weißt, warum er sich geändert hat.", argStr(args, 0), argStr(args, 1)), nil
 		}),
 		"save":           "Speichern",
 		"cancel":         "Abbrechen",
@@ -92,7 +92,7 @@ var catalogSsh = surfaces.Translation{
 		"noPasswordHere":  "Dieser Server kann sich nicht mit einem Passwort anmelden (OpenSSH unter Windows hält keine Master-Verbindungen).",
 		"notAgent":        "Nur der Agent einer Sitzung, der auf diesem Rechner arbeitet, darf sich mit ihm verbinden.",
 		"staleHandle":     "Dieser geheime Wert ist nicht mehr verfügbar (er wurde verwendet oder ist abgelaufen). Gib ihn erneut ein.",
-		"badKey":          "Dies ist kein privater Schlüssel, den Pi verwenden kann, oder die Passphrase ist falsch.",
+		"badKey":          "Dies ist kein privater Schlüssel, den Piggy verwenden kann, oder die Passphrase ist falsch.",
 		"noSuchHost":      "Host nicht gefunden: Prüfe den Hostnamen.",
 		"refused":         "Der Host hat die Verbindung abgelehnt: Prüfe den Port und ob SSH (Entfernte Anmeldung auf dem Mac) dort aktiviert ist.",
 		"timedOut":        "Der Host hat nicht rechtzeitig geantwortet: Prüfe, ob er eingeschaltet und von diesem Rechner erreichbar ist.",
@@ -110,7 +110,7 @@ var catalogSsh = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.ssh.noDaemon: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Pi kann auf dem System dieses Hosts (%s) nicht laufen: Dieses Pi hat keinen passenden pi-env-Daemon.", argStr(args, 0)), nil
+			return fmt.Sprintf("Piggy kann auf dem System dieses Hosts (%s) nicht laufen: Dieses Piggy hat keinen passenden pi-env-Daemon.", argStr(args, 0)), nil
 		}),
 		"noAgent":          "ssh-agent ist auf diesem Rechner nicht verfügbar, wird aber für einen Schlüssel benötigt: Installiere den ssh-agent von OpenSSH oder melde dich mit einem Passwort an.",
 		"connectFailed":    "Die Verbindung zum Host ist fehlgeschlagen: Die Details enthalten die Meldung von ssh.",
@@ -119,7 +119,7 @@ var catalogSsh = surfaces.Translation{
 		"credentialsAgain": "Ein neuer Host, Port oder Hostschlüssel erfordert das Passwort oder den Schlüssel erneut: Gib es bei der Änderung ein.",
 		"savedElsewhere":   "Das gespeicherte Passwort oder der gespeicherte Schlüssel wird nur am gespeicherten Host und Port getestet: Speichere die neue Adresse mit einem neuen Passwort oder Schlüssel oder gib einen zum Testen ein.",
 		"tooManyStaged":    "Zu viele geheime Werte warten: Erstelle oder speichere zuerst etwas oder warte ein paar Minuten.",
-		"refusedBefore":    "Anmelden beim Host auf diese Weise ist schon einmal fehlgeschlagen: Pi versucht es erst wieder, wenn sich Passwort, Schlüssel oder Adresse ändern.",
+		"refusedBefore":    "Anmelden beim Host auf diese Weise ist schon einmal fehlgeschlagen: Piggy versucht es erst wieder, wenn sich Passwort, Schlüssel oder Adresse ändern.",
 		"details":          "Details",
 		"duplicateKeyType": "Zwei vertrauenswürdige Schlüssel desselben Typs: Bestätige die Schlüssel, die der Host jetzt präsentiert.",
 		"testTimedOut":     "Der Test hat zu lange gedauert und wurde angehalten: Teste erneut.",

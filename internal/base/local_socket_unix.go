@@ -163,7 +163,7 @@ func acquireGuard(path string, ctx context.Context) (*combinedGuard, error) {
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, fmt.Errorf(
-				"p4: the take guard of %s stayed held for %d s: another process holds it (on Linux and Android any local user can)",
+				"piggy: the take guard of %s stayed held for %d s: another process holds it (on Linux and Android any local user can)",
 				path, int(GuardTimeout.Seconds()),
 			)
 		}
@@ -181,7 +181,7 @@ func heldAt(path string) (bool, error) {
 		return false, err
 	}
 	if info.Mode()&fs.ModeSocket == 0 {
-		return false, fmt.Errorf("p4: %s is not a socket; remove it if no p4 runs there", path)
+		return false, fmt.Errorf("piggy: %s is not a socket; remove it if no piggy runs there", path)
 	}
 	conn, err := net.DialTimeout("unix", path, time.Second)
 	if err != nil {

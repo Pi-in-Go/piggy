@@ -109,17 +109,17 @@ Usage:
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
   piggy apply   [--pi default | --dir PATH]                                Build changed plugins and roll out
-  piggy list                                                               List Pis on this machine
+  piggy list                                                               List Piggy instances on this machine
   piggy eat     <p4|legacy|PATH> [--dry-run] [--yes]                       Import portable state from upstream ~/.pi/p4 or ~/.pig/piggy
   piggy harnesses                                                          List discovered pig-* harness binaries
   piggy sessions [--limit 40]                                              List discovered multi-harness sessions
   piggy --version                                                          Print piggy version
 
 Options (legacy aliases --name / --data-dir also accepted):
-  --pi <name>             Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
-  --dir <path>            Explicit Pi data directory
+  --pi <name>             Piggy name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
+  --dir <path>            Explicit Piggy data directory
   --isolated-root <path>  Root every lookup (data, home, sessions, harnesses, agent dir) under PATH (or PIGGY_ISOLATED_ROOT)
-  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
+  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Piggy instances)
   --wait <s>              Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
 	}
 	fmt.Println(`piggy - PiG Self-Hosting Runtime & Web App
@@ -131,17 +131,17 @@ Usage:
   piggy stop    [--pi default | --dir PATH] [--wait 10]                    Stop supervisor, server, and workers
   piggy status  [--pi default | --dir PATH] [--json]                       Show state, port, pid, supervisor, data dir
   piggy apply   [--pi default | --dir PATH]                                Build changed plugins and roll out
-  piggy list                                                               List Pis on this machine
+  piggy list                                                               List Piggy instances on this machine
   piggy eat     <p4|legacy|PATH> [--dry-run] [--yes]                       Import portable state from upstream ~/.pi/p4 or ~/.pig/piggy
   piggy harnesses                                                          List discovered pig-* harness binaries
   piggy sessions [--limit 40]                                              List discovered multi-harness sessions
   piggy --version                                                          Print piggy version
 
 Options (legacy aliases --name / --data-dir also accepted):
-  --pi <name>             Pi name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
-  --dir <path>            Explicit Pi data directory
+  --pi <name>             Piggy name ([a-z0-9][a-z0-9_-]{0,31}); default "default"
+  --dir <path>            Explicit Piggy data directory
   --isolated-root <path>  Root every lookup (data, home, sessions, harnesses, agent dir) under PATH (or PIGGY_ISOLATED_ROOT)
-  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Pis)
+  --port <n>              Listen port on 127.0.0.1 (0: ephemeral; kept in pi.json for named Piggy instances)
   --wait <s>              Graceful shutdown deadline in seconds before SIGKILL (min 1, default 10)`)
 }
 
@@ -154,9 +154,9 @@ type targetFlags struct {
 }
 
 func bindTargetFlags(fs *flag.FlagSet, t *targetFlags) {
-	fs.StringVar(&t.pi, "pi", "", "Pi instance name ([a-z0-9][a-z0-9_-]{0,31})")
+	fs.StringVar(&t.pi, "pi", "", "Piggy instance name ([a-z0-9][a-z0-9_-]{0,31})")
 	fs.StringVar(&t.name, "name", "", "legacy alias for --pi")
-	fs.StringVar(&t.dir, "dir", "", "explicit Pi data directory")
+	fs.StringVar(&t.dir, "dir", "", "explicit Piggy data directory")
 	fs.StringVar(&t.dataDir, "data-dir", "", "legacy alias for --dir")
 }
 
@@ -175,7 +175,7 @@ func (t *targetFlags) resolve() (piName, dataDir string, err error) {
 		return "", "", errors.New("cannot specify both --pi and --dir")
 	}
 	if pi != "" && !base.IsPiName(pi) {
-		return "", "", fmt.Errorf("invalid Pi name %q (expected [a-z0-9][a-z0-9_-]{0,31})", pi)
+		return "", "", fmt.Errorf("invalid Piggy name %q (expected [a-z0-9][a-z0-9_-]{0,31})", pi)
 	}
 	if dir != "" {
 		abs, err := filepath.Abs(dir)
@@ -239,7 +239,7 @@ func RunServer(args []string) int {
 	var target targetFlags
 	bindTargetFlags(fs, &target)
 	host := fs.String("host", "127.0.0.1", "bind host (loopback-only unless --allow-remote)")
-	portStr := fs.String("port", "", "bind port (0 for ephemeral; default kept in pi.json or 8799 for default Pi)")
+	portStr := fs.String("port", "", "bind port (0 for ephemeral; default kept in pi.json or 8799 for default Piggy)")
 	cwd := fs.String("cwd", ".", "workspace directory")
 	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup (sessions, harnesses, agent dir, data) under PATH (env: PIGGY_ISOLATED_ROOT)")
 	allowRemote := fs.Bool("allow-remote", false, "allow binding to non-loopback addresses")
@@ -374,7 +374,7 @@ func RunServer(args []string) int {
 		if st.OwnerLink != "" {
 			ownerSuffix = ". Open " + st.OwnerLink
 		}
-		fmt.Printf("p4 on %s, port %d%s\n", dataDir, actualPort, ownerSuffix)
+		fmt.Printf("piggy on %s, port %d%s\n", dataDir, actualPort, ownerSuffix)
 	}
 	fmt.Printf("Piggy [%s] listening at %s\n", st.Name, serverURL)
 	fmt.Printf("  Data dir:    %s\n", st.DataDir)
@@ -462,7 +462,7 @@ func RunStart(args []string) int {
 		return 1
 	}
 	if srvReply.Kind == base.ReplySilent {
-		fmt.Fprintf(os.Stderr, "p4: the server on %s does not answer\n", dataDir)
+		fmt.Fprintf(os.Stderr, "piggy: the server on %s does not answer\n", dataDir)
 		return 1
 	}
 
@@ -506,7 +506,7 @@ func RunStart(args []string) int {
 	}
 
 	openingSuffix := fetchOpeningLink(dataDir)
-	fmt.Printf("p4 on %s, port %d%s\n", dataDir, running.Port, openingSuffix)
+	fmt.Printf("piggy on %s, port %d%s\n", dataDir, running.Port, openingSuffix)
 	return 0
 }
 
@@ -600,7 +600,7 @@ func RunApply(args []string) int {
 	if dataDir != "" {
 		reply, err := base.AskServer(dataDir, base.ServerRequest{Kind: "command", Name: "apply"}, applyTimeout)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "p4: no apply on %s: %v\n", dataDir, err)
+			fmt.Fprintf(os.Stderr, "piggy: no apply on %s: %v\n", dataDir, err)
 			return 1
 		}
 		if reply.Kind == base.ReplyAnswered && reply.Answer.Kind == "answer" {
@@ -611,7 +611,7 @@ func RunApply(args []string) int {
 					fmt.Println(line)
 				}
 				if applied.Stopped != nil {
-					fmt.Fprintf(os.Stderr, "p4: the apply stopped at its %s step\n", applied.Stopped.Step)
+					fmt.Fprintf(os.Stderr, "piggy: the apply stopped at its %s step\n", applied.Stopped.Step)
 					return 1
 				}
 				fmt.Println("applied")
@@ -619,7 +619,7 @@ func RunApply(args []string) int {
 			}
 		}
 		if reply.Kind != base.ReplyNone {
-			fmt.Fprintf(os.Stderr, "p4: no apply on %s: %s\n", dataDir, describeServerReply(reply))
+			fmt.Fprintf(os.Stderr, "piggy: no apply on %s: %s\n", dataDir, describeServerReply(reply))
 			return 1
 		}
 	}
@@ -627,7 +627,7 @@ func RunApply(args []string) int {
 	// Legacy HTTP fallback via instance.json.
 	meta, err := runtime.ReadInstance(piName, rawDataDir, "")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "p4: no apply on %s: nobody holds its socket\n", rawDataDir)
+		fmt.Fprintf(os.Stderr, "piggy: no apply on %s: nobody holds its socket\n", rawDataDir)
 		return 1
 	}
 	if meta.URL == "" {
@@ -781,7 +781,7 @@ func RunList(args []string) int {
 		}
 	}
 	if len(rows) == 0 {
-		fmt.Printf("no Pi yet: `piggy` starts the default one (%s)\n", base.DefaultPi)
+		fmt.Printf("no Piggy yet: `piggy` starts the default one (%s)\n", base.DefaultPi)
 		return 0
 	}
 
@@ -900,7 +900,7 @@ func RunStop(args []string) int {
 		return 1
 	}
 	if !waitUntilGone(dataDir, time.Now().Add(stopTimeout)) {
-		fmt.Fprintf(os.Stderr, "p4: the server on %s did not stop\n", dataDir)
+		fmt.Fprintf(os.Stderr, "piggy: the server on %s did not stop\n", dataDir)
 		return 1
 	}
 	fmt.Println("killed")
@@ -943,7 +943,7 @@ func killHolders(dataDir string) error {
 		if supReply.Kind == base.ReplySilent {
 			who = "supervisor"
 		}
-		return fmt.Errorf("p4: the %s on %s does not answer, and nothing names its process; it was not stopped", who, dataDir)
+		return fmt.Errorf("piggy: the %s on %s does not answer, and nothing names its process; it was not stopped", who, dataDir)
 	}
 	return nil
 }
@@ -1037,13 +1037,13 @@ func waitUntilRunning(dataDir string, spawned *exec.Cmd) (base.ServerAnswer, err
 			if srv.Kind == base.ReplyNone {
 				sup, _ := askSupervisorStatus(dataDir, base.AskTimeout)
 				if sup.Kind == base.ReplyNone {
-					return base.ServerAnswer{}, fmt.Errorf("p4: the server did not start: it exited; see %s", logPath)
+					return base.ServerAnswer{}, fmt.Errorf("piggy: the server did not start: it exited; see %s", logPath)
 				}
 			}
 		default:
 		}
 		if time.Now().After(deadline) {
-			return base.ServerAnswer{}, fmt.Errorf("p4: the server did not start within %d s; see %s", int(startTimeout.Seconds()), logPath)
+			return base.ServerAnswer{}, fmt.Errorf("piggy: the server did not start within %d s; see %s", int(startTimeout.Seconds()), logPath)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -1068,7 +1068,7 @@ func askServerStatus(dataDir string, timeout time.Duration) (base.Reply[base.Ser
 		return base.Reply[base.ServerAnswer]{}, err
 	}
 	if reply.Kind == base.ReplyAnswered && reply.Answer.Kind != "starting" && reply.Answer.Kind != "running" {
-		return base.Reply[base.ServerAnswer]{}, fmt.Errorf("p4: the server on %s answered its status with %s", dataDir, describeServerReply(reply))
+		return base.Reply[base.ServerAnswer]{}, fmt.Errorf("piggy: the server on %s answered its status with %s", dataDir, describeServerReply(reply))
 	}
 	return reply, nil
 }
@@ -1079,7 +1079,7 @@ func askSupervisorStatus(dataDir string, timeout time.Duration) (base.Reply[base
 		return base.Reply[base.SupervisorAnswer]{}, err
 	}
 	if reply.Kind == base.ReplyAnswered && reply.Answer.Kind != "supervising" {
-		return base.Reply[base.SupervisorAnswer]{}, fmt.Errorf("p4: the supervisor on %s answered its status with %s", dataDir, describeSupervisorReply(reply))
+		return base.Reply[base.SupervisorAnswer]{}, fmt.Errorf("piggy: the supervisor on %s answered its status with %s", dataDir, describeSupervisorReply(reply))
 	}
 	return reply, nil
 }

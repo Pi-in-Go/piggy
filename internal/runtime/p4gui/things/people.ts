@@ -73,7 +73,7 @@ export function PersonRoles({
           ? () => {
               openConfirmSheet({
                 title: `Remove ${row.name} from ${place}?`,
-                text: `Removes the role there; ${row.name} stays in this Pi with whatever they have elsewhere.`,
+                text: `Removes the role there; ${row.name} stays in this Piggy with whatever they have elsewhere.`,
                 act: "Remove",
                 danger: true,
                 mount,
@@ -145,7 +145,7 @@ export function PersonActs({
         onChoose: () => {
           openConfirmSheet({
             title: `End ${row.name}'s sign-ins?`,
-            text: `Every device signed in as ${row.name} is signed out at once. They stay in this Pi and can sign in again through an invite link.`,
+            text: `Every device signed in as ${row.name} is signed out at once. They stay in this Piggy and can sign in again through an invite link.`,
             act: "End sign-ins",
             danger: true,
             mount,
@@ -161,12 +161,12 @@ export function PersonActs({
   if (manage && onRemovePerson) {
     actions.push(
       ActionRow({
-        label: "Remove from this Pi…",
+        label: "Remove from this Piggy…",
         danger: true,
         data: { "data-things-person-remove": row.person },
         onChoose: () => {
           openConfirmSheet({
-            title: `Remove ${row.name} from this Pi?`,
+            title: `Remove ${row.name} from this Piggy?`,
             text: `${row.name}'s roles and group memberships go, their open invite links are revoked and their sign-ins end.`,
             act: "Remove",
             danger: true,
@@ -266,7 +266,7 @@ export function openAllPeopleSheet({
   readonly onClose: () => void;
 }): SheetHandle {
   const sorted = [...rows].sort(compareNames);
-  const children: Node[] = [RowNote({ text: "Everyone in this Pi, with where they have a role" })];
+  const children: Node[] = [RowNote({ text: "Everyone in this Piggy, with where they have a role" })];
   if (sorted.length === 0) {
     children.push(RowNote({ text: "Nobody but the owners yet." }));
   } else {
@@ -335,7 +335,7 @@ export function AllGroupsRow({
     data: { "data-things-all-groups-open": "" },
     onChoose: () => {
       const sorted = [...rows].sort((a, b) => a.name.localeCompare(b.name));
-      const children: Node[] = [RowNote({ text: "Every group in this Pi, with the place that manages it" })];
+      const children: Node[] = [RowNote({ text: "Every group in this Piggy, with the place that manages it" })];
       if (sorted.length === 0) {
         children.push(RowNote({ text: "No groups yet. A place's Share makes one." }));
       } else {
@@ -392,7 +392,7 @@ export function AllLinksRow({
         }))
         .sort((a, b) => a.place.localeCompare(b.place));
 
-      const children: Node[] = [RowNote({ text: "Every open invite link in this Pi, by place" })];
+      const children: Node[] = [RowNote({ text: "Every open invite link in this Piggy, by place" })];
       if (places.length === 0) {
         children.push(RowNote({ text: "No open invite links." }));
       } else {

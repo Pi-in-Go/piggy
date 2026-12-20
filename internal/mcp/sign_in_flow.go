@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	returnToPiPrompt    = "After signing in, switch back to Pi’s Settings. If the return page doesn't open, copy its address."
+	returnToPiPrompt    = "After signing in, switch back to Piggy’s Settings. If the return page doesn't open, copy its address."
 	returnToLocalPrompt = "Sign in on the server's page. If your browser then shows a page that can't be opened, copy that page's address."
 	pasteAddressPrompt  = "Paste the address your browser ended on."
 )
@@ -88,7 +88,7 @@ func McpSignInFlow(
 			if runOpts.Method == MethodOAuth && runOpts.BrowserOrigin != "" {
 				baseURL, err := url.Parse(runOpts.BrowserOrigin)
 				if err != nil {
-					return nil, &signInRefusalError{msg: "Pi’s browser return is unavailable. Try a local return address."}
+					return nil, &signInRefusalError{msg: "Piggy’s browser return is unavailable. Try a local return address."}
 				}
 				cbRef, err := url.Parse(OAuthCallbackPath)
 				if err != nil {
@@ -314,7 +314,7 @@ func runMcpOAuthSignIn(
 		return oauth.McpOAuthState{}, err
 	}
 	if st == nil || st.Tokens == nil {
-		return oauth.McpOAuthState{}, &signInRefusalError{msg: "Signing in to the server gave Pi no tokens."}
+		return oauth.McpOAuthState{}, &signInRefusalError{msg: "Signing in to the server gave Piggy no tokens."}
 	}
 	return *st, nil
 }
@@ -330,7 +330,7 @@ func waitForHttpsSignIn(
 		return p4auth.OAuthReturn{}, oauth.NewMcpSignInCancelledError()
 	}
 	if returns == nil {
-		return p4auth.OAuthReturn{}, &signInRefusalError{msg: "Pi’s browser return is unavailable. Try a local return address."}
+		return p4auth.OAuthReturn{}, &signInRefusalError{msg: "Piggy’s browser return is unavailable. Try a local return address."}
 	}
 	browser, err := returns.Expect(ctx, p4auth.OAuthAuthorization{
 		State:       auth.State,
@@ -420,7 +420,7 @@ func failureOfSignIn(err error, isHTTPS bool) error {
 		return fmt.Errorf("Signing in to the server failed (%s).", oauthErr.Code)
 	}
 	if isHTTPS {
-		return errors.New("Pi couldn't finish signing in to the server. You can try again using a local return address instead.")
+		return errors.New("Piggy couldn't finish signing in to the server. You can try again using a local return address instead.")
 	}
-	return errors.New("Pi couldn't finish signing in to the server. A pasted address must be the whole address your browser ended on.")
+	return errors.New("Piggy couldn't finish signing in to the server. A pasted address must be the whole address your browser ended on.")
 }

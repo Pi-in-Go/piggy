@@ -128,11 +128,11 @@ func ServeMcpOAuth(self host.FacetSelf, returns func() p4auth.OAuthReturnHandler
 }
 
 func oauthCallbackPage(result p4auth.OAuthReturnStatus) chordhttp.HttpResponse {
-	msg := "Pi couldn't finish signing in. Return to Pi’s Settings to try again."
+	msg := "Piggy couldn't finish signing in. Return to Piggy’s Settings to try again."
 	status := http.StatusOK
 	switch result {
 	case p4auth.OAuthReturnReceived:
-		msg = "Pi has the server's answer. Return to Pi’s Settings to finish signing in."
+		msg = "Piggy has the server's answer. Return to Piggy’s Settings to finish signing in."
 	case p4auth.OAuthReturnInvalid:
 		status = http.StatusBadRequest
 	}

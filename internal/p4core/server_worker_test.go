@@ -116,7 +116,7 @@ func TestServerRegistriesAndIsolation(t *testing.T) {
 		if !slices.Equal(seen, []string{"c opened", "a ended", "d ended"}) {
 			t.Fatalf("seen after close = %v", seen)
 		}
-		if !slices.Equal(reported, []string{"p4: b's link hook: b's hook", "p4: c's link hook: c's disposer"}) {
+		if !slices.Equal(reported, []string{"piggy: b's link hook: b's hook", "piggy: c's link hook: c's disposer"}) {
 			t.Fatalf("reported = %v", reported)
 		}
 	})
@@ -400,7 +400,7 @@ func TestServerAdmissionLinksCloseAllAndSocketAnswer(t *testing.T) {
 		func(context.Context) error { order = append(order, "store"); return errors.New("store err") },
 		func(context.Context) error { order = append(order, "host"); return nil },
 	})
-	if err == nil || !strings.Contains(err.Error(), "p4: the server's close failed") || !strings.Contains(err.Error(), "store err") {
+	if err == nil || !strings.Contains(err.Error(), "piggy: the server's close failed") || !strings.Contains(err.Error(), "store err") {
 		t.Fatalf("unexpected CloseAll error: %v", err)
 	}
 	if !slices.Equal(order, []string{"host", "store", "socket"}) {
@@ -523,7 +523,7 @@ func TestWorkerEndingAndController(t *testing.T) {
 			})
 			we.End()
 			<-we.Done()
-			if stops.Load() != 1 || len(reported) != 1 || !strings.Contains(reported[0], "p4 worker s1: its end failed") {
+			if stops.Load() != 1 || len(reported) != 1 || !strings.Contains(reported[0], "piggy worker s1: its end failed") {
 				t.Fatalf("mode %s: stops=%d reported=%v", mode, stops.Load(), reported)
 			}
 		}

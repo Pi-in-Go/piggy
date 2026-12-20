@@ -116,7 +116,7 @@ func BuildExtension(session base.SessionId, scope ChordCallScope, opts ...Worker
 			Name: PluginID(ShortAgent),
 			Namespace: &durable.ToolNamespace{
 				Name: ControlTools,
-				Description: "Apply your edits of Pi's plugins (their files on the server's machine) and restart the server for " +
+				Description: "Apply your edits of Piggy's plugins (their files on the server's machine) and restart the server for " +
 					"edits of its own code; both need Work on This device.",
 			},
 			Tools: regs,
@@ -132,10 +132,10 @@ func applyHarnessTool(session base.SessionId, scope ChordCallScope) harness.Harn
 			ToolSchema: ai.ToolSchema{
 				Name: ApplyTool,
 				Description: "Builds the plugins whose files changed and loads them everywhere they run (the server, every session's " +
-					`worker, this one too, and the open pages), as p4 apply does. Answers { kind: "applied", plugins, ` +
+					`worker, this one too, and the open pages), as piggy apply does. Answers { kind: "applied", plugins, ` +
 					"record }: the plugins it added, changed or removed, and the apply's record (each step's hosts, what failed " +
 					"there with Chord's file:line:column: text lines, the step that stopped it, and restartNeeded: the files " +
-					fmt.Sprintf("of Pi's own code that changed, which only a restart loads: %s). An apply that reloads the ", RestartTool) +
+					fmt.Sprintf("of Piggy's own code that changed, which only a restart loads: %s). An apply that reloads the ", RestartTool) +
 					`control plugin's own server code may answer only { kind: "replaced" }: the object answering it was ` +
 					"replaced; check the Plugins page for the latest record and pending changes. Needs Work on This device.",
 				Parameters: map[string]any{
@@ -211,10 +211,10 @@ func restartHarnessTool(session base.SessionId, scope ChordCallScope, waitDur ti
 		ToolRegistration: &durable.ToolRegistration{
 			ToolSchema: ai.ToolSchema{
 				Name: RestartTool,
-				Description: "Restarts the server, which loads the changed files of Pi's own code (an apply's restartNeeded). The " +
+				Description: "Restarts the server, which loads the changed files of Piggy's own code (an apply's restartNeeded). The " +
 					"server stops and starts again at once, this session's worker with it; your run continues after the " +
 					"restart, and this call answers then ({ restarted: true }). Only where a supervisor runs the server " +
-					"(p4 start): refused otherwise, with why. Needs Work on This device.",
+					"(piggy start): refused otherwise, with why. Needs Work on This device.",
 				Parameters: map[string]any{
 					"type":                 "object",
 					"properties":           map[string]any{},

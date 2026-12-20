@@ -56,7 +56,7 @@ func TestApplyAnswer(t *testing.T) {
 				},
 			}
 		})
-		got := ApplyAnswerWithRestartBy(rec, "p4 restart")
+		got := ApplyAnswerWithRestartBy(rec, "piggy restart")
 		wantLines := []string{
 			"server  server  reloaded",
 			"workers  s1  failed: probe, other",
@@ -79,7 +79,7 @@ func TestApplyAnswer(t *testing.T) {
 		rec := recordWith(func(r *base.ApplyRecord) {
 			r.Stopped = &base.ApplyStopped{Step: "web", Lines: []string{"aborted", "the page build waited"}}
 		})
-		got := ApplyAnswerWithRestartBy(rec, "p4 restart")
+		got := ApplyAnswerWithRestartBy(rec, "piggy restart")
 		if !reflect.DeepEqual(got.Stopped, rec.Stopped) {
 			t.Fatalf("Stopped = %+v", got.Stopped)
 		}
@@ -99,7 +99,7 @@ func TestApplyAnswer(t *testing.T) {
 		})
 		got := ApplyAnswer(rec)
 		want := []string{
-			"restart needed: /p4/src/api/v1/index.ts, /p4/src/api/v1/worker.ts (p4 restart applies it)",
+			"restart needed: /p4/src/api/v1/index.ts, /p4/src/api/v1/worker.ts (piggy restart applies it)",
 			"base not compared: server: Error: a syntax error",
 		}
 		if !slices.Equal(got.Lines, want) {

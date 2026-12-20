@@ -174,7 +174,7 @@ func RoleRowRefusal(c Reads, at RowAt, party things.Party) error {
 		ws := c.Workspaces[at.Workspace]
 		if person != nil && person.Owner == 1 && ws != nil && ws.Parent == NoParent {
 			return newInvalid(
-				fmt.Sprintf("things: %s's role in Pi is the owner's", things.PartyKey(party)),
+				fmt.Sprintf("things: %s's role in Piggy is the owner's", things.PartyKey(party)),
 				things.Message(things.MessageKey("ownerRow")),
 			)
 		}

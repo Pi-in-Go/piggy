@@ -90,7 +90,7 @@ var catalogAuth = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.portTaken: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Ein anderer Versuch, dich bei %s anzumelden, wartet auf diesem Pi noch. Schließe ihn ab oder brich ihn ab und versuche es dann erneut.", argStr(args, 0)), nil
+			return fmt.Sprintf("Ein anderer Versuch, dich bei %s anzumelden, wartet auf diesem Piggy noch. Schließe ihn ab oder brich ihn ab und versuche es dann erneut.", argStr(args, 0)), nil
 		}),
 		"notEnterprise": "Das ist keine GitHub-Enterprise-Adresse. Versuche es erneut mit einer Adresse wie company.ghe.com oder lass das Feld leer.",
 		"codeRanOut":    "Der Code ist abgelaufen, bevor du dich angemeldet hast. Versuche es erneut, um einen neuen Code zu bekommen.",
@@ -98,7 +98,7 @@ var catalogAuth = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.clockDrift: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Der Code ist abgelaufen, bevor %s bestätigt hat, dass du dich angemeldet hast. Prüfe die Uhr dieses Pi und melde dich dann erneut an.", argStr(args, 0)), nil
+			return fmt.Sprintf("Der Code ist abgelaufen, bevor %s bestätigt hat, dass du dich angemeldet hast. Prüfe die Uhr dieses Piggy und melde dich dann erneut an.", argStr(args, 0)), nil
 		}),
 		"declined": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -117,7 +117,7 @@ var catalogAuth = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.noReturn: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Pi hat von %s nichts zurückbekommen. Melde dich erneut an.", argStr(args, 0)), nil
+			return fmt.Sprintf("Piggy hat von %s nichts zurückbekommen. Melde dich erneut an.", argStr(args, 0)), nil
 		}),
 		"noCodeSignIn": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -129,7 +129,7 @@ var catalogAuth = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.noApiKey: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("%s hat Pi keinen API-Schlüssel gegeben. Schließe die Einrichtung deines Kontos dort ab und versuche es dann erneut.", argStr(args, 0)), nil
+			return fmt.Sprintf("%s hat Piggy keinen API-Schlüssel gegeben. Schließe die Einrichtung deines Kontos dort ab und versuche es dann erneut.", argStr(args, 0)), nil
 		}),
 		"notAccepted": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -153,13 +153,13 @@ var catalogAuth = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.notUnderstood: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("%s hat so geantwortet, dass Pi es nicht versteht. Versuche es später erneut.", argStr(args, 0)), nil
+			return fmt.Sprintf("%s hat so geantwortet, dass Piggy es nicht versteht. Versuche es später erneut.", argStr(args, 0)), nil
 		}),
 		"unreachable": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.auth.unreachable: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Pi hat %s nicht erreicht. Prüfe die Verbindung dieses Pi und versuche es dann erneut.", argStr(args, 0)), nil
+			return fmt.Sprintf("Piggy hat %s nicht erreicht. Prüfe die Verbindung dieses Piggy und versuche es dann erneut.", argStr(args, 0)), nil
 		}),
 		"expired":   "Anmelden hat zu lange gedauert.",
 		"stopped":   "Anmelden wurde unterbrochen. Melde dich erneut an.",

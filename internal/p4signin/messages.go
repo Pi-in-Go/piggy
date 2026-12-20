@@ -33,9 +33,9 @@ func mustDefineMessages() *surfaces.Messages {
 				"linkUsed":      "This link is used up or expired.",
 				"stillSignedIn": msgFunc1("stillSignedIn", func(name string) string { return fmt.Sprintf("You're already signed in as %s.", name) }),
 				"nextTime": msgFunc1("nextTime", func(address string) string {
-					return fmt.Sprintf("Next time, open Pi at %s: this browser stays signed in.", address)
+					return fmt.Sprintf("Next time, open Piggy at %s: this browser stays signed in.", address)
 				}),
-				"continueToPi":      "Continue to Pi",
+				"continueToPi":      "Continue to Piggy",
 				"yourName":          "Your name",
 				"yourNameHint":      "The name the others here see.",
 				"join":              "Join",

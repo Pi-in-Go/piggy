@@ -159,15 +159,15 @@ func DaemonsOf(places DaemonPlaces) (*PiEnvDaemons, error) {
 
 func namedDaemonDirectory(named string) (string, error) {
 	if named == "" {
-		return "", fmt.Errorf(`p4: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
+		return "", fmt.Errorf(`piggy: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
 	}
 	info, err := os.Stat(named)
 	if err != nil || !info.IsDir() {
-		return "", fmt.Errorf(`p4: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
+		return "", fmt.Errorf(`piggy: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
 	}
 	real, err := filepath.EvalSymlinks(named)
 	if err != nil {
-		return "", fmt.Errorf(`p4: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
+		return "", fmt.Errorf(`piggy: %s names no directory: "%s"`, PiEnvDaemonsEnv, named)
 	}
 	return real, nil
 }

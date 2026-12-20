@@ -9,7 +9,7 @@ export DIST_DIR MOBILE_VERSION MOBILE_BUILD
 
 TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64
 
-.PHONY: build build-all test test-e2e vet portmap-check install clean
+.PHONY: build build-all test test-e2e vet portmap-check branding-check install clean
 
 build:
 	mkdir -p $(DIST_DIR)
@@ -45,6 +45,9 @@ vet:
 
 portmap-check:
 	python3 scripts/check-portmap.py
+
+branding-check:
+	python3 scripts/check-branding.py
 
 test:
 	go test -count=1 -race ./internal/fleet ./internal/runtime ./internal/server

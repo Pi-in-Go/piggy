@@ -77,7 +77,7 @@ func InstallableFiles(publicDir string) (map[string]PageAsset, error) {
 		full := filepath.Join(publicDir, filepath.FromSlash(spec.File))
 		data, err := os.ReadFile(full)
 		if err != nil {
-			return nil, fmt.Errorf("p4: read installable asset %s: %w", spec.Path, err)
+			return nil, fmt.Errorf("piggy: read installable asset %s: %w", spec.Path, err)
 		}
 		files[spec.Path] = PageAsset{
 			Mime:         spec.Mime,
@@ -102,7 +102,7 @@ var InstallableHead = []string{
 	`<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">`,
 	`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f8f8">`,
 	`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161616">`,
-	`<meta name="apple-mobile-web-app-title" content="Pi">`,
+	`<meta name="apple-mobile-web-app-title" content="Piggy">`,
 	`<meta name="mobile-web-app-capable" content="yes">`,
 	`<meta name="apple-mobile-web-app-capable" content="yes">`,
 }

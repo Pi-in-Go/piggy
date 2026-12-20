@@ -6270,7 +6270,7 @@ export function openAddThingSheet(opts: {
     const reg = _kindTitleMap.get(kind) || _workspaceKindTitleMap.get(kind) || _ifaceHeadingMap.get(kind);
     if (reg) return reg;
     if (kind === "p4.things.plain") return "Workspace";
-    if (kind === "p4.things.pi") return "Pi";
+    if (kind === "p4.things.pi") return "Piggy";
     if (kind === "p4.coding.coding") return "Coding";
     if (kind === "p4.coding.project") return "Project";
     const dot = kind.lastIndexOf(".");
@@ -8277,7 +8277,7 @@ export function openInviteSheet(workspace: string, workspaceName: string, trigge
   };
 
   wrap.append(noteInput, roleSel, usesSel, daysSel, groupBox, guestsNotice, errHandle.el, goBtn, outBox);
-  openSheetFrame({ title: "Invite to " + (workspaceName || "Pi"), children: wrap, triggerEl, onClose: () => groupPicker.dispose() });
+  openSheetFrame({ title: "Invite to " + (workspaceName || "Piggy"), children: wrap, triggerEl, onClose: () => groupPicker.dispose() });
 }
 
 // Upstream: apps/p4/plugins/things/who-is-here.tsx:57-330 (WhoIsHere + AddPerson + PersonView/GroupView links).
@@ -10898,8 +10898,8 @@ const builtinTranslationCatalogs: readonly TranslationCatalog[] = [
       configured: "configured",
       notConfigured: "not set",
       signedOut: "Signed out",
-      tooOld: "This browser is too old for Pi",
-      updateBrowser: "Open Pi in a current Chrome, Safari or Firefox, or update this browser.",
+      tooOld: "This browser is too old for Piggy",
+      updateBrowser: "Open Piggy in a current Chrome, Safari or Firefox, or update this browser.",
       send: "Send",
       stop: "Stop",
       copy: "Copy",
@@ -10983,8 +10983,8 @@ const builtinTranslationCatalogs: readonly TranslationCatalog[] = [
       configured: "konfiguriert",
       notConfigured: "nicht gesetzt",
       signedOut: "Abgemeldet",
-      tooOld: "Dieser Browser ist zu alt für Pi",
-      updateBrowser: "Öffne Pi in einem aktuellen Chrome, Safari oder Firefox oder aktualisiere diesen Browser.",
+      tooOld: "Dieser Browser ist zu alt für Piggy",
+      updateBrowser: "Öffne Piggy in einem aktuellen Chrome, Safari oder Firefox oder aktualisiere diesen Browser.",
       send: "Senden",
       stop: "Stopp",
       copy: "Kopieren",
@@ -14772,7 +14772,7 @@ function createPiggyShell(): PiggyShell & {
 
           const rootId = String(root.info.workspace);
           const rootLi = await mountNode(
-            { workspace: rootId, kind: String(root.info.kind || ""), name: String(root.info.name || "Pi"), link: Boolean(root.link) },
+            { workspace: rootId, kind: String(root.info.kind || ""), name: String(root.info.name || "Piggy"), link: Boolean(root.link) },
             undefined,
             [rootId],
             0

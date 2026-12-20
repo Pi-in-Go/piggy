@@ -99,7 +99,7 @@ var EnglishMessages = map[string]string{
 	"exitedUnknown":     "Exited",
 	"startAgain":        "Start again here",
 	"running":           "Running",
-	"noKept":            "No terminal of this Pi runs on this machine.",
+	"noKept":            "No terminal of this Piggy runs on this machine.",
 	"keptInSessions":    "Terminals in sessions",
 	"keptLost":          "Terminals not in a session",
 	"keptUnnamed":       "A terminal",

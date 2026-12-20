@@ -143,7 +143,7 @@ var EnglishMessages = map[string]string{
 	MsgAgentsFilesNowhere:  "This session works on no machine.",
 	MsgAgentsFilesSession:  "This session's agent gets:",
 	MsgAgentsFilesNew:      "New sessions here get:",
-	MsgServerGlobal:        "This Pi's machine (global)",
+	MsgServerGlobal:        "This Piggy's machine (global)",
 	MsgMachineGlobal:       "The session's machine (global)",
 	MsgWorkingFolder:       "From the working folder up",
 	MsgInstructionsSection: "Instructions",

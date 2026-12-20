@@ -46,7 +46,7 @@ var catalogSessions = surfaces.Translation{
 		"workEnded":           "Die Arbeit dieser Sitzung ist beendet: Sie wurde archiviert oder entfernt.",
 		"noRecent":            "Nur Personen haben zuletzt verwendete Ordner.",
 		"noModelYet":          "Noch kein Modell: Melde dich bei einem Modellanbieter an, um eine Sitzung zu starten.",
-		"noModelMember":       "Noch kein Modellanbieter: Der Eigentümer dieses Pi meldet sich bei einem an.",
+		"noModelMember":       "Noch kein Modellanbieter: Der Eigentümer dieses Piggy meldet sich bei einem an.",
 		"signIn":              "Anmelden",
 		"loginTitle":          "Bei einem Anbieter anmelden",
 		"waySignIn":           "Anmelden",

@@ -161,7 +161,7 @@ var EnglishCatalog = map[MessageKey]func(params ...any) string{
 	MsgModelNotOffered:       staticMsg("This could not be made: its model is not offered here any more. Choose another."),
 	MsgAThing:                staticMsg("A thing"),
 	MsgWorkspaces:            staticMsg("Workspaces"),
-	MsgPi:                    staticMsg("Pi"),
+	MsgPi:                    staticMsg("Piggy"),
 	MsgPlainWorkspace:        staticMsg("Workspace"),
 	MsgAnAgent:               staticMsg("an agent"),
 	MsgGroupOutsideSubtree:   staticMsg("This group belongs to another workspace: it can be used only there and below it."),

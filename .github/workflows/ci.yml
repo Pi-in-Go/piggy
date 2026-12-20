@@ -105,6 +105,9 @@ jobs:
       - name: Check portmap and CSP inline-style hygiene
         run: python3 scripts/check-portmap.py --verify-only
 
+      - name: Check PiG/Piggy branding invariant
+        run: python3 scripts/check-branding.py
+
       - name: Test root module (Unix)
         if: runner.os != 'Windows'
         run: go test -count=1 -race ./...

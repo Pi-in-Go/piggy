@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	noAgentMessage    = "ssh: ssh-agent is not available on this machine, and a key Pi makes needs it; use this machine's SSH setup instead"
+	noAgentMessage    = "ssh: ssh-agent is not available on this machine, and a key Piggy makes needs it; use this machine's SSH setup instead"
 	agentStartTimeout = 5 * time.Second
 )
 
@@ -189,7 +189,7 @@ func (a *Agent) ensureRunning(ctx context.Context) (*runningAgent, error) {
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
-			return nil, errors.New("ssh: Pi's agent closed")
+			return nil, errors.New("ssh: Piggy's agent closed")
 		}
 		if a.running != nil {
 			r := a.running
@@ -227,7 +227,7 @@ func (a *Agent) ensureRunning(ctx context.Context) (*runningAgent, error) {
 		if a.closed {
 			a.mu.Unlock()
 			_ = a.stopRunning(r)
-			return nil, errors.New("ssh: Pi's agent closed")
+			return nil, errors.New("ssh: Piggy's agent closed")
 		}
 		a.running = r
 		a.mu.Unlock()

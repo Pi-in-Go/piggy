@@ -506,7 +506,7 @@ func TestServerFacetAndCommands(t *testing.T) {
 	}
 	if ans.Seq != 7 || !slices.Equal(ans.Lines, []string{
 		"server  server  reloaded",
-		"restart needed: server/main.go (p4 restart applies it)",
+		"restart needed: server/main.go (piggy restart applies it)",
 	}) {
 		t.Fatalf("unexpected ApplyCommand answer: %+v", ans)
 	}

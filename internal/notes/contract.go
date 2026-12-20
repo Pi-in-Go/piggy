@@ -138,7 +138,7 @@ var EnglishMessages = map[string]string{
 	MsgRemove:       "Delete",
 	MsgSave:         "Save",
 	MsgCancel:       "Cancel",
-	MsgByPi:         "Pi",
+	MsgByPi:         "Piggy",
 	MsgNoNote:       "This note is not here any more.",
 	MsgOrderChanged: "The notebook's order changed; read it again from the start.",
 }

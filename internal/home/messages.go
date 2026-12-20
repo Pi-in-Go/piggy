@@ -34,7 +34,7 @@ func mustDefineMessages() *surfaces.Messages {
 				MsgApp:         "Home",
 				MsgApps:        "Apps",
 				MsgAboutRadius: "About Radius",
-				MsgAboutRadiusText: "Radius connects this Pi to the internet: you reach it from anywhere, sign in with your account, " +
+				MsgAboutRadiusText: "Radius connects this Piggy to the internet: you reach it from anywhere, sign in with your account, " +
 					"and share workspaces with others.",
 			},
 		},

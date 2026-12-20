@@ -182,7 +182,10 @@ func TestMessagesCatalog(t *testing.T) {
 	if got, err := Messages.T(MsgFromVariable, "OPENAI_API_KEY"); err != nil || got != "From OPENAI_API_KEY" {
 		t.Fatalf("fromVariable = %q, err=%v", got, err)
 	}
-	if got, err := Messages.T(MsgAlsoIn, "Pi's auth.json"); err != nil || got != "Also in Pi's auth.json" {
+	if got, err := Messages.T(MsgFromPi); err != nil || got != "Pi / PiG auth.json" {
+		t.Fatalf("fromPi = %q, err=%v", got, err)
+	}
+	if got, err := Messages.T(MsgAlsoIn, "Pi / PiG auth.json"); err != nil || got != "Also in Pi / PiG auth.json" {
 		t.Fatalf("alsoIn = %q, err=%v", got, err)
 	}
 	if got, err := Messages.T(MsgKeyEnding, "1234"); err != nil || got != "…1234" {

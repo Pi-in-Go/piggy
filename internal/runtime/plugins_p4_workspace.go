@@ -813,7 +813,7 @@ export default defineFacet(() => {
 			inviteBtn.setAttribute(PANE_OPENS, "invite");
 			inviteBtn.textContent = "Invite";
 			inviteBtn.style.cssText = "padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);";
-			inviteBtn.onclick = () => openInviteSheet("", "Pi", inviteBtn);
+			inviteBtn.onclick = () => openInviteSheet("", "Piggy", inviteBtn);
 			const moveBtn = document.createElement("button");
 			moveBtn.type = "button";
 			moveBtn.dataset.thingsOpenMove = "";
@@ -1295,17 +1295,17 @@ registerTranslations({
 		"notes.remove": "Delete",
 		"notes.save": "Save",
 		"notes.cancel": "Cancel",
-		"notes.byPi": "Pi",
+		"notes.byPi": "Piggy",
 		"notes.noNote": "This note is not here any more.",
 		"notes.orderChanged": "The notebook's order changed; read it again from the start.",
 	},
 });
 
 function formatNoteAuthor(author: any): string {
-	if (!author || typeof author !== "object") return "Pi";
+	if (!author || typeof author !== "object") return "Piggy";
 	if (author.kind === "person") return String(author.name || "Someone");
 	if (author.kind === "agent") return author.session ? ("Agent " + String(author.session).slice(0, 8)) : "an agent";
-	return "Pi";
+	return "Piggy";
 }
 
 function formatNoteWritten(author: any, writtenAt: number): string {

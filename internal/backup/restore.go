@@ -196,7 +196,7 @@ func chooseDevice(stores map[string]chordsync.Seq, requested string) (string, er
 	if len(devices) == 0 {
 		return "", &RestoreRefusedError{
 			Code:    RestoreRefusedNoBackups,
-			Message: "backup: no Pi backup found at target",
+			Message: "backup: no Piggy backup found at target",
 		}
 	}
 	if requested != "" {

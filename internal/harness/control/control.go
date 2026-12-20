@@ -201,7 +201,7 @@ func ApplyAnswer(record base.ApplyRecord) base.ApplyAnswer {
 		lines = append(lines, indented(record.Stopped.Lines)...)
 	}
 	if len(record.RestartNeeded) > 0 {
-		lines = append(lines, fmt.Sprintf("restart needed: %s (p4 restart applies it)", strings.Join(record.RestartNeeded, ", ")))
+		lines = append(lines, fmt.Sprintf("restart needed: %s (piggy restart applies it)", strings.Join(record.RestartNeeded, ", ")))
 	}
 	if record.Comparison.Kind == "not_compared" {
 		for _, f := range record.Comparison.Failed {

@@ -2,7 +2,11 @@ package de
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,5 +291,85 @@ func TestSamplesAndInterpolationsAcrossAll29Domains(t *testing.T) {
 	}
 	if _, ok := CatalogByNamespace("p4.notes"); !ok {
 		t.Fatalf("CatalogByNamespace(p4.notes) failed")
+	}
+}
+
+func TestPiggyRebrandNoStrayPi(t *testing.T) {
+	forbidden := []*regexp.Regexp{
+		regexp.MustCompile(`\bDieses Pi\b`),
+		regexp.MustCompile(`\bdieses Pi\b`),
+		regexp.MustCompile(`\bdiesem Pi\b`),
+		regexp.MustCompile(`\bDein Pi\b`),
+		regexp.MustCompile(`\bdein Pi\b`),
+		regexp.MustCompile(`\bEin Pi\b`),
+		regexp.MustCompile(`\beines Pi\b`),
+		regexp.MustCompile(`\bvon Pi\b`),
+		regexp.MustCompile(`\bin Pi\b`),
+		regexp.MustCompile(`\bzu Pi\b`),
+		regexp.MustCompile(`\bmit Pi\b`),
+		regexp.MustCompile(`\bfür Pi\b`),
+		regexp.MustCompile(`\bPi startet\b`),
+		regexp.MustCompile(`\bPi hat\b`),
+		regexp.MustCompile(`\bPi kann\b`),
+		regexp.MustCompile(`\bPi konnte\b`),
+		regexp.MustCompile(`\bPi meldet\b`),
+		regexp.MustCompile(`\bPi vertraut\b`),
+		regexp.MustCompile(`\bPi versucht\b`),
+		regexp.MustCompile(`\bPi darf\b`),
+		regexp.MustCompile(`\bPis\b`),
+	}
+
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("Glob: %v", err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", f, err)
+		}
+		content := string(data)
+		for _, re := range forbidden {
+			if re.MatchString(content) {
+				t.Errorf("%s still contains stray %s", f, re.String())
+			}
+		}
+	}
+
+	why, err := Translate(nil, "pi.login-import", "why", nil)
+	if err != nil || !strings.Contains(why, "dein bestehendes Pi oder PiG") {
+		t.Fatalf("pi.login-import.why = %q, err=%v", why, err)
+	}
+	fromPi, err := Translate(nil, "pi.login-import", "fromPi", nil)
+	if err != nil || fromPi != "Pi-/PiG-auth.json" {
+		t.Fatalf("pi.login-import.fromPi = %q, err=%v", fromPi, err)
+	}
+
+	// Spot-check rebranded strings across static and formatted entries.
+	checks := []struct {
+		ns, key string
+		args    []any
+		want    string
+	}{
+		{"pi.backup", "enabled", nil, "Dieses Piggy sichern"},
+		{"pi.backup", "insidePiData", nil, "Eine Sicherung darf nicht in Piggys eigenem Datenordner liegen."},
+		{"pi.home", "aboutRadiusText", nil, "Radius verbindet dieses Piggy mit dem Internet: Du erreichst es von überall, meldest dich mit deinem Konto an und teilst Arbeitsbereiche mit anderen."},
+		{"pi.mcp", "stdioLine", nil, "Piggy startet das Programm auf „Dieses Gerät“, unter dem Konto, unter dem Piggy läuft, und spricht über seine Ein- und Ausgabe mit ihm."},
+		{"pi.notes", "byPi", nil, "Piggy"},
+		{"pi.sign-in", "continueToPi", nil, "Weiter zu Piggy"},
+		{"pi.ssh", "signInManaged", nil, "Piggys Schlüssel"},
+		{"pi.things.page", "thisPi", nil, "Dieses Piggy"},
+		{"pi.transcript", "unavailable", nil, "Piggy kann dies nicht lesen"},
+		{"pi.radius", "ownPort", []any{8080}, "Port 8080 gehört diesem Piggy selbst: Er wird nie weitergeleitet."},
+		{"pi.providers", "fromVariableNotFollowed", []any{"OPENAI_API_KEY"}, "Aus Umgebungsvariable OPENAI_API_KEY · Änderungen werden erst nach einem Neustart von Piggy übernommen"},
+	}
+	for _, tc := range checks {
+		got, err := Translate(nil, tc.ns, tc.key, nil, tc.args...)
+		if err != nil || got != tc.want {
+			t.Errorf("Translate(%s, %s) = %q (err=%v), want %q", tc.ns, tc.key, got, err, tc.want)
+		}
 	}
 }

@@ -8,7 +8,7 @@ import (
 )
 
 // ApplyAnswerWithRestartBy returns record with its lines, a restart needed
-// naming restartBy as what applies it (`p4 restart`, or a tool's name)
+// naming restartBy as what applies it (`piggy restart`, or a tool's name)
 // (upstream answer.ts).
 func ApplyAnswerWithRestartBy(record base.ApplyRecord, restartBy string) base.ApplyAnswer {
 	lines := make([]string, 0)
@@ -35,10 +35,10 @@ func ApplyAnswerWithRestartBy(record base.ApplyRecord, restartBy string) base.Ap
 	}
 }
 
-// ApplyAnswer formats an ApplyRecord into an ApplyAnswer using "p4 restart"
+// ApplyAnswer formats an ApplyRecord into an ApplyAnswer using "piggy restart"
 // as restartBy.
 func ApplyAnswer(record base.ApplyRecord) base.ApplyAnswer {
-	return ApplyAnswerWithRestartBy(record, "p4 restart")
+	return ApplyAnswerWithRestartBy(record, "piggy restart")
 }
 
 func hostLines(step string, host base.AppliedHost) []string {

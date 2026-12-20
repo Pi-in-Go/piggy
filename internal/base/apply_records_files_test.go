@@ -251,10 +251,10 @@ func TestFilesPrivacyAndConfig(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("POSIX permissions")
 		}
-		if _, err := OpenDataDir(home); err == nil || !strings.Contains(err.Error(), "must be a directory of p4's own") {
+		if _, err := OpenDataDir(home); err == nil || !strings.Contains(err.Error(), "must be a directory of piggy's own") {
 			t.Fatalf("expected home refused, got %v", err)
 		}
-		if _, err := OpenDataDir("/"); err == nil || !strings.Contains(err.Error(), "must be a directory of p4's own") {
+		if _, err := OpenDataDir("/"); err == nil || !strings.Contains(err.Error(), "must be a directory of piggy's own") {
 			t.Fatalf("expected root refused, got %v", err)
 		}
 

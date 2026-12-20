@@ -45,7 +45,7 @@ func TestMessagesCatalog(t *testing.T) {
 	if txt, err := Messages.T("stillSignedIn", "Ada"); err != nil || txt != "You're already signed in as Ada." {
 		t.Fatalf("stillSignedIn = (%q, %v)", txt, err)
 	}
-	if txt, err := Messages.T("nextTime", "https://pi.example"); err != nil || txt != "Next time, open Pi at https://pi.example: this browser stays signed in." {
+	if txt, err := Messages.T("nextTime", "https://pi.example"); err != nil || txt != "Next time, open Piggy at https://pi.example: this browser stays signed in." {
 		t.Fatalf("nextTime = (%q, %v)", txt, err)
 	}
 }

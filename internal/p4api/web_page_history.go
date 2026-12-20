@@ -329,7 +329,7 @@ func (ph *PageHistory) make(m *historyMove) {
 				ph.Later(m.told.NotMade)
 			}
 			if ph.onReport != nil {
-				ph.onReport("p4 web: the browser refused a history write", err)
+				ph.onReport("piggy web: the browser refused a history write", err)
 			}
 			return
 		}
@@ -448,7 +448,7 @@ func (ph *PageHistory) dropWaitingLocked() {
 func (ph *PageHistory) deliver(cb func()) {
 	defer func() {
 		if r := recover(); r != nil && ph.onReport != nil {
-			ph.onReport("p4 web: a history callback failed", errFromPanic(r))
+			ph.onReport("piggy web: a history callback failed", errFromPanic(r))
 		}
 	}()
 	cb()

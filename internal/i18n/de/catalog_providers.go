@@ -44,7 +44,7 @@ var catalogProviders = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.providers.fromVariableNotFollowed: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Aus Umgebungsvariable %s · Änderungen werden erst nach einem Neustart von Pi übernommen", argStr(args, 0)), nil
+			return fmt.Sprintf("Aus Umgebungsvariable %s · Änderungen werden erst nach einem Neustart von Piggy übernommen", argStr(args, 0)), nil
 		}),
 		"signInAgain":   "Erneut anmelden",
 		"finishSignIn":  "Schließe zuerst die Anmeldung ab.",

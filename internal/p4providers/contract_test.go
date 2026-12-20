@@ -115,7 +115,7 @@ func TestMessagesCatalog(t *testing.T) {
 	if got, err := Messages.T("fromVariable", "ANTHROPIC_API_KEY"); err != nil || got != "From environment variable ANTHROPIC_API_KEY" {
 		t.Fatalf("fromVariable = (%q, %v)", got, err)
 	}
-	if got, err := Messages.T("fromVariableNotFollowed", "ANTHROPIC_API_KEY"); err != nil || got != "From environment variable ANTHROPIC_API_KEY · changes aren't picked up until Pi restarts" {
+	if got, err := Messages.T("fromVariableNotFollowed", "ANTHROPIC_API_KEY"); err != nil || got != "From environment variable ANTHROPIC_API_KEY · changes aren't picked up until Piggy restarts" {
 		t.Fatalf("fromVariableNotFollowed = (%q, %v)", got, err)
 	}
 	if got, err := Messages.T("pickedModel", "Claude", "Anthropic"); err != nil || got != "Model: Claude (Anthropic)" {

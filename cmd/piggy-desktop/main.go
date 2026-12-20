@@ -49,9 +49,9 @@ func shouldRequestSingleInstanceLock(cfg desktopConfig) bool {
 
 func parseDesktopConfig(args []string) (desktopConfig, error) {
 	fs := flag.NewFlagSet("piggy", flag.ContinueOnError)
-	pi := fs.String("pi", "", "Pi instance name ([a-z0-9][a-z0-9_-]{0,31})")
+	pi := fs.String("pi", "", "Piggy instance name ([a-z0-9][a-z0-9_-]{0,31})")
 	name := fs.String("name", "", "piggy instance name (legacy alias for --pi)")
-	dir := fs.String("dir", "", "explicit Pi data directory")
+	dir := fs.String("dir", "", "explicit Piggy data directory")
 	dataDir := fs.String("data-dir", "", "explicit data directory override (legacy alias for --dir)")
 	isolatedRootFlag := fs.String("isolated-root", "", "root every lookup under PATH (env: PIGGY_ISOLATED_ROOT)")
 	cwd := fs.String("cwd", ".", "workspace directory")
@@ -75,7 +75,7 @@ func parseDesktopConfig(args []string) (desktopConfig, error) {
 		return desktopConfig{}, errors.New("cannot specify both --pi and --dir")
 	}
 	if explicitName != "" && !base.IsPiName(explicitName) {
-		return desktopConfig{}, fmt.Errorf("invalid Pi name %q (expected [a-z0-9][a-z0-9_-]{0,31})", explicitName)
+		return desktopConfig{}, fmt.Errorf("invalid Piggy name %q (expected [a-z0-9][a-z0-9_-]{0,31})", explicitName)
 	}
 
 	explicitDir := effectiveDataDir != ""
@@ -93,7 +93,7 @@ func parseDesktopConfig(args []string) (desktopConfig, error) {
 		}
 	}
 	if explicitName == "" && !explicitDir && !base.IsPiName(effectiveName) {
-		return desktopConfig{}, fmt.Errorf("invalid Pi name %q (expected [a-z0-9][a-z0-9_-]{0,31})", effectiveName)
+		return desktopConfig{}, fmt.Errorf("invalid Piggy name %q (expected [a-z0-9][a-z0-9_-]{0,31})", effectiveName)
 	}
 
 	isolatedRoot := strings.TrimSpace(*isolatedRootFlag)

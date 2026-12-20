@@ -441,7 +441,7 @@ func ScanNodeBaseInputs(ctx context.Context, entry string, _ []string) (map[stri
 			return err
 		}
 		if toks, ok := lexJSTS(string(data)); !ok || !checkBasicJSSyntax(toks) {
-			return fmt.Errorf("p4: syntax error in %s", realPath)
+			return fmt.Errorf("piggy: syntax error in %s", realPath)
 		}
 		visited[realPath] = BytesHash(data)
 		dir := filepath.Dir(realPath)

@@ -30,7 +30,7 @@ var catalogPrompt = surfaces.Translation{
 		"agentsFilesNowhere":  "Diese Sitzung arbeitet auf keinem Rechner.",
 		"agentsFilesSession":  "Der Agent dieser Sitzung bekommt:",
 		"agentsFilesNew":      "Neue Sitzungen hier bekommen:",
-		"serverGlobal":        "Der Rechner dieses Pi (global)",
+		"serverGlobal":        "Der Rechner dieses Piggy (global)",
 		"machineGlobal":       "Der Rechner der Sitzung (global)",
 		"workingFolder":       "Vom Arbeitsordner aufwärts",
 		"instructionsSection": "Anweisungen",

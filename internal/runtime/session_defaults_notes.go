@@ -26,7 +26,7 @@ import (
 
 // ErrChordStoreUnavailable reports that the Chord host serving the sessions/notes
 // stores is not running, so session defaults and notebooks cannot be read or written.
-var ErrChordStoreUnavailable = errors.New("this needs the Pi server's Chord host, which is not running")
+var ErrChordStoreUnavailable = errors.New("this needs the Piggy server's Chord host, which is not running")
 
 // Bounds for session defaults fields (sessions/contract.ts ModelChoice + Location).
 const (

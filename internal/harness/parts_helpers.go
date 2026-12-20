@@ -15,7 +15,7 @@ import (
 )
 
 // SENDERS_TEXT is the built-in system prompt section explaining <sender> blocks (apps/p4/plugins/harness/senders.ts:11).
-const SENDERS_TEXT = "p4 starts each input from a person or an agent with a <sender> block: kind (person; agent, another session's " +
+const SENDERS_TEXT = "Piggy starts each input from a person or an agent with a <sender> block: kind (person; agent, another session's " +
 	"agent; subagent, a subagent's report with its outcome), a stable id (person: the person's id; session: the " +
 	"session's id; conversation: the subagent's conversation) and the name it had when it was sent. Use that block to " +
 	"attribute the input. Internal context, such as a summary or a handoff, may have no sender: don't infer one. A " +

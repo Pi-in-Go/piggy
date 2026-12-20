@@ -96,7 +96,7 @@ var catalogTerminals = surfaces.Translation{
 		"exitedUnknown":     "Beendet",
 		"startAgain":        "Hier neu starten",
 		"running":           "Läuft",
-		"noKept":            "Auf diesem Rechner läuft kein Terminal dieses Pi.",
+		"noKept":            "Auf diesem Rechner läuft kein Terminal dieses Piggy.",
 		"keptInSessions":    "Terminals in Sitzungen",
 		"keptLost":          "Terminals ohne Sitzung",
 		"keptUnnamed":       "Ein Terminal",

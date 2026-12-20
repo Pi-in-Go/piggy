@@ -13,7 +13,7 @@ import (
 // PiClientName is how Pi names itself as an OAuth client during dynamic client
 // registration and token refreshes.
 // Upstream: apps/p4/plugins/mcp/credential.ts:27.
-const PiClientName = "Pi"
+const PiClientName = "Piggy"
 
 // PiDocuments is Pi's Client ID Metadata Documents configuration for loopback
 // OAuth redirects (`http://127.0.0.1/callback` and `http://localhost/callback`).

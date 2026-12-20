@@ -190,7 +190,7 @@ func (r *Runtime) ListManagedThings(caller things.Caller, workspaceID string) (M
 			Pinned:      wt.Pinned,
 		}
 		if !m.Here {
-			row.From = "Pi"
+			row.From = "Piggy"
 			above = append(above, row)
 		} else {
 			here = append(here, row)

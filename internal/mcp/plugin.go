@@ -67,7 +67,7 @@ var ClientInfo = struct {
 	Version string
 }{
 	Name:    "pi",
-	Title:   "Pi",
+	Title:   "Piggy",
 	Version: "1",
 }
 

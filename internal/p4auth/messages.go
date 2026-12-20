@@ -80,12 +80,12 @@ func mustDefineMessages() *surfaces.Messages {
 			"wholeAddress": "Paste the whole address your browser ended on.",
 			"otherAddress": "That address is from another page. Paste the address your browser ended on after signing in.",
 			"portTaken": text1("portTaken", func(p string) string {
-				return "Another attempt to sign in to " + p + " is still waiting on this Pi. Finish or cancel it, then try again."
+				return "Another attempt to sign in to " + p + " is still waiting on this Piggy. Finish or cancel it, then try again."
 			}),
 			"notEnterprise": "That isn't a GitHub Enterprise address. Try again with an address like company.ghe.com, or leave it empty.",
 			"codeRanOut":    "The code ran out before you signed in. Try again for a new code.",
 			"clockDrift": text1("clockDrift", func(p string) string {
-				return "The code ran out before " + p + " confirmed you signed in. Check this Pi's clock, then try signing in again."
+				return "The code ran out before " + p + " confirmed you signed in. Check this Piggy's clock, then try signing in again."
 			}),
 			"declined": text1("declined", func(p string) string {
 				return "Signing in to " + p + " was declined. Try signing in again."
@@ -95,13 +95,13 @@ func mustDefineMessages() *surfaces.Messages {
 				return p + " took too long to answer. Try signing in again."
 			}),
 			"noReturn": text1("noReturn", func(p string) string {
-				return "Pi didn't hear back from " + p + ". Try signing in again."
+				return "Piggy didn't hear back from " + p + ". Try signing in again."
 			}),
 			"noCodeSignIn": text1("noCodeSignIn", func(p string) string {
 				return p + " doesn't let you sign in with a code here. Sign in with your browser instead."
 			}),
 			"noApiKey": text1("noApiKey", func(p string) string {
-				return p + " gave Pi no API key. Finish setting up your account there, then try again."
+				return p + " gave Piggy no API key. Finish setting up your account there, then try again."
 			}),
 			"notAccepted": text1("notAccepted", func(p string) string {
 				return p + " didn't let you sign in. Try signing in again."
@@ -111,10 +111,10 @@ func mustDefineMessages() *surfaces.Messages {
 			}),
 			"refused": text1("refused", func(p string) string { return p + " refused to sign you in." }),
 			"notUnderstood": text1("notUnderstood", func(p string) string {
-				return p + " answered in a way Pi doesn't understand. Try again later."
+				return p + " answered in a way Piggy doesn't understand. Try again later."
 			}),
 			"unreachable": text1("unreachable", func(p string) string {
-				return "Pi couldn't reach " + p + ". Check this Pi's connection, then try again."
+				return "Piggy couldn't reach " + p + ". Check this Piggy's connection, then try again."
 			}),
 			"expired":   "Signing in took too long.",
 			"stopped":   "Signing in was interrupted. Try signing in again.",

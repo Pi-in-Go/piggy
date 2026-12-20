@@ -91,7 +91,7 @@ async function fetchWorkspaceSnapshot(shell: ThingsShellLike, workspaceId = ""):
   ]);
 
   const ws = String(managed?.workspace ?? peopleSnap?.workspace ?? workspaceId ?? "pi");
-  const name = String(managed?.name ?? peopleSnap?.name ?? "This Pi");
+  const name = String(managed?.name ?? peopleSnap?.name ?? "This Piggy");
   const here = normalizeManagedRows(managed?.here, null);
   const above = normalizeManagedRows(managed?.above, managed?.parent ?? "above");
 
@@ -419,7 +419,7 @@ export function mountThingsPanel(elRoot: HTMLElement, shell: ThingsShellLike): (
       );
     }
 
-    sections.push(RowHeading("This Pi"));
+    sections.push(RowHeading("This Piggy"));
     sections.push(
       RowList({
         children: [

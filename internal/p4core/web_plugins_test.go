@@ -172,7 +172,7 @@ func TestWebPageMessagesAndPluginNamespaces(t *testing.T) {
 	if got, _ := pm.T("signedOut"); got != "Signed out" {
 		t.Fatalf("signedOut = %q", got)
 	}
-	if got, _ := pm.T("tooOld"); got != "This browser is too old for Pi" {
+	if got, _ := pm.T("tooOld"); got != "This browser is too old for Piggy" {
 		t.Fatalf("tooOld = %q", got)
 	}
 

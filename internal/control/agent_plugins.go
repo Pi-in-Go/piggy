@@ -20,7 +20,7 @@ const NoWorkAgent = "control: applying and restarting need Work on This device (
 
 // NoSupervisorAgent is the unavailable error message when a session's agents
 // ask to restart an unsupervised server (upstream agent-plugins.ts).
-const NoSupervisorAgent = "control: this server runs without a supervisor (`p4 server`), so a restart would only stop it: ask a person to restart it"
+const NoSupervisorAgent = "control: this server runs without a supervisor (`piggy server`), so a restart would only stop it: ask a person to restart it"
 
 // StartedAt is when this server process started: one value for its life, also
 // across a reload of the control plugin (upstream `STARTED = epochOf(performance.timeOrigin)`).

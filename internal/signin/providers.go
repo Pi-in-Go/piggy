@@ -221,7 +221,7 @@ func OwnerServerCommandWithOrigin(ownerLink *OwnerLink, listeningOrigin func() (
 		Run: func(_ context.Context) (any, error) {
 			origin, ok := listeningOrigin()
 			if !ok || strings.TrimSpace(origin) == "" {
-				return nil, errors.New("p4: the server does not listen yet")
+				return nil, errors.New("piggy: the server does not listen yet")
 			}
 			return ownerLink.Renew(origin)
 		},

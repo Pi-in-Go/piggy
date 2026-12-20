@@ -148,8 +148,8 @@ var catalogTranscript = surfaces.Translation{
 			}
 			return fmt.Sprintf("@%s, %s: %s", argStr(args, 0), argStr(args, 1), argStr(args, 2)), nil
 		}),
-		"unavailable": "Pi kann dies nicht lesen",
-		"notRead":     "Pi konnte dies nicht lesen",
+		"unavailable": "Piggy kann dies nicht lesen",
+		"notRead":     "Piggy konnte dies nicht lesen",
 		"pasted":      "Eingefügt",
 		"pastedText":  "eingefügter Text",
 		"lines": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {

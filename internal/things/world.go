@@ -310,7 +310,7 @@ func (w *World) ensureFirstStart() error {
 			piID := uuid.NewString()
 			if err := tx.Run(
 				`INSERT INTO "p4.things.workspaces" ("workspace","kind","name","sort","view","madeBy","madeByKey","madeAt","parent","showsThings","showsPeople","pathText","touchedAt","attention","summary","summaryVersion","archivedAt","archived") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0)`,
-				piID, WorkspaceKindPi, "Pi", FoldName("Pi"), NoView, string(srcJSON), srcKey, now, NoParent, int64(1), int64(1), piID+"/", now, string(AttentionNone), "null", int64(0),
+				piID, WorkspaceKindPi, "Piggy", FoldName("Piggy"), NoView, string(srcJSON), srcKey, now, NoParent, int64(1), int64(1), piID+"/", now, string(AttentionNone), "null", int64(0),
 			); err != nil {
 				return err
 			}

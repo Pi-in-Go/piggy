@@ -450,7 +450,7 @@ func RestorePi(
 	}
 	if len(entries) > 0 {
 		return Restored{}, &RestoreRefusedError{
-			Message: fmt.Sprintf("p4: %s is not empty: a restore writes a new Pi only", dataDir),
+			Message: fmt.Sprintf("piggy: %s is not empty: a restore writes a new Piggy only", dataDir),
 		}
 	}
 	stores, err := storesAt(ctx, remote)
@@ -479,7 +479,7 @@ func RestorePi(
 	}
 	if pulled == chordsync.LogStart {
 		return Restored{}, &RestoreRefusedError{
-			Message: fmt.Sprintf("p4: the backup of device %s holds nothing", from),
+			Message: fmt.Sprintf("piggy: the backup of device %s holds nothing", from),
 			Devices: devicesIn(stores),
 		}
 	}
@@ -558,16 +558,16 @@ func chooseRestoreDevice(stores map[string]storeEntry, requested string) (string
 			return requested, nil
 		}
 		return "", &RestoreRefusedError{
-			Message: fmt.Sprintf("p4: no backup of device %s here", requested),
+			Message: fmt.Sprintf("piggy: no backup of device %s here", requested),
 			Devices: devices,
 		}
 	}
 	if len(devices) == 1 {
 		return devices[0], nil
 	}
-	msg := "p4: several Pis' backups here: choose one with --device"
+	msg := "piggy: several Piggy backups here: choose one with --device"
 	if len(devices) == 0 {
-		msg = "p4: no Pi's backup here"
+		msg = "piggy: no Piggy backup here"
 	}
 	return "", &RestoreRefusedError{Message: msg, Devices: devices}
 }
@@ -815,7 +815,7 @@ func (o *OnboardingService) Restore(ctx context.Context, choice TargetChoice, de
 	}
 	if used {
 		reset()
-		return data.Invalid("args", "backup: this Pi is not new", messageDetails(Message(MsgNotNewPi)))
+		return data.Invalid("args", "backup: this Piggy is not new", messageDetails(Message(MsgNotNewPi)))
 	}
 	if err := o.restoreStaged(ctx, choice, device); err != nil {
 		reset()

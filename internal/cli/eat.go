@@ -24,9 +24,9 @@ import (
 const eatUsage = `Usage: piggy eat p4|legacy|<source-dir> [--dry-run] [--to <new-directory>] [--name <import-name>]
        piggy migrate p4|legacy|<source-dir> [same options]
 
-Read ~/.pi/p4 ("p4"), ~/.pig/piggy ("legacy"), or an explicit Pi/Piggy directory without running code.
-Create an isolated copy under <PisRoot>/imports/<name> (or --to). Source stays untouched.
-  --name <name>   Subdirectory name under <PisRoot>/imports/ (default "p4" or "legacy")
+Read upstream ~/.pi/p4 ("p4"), legacy ~/.pig/piggy ("legacy"), or an explicit Pi/Piggy directory without running code.
+Create an isolated copy under ~/.piggy/imports/<name> (or --to). Source stays untouched.
+  --name <name>   Subdirectory name under ~/.piggy/imports/ (default "p4" or "legacy")
   --to <dir>      Explicit destination directory (must be new or match snapshot)
   --include-data  Copy stopped instance SQLite databases (*.sqlite, *.db, -wal, -shm)
   --include-auth  Copy credentials (auth.json, mcp-auth.json, oauth.json, secrets.*) as 0600

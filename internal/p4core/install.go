@@ -130,7 +130,7 @@ func FilesOf(file string) Files {
 func PluginAPIFor(root string) (PluginAPI, error) {
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return PluginAPI{}, fmt.Errorf("p4: resolve install root %q: %w", root, err)
+		return PluginAPI{}, fmt.Errorf("piggy: resolve install root %q: %w", root, err)
 	}
 	return PluginAPI{
 		Name:     API.Name,
@@ -153,7 +153,7 @@ func VersionFrom(root string) (string, error) {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(raw, &pkg); err != nil {
-		return "", fmt.Errorf("p4: parse package.json: %w", err)
+		return "", fmt.Errorf("piggy: parse package.json: %w", err)
 	}
 	return pkg.Version, nil
 }

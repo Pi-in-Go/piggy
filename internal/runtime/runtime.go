@@ -463,7 +463,7 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		taken, sockErr := base.TakeSocket(base.ServerSocketPath(dataDir), ctx, rt.handleServerSocketRequest)
 		if sockErr == nil {
 			if taken.Kind == base.TakeHeld {
-				return nil, fmt.Errorf("p4: another server runs on %s", dataDir)
+				return nil, fmt.Errorf("piggy: another server runs on %s", dataDir)
 			}
 			rt.serverSocket = taken.Socket
 		}

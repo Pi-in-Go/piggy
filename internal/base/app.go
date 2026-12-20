@@ -115,7 +115,7 @@ var (
 func mustHostKind(name string, props ...contracts.Property) *contracts.HostKind {
 	k, err := contracts.NewHostKind(name, props...)
 	if err != nil {
-		panic(fmt.Sprintf("p4 base: define host kind %q: %v", name, err))
+		panic(fmt.Sprintf("piggy base: define host kind %q: %v", name, err))
 	}
 	return k
 }
@@ -268,7 +268,7 @@ var (
 // NewPluginNamespace creates a validated PluginNamespace, refusing "p4" and invalid names.
 func NewPluginNamespace(name string) (PluginNamespace, error) {
 	if name == "p4" {
-		return PluginNamespace{}, fmt.Errorf("plugin name %q is reserved for the p4 base", name)
+		return PluginNamespace{}, fmt.Errorf("plugin name %q is reserved for the piggy base", name)
 	}
 	if !pluginNameRegex.MatchString(name) {
 		return PluginNamespace{}, fmt.Errorf("invalid plugin name %q: expected dot-separated kebab-case", name)

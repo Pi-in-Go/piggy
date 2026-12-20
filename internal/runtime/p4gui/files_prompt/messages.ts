@@ -94,7 +94,7 @@ export const promptMessages = {
   agentsFilesNowhere: "This session works on no machine.",
   agentsFilesSession: "This session's agent gets:",
   agentsFilesNew: "New sessions here get:",
-  serverGlobal: "This Pi's machine (global)",
+  serverGlobal: "This Piggy's machine (global)",
   machineGlobal: "The session's machine (global)",
   workingFolder: "From the working folder up",
   instructionsSection: "Instructions",

@@ -33,7 +33,7 @@ var catalogThings = surfaces.Translation{
 		"ownerNotRemoved":       "Eigentümer können hier nicht entfernt werden.",
 		"fromAboveOnly":         "Nur geerbte Dinge können hier deaktiviert oder aktiviert werden.",
 		"staysPrivate":          "Dies bleibt privat, solange seine Agenten außerhalb davon eine Rolle haben.",
-		"ownerRow":              "Die Rolle des Eigentümers in Pi ergibt sich aus seinem Eigentümerstatus: Sie kann hier nicht geändert werden.",
+		"ownerRow":              "Die Rolle des Eigentümers in Piggy ergibt sich aus seinem Eigentümerstatus: Sie kann hier nicht geändert werden.",
 		"leafHoldsNoWorkspaces": "Dies kann keine Arbeitsbereiche enthalten.",
 		"mayNotMake":            "Du darfst dies hier nicht erstellen.",
 		"makePeopleOnly":        "Nur Personen erstellen dies: Bitte eine Person darum.",

@@ -276,7 +276,7 @@ var (
 func mustRegistry[C, V any](name string, version int) registries.Registry[C, V] {
 	r, err := registries.DefineRegistry[C, V](name, registries.DefineRegistryOptions{Version: version})
 	if err != nil {
-		panic(fmt.Sprintf("p4 base: define registry %q: %v", name, err))
+		panic(fmt.Sprintf("piggy base: define registry %q: %v", name, err))
 	}
 	return r
 }

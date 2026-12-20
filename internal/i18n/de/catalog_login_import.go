@@ -13,7 +13,7 @@ var catalogLoginImport = surfaces.Translation{
 	Messages: surfaces.Catalog{
 		"plugin":  "Anmeldungen importieren",
 		"title":   "Bestehende Anmeldungen importieren",
-		"why":     "Importiere die API-Schlüssel, die dein bestehendes Pi verwendet: aus der Umgebung deiner Shell, wo die Anmeldung der Variable folgt, oder als Kopie aus auth.json.",
+		"why":     "Importiere die API-Schlüssel, die dein bestehendes Pi oder PiG verwendet: aus der Umgebung deiner Shell, wo die Anmeldung der Variable folgt, oder als Kopie aus auth.json.",
 		"look":    "Nach Anmeldungen suchen",
 		"looking": "Suche läuft…",
 		"nothing": "Keine Anmeldungen gefunden.",
@@ -26,7 +26,7 @@ var catalogLoginImport = surfaces.Translation{
 		}),
 		"follows": "Folgt der Variable: Eine Änderung in der Umgebung deiner Shell aktualisiert die Anmeldung.",
 		"copy":    "Eine Kopie: Eine spätere Änderung an auth.json ändert die Anmeldung nicht.",
-		"fromPi":  "Pis auth.json",
+		"fromPi":  "Pi-/PiG-auth.json",
 		"alsoIn": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.login-import.alsoIn: expected 1 args, got %d", len(args))

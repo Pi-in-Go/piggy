@@ -586,8 +586,8 @@ registerTranslations({
 	messages: {
 		"backup.plugin": "Backup",
 		"backup.kindTitle": "Backup",
-		"backup.enable": "Back up this Pi",
-		"backup.serverLabel": "This Pi's own data",
+		"backup.enable": "Back up this Piggy",
+		"backup.serverLabel": "This Piggy's own data",
 		"backup.notBackedUpYet": "Not backed up yet",
 		"backup.uploading": "Uploading",
 		"backup.backedUp": "Backed up",
@@ -652,11 +652,11 @@ function renderBackupSettings(
 				return;
 			}
 
-			// 1. Enable switch ("Back up this Pi")
+			// 1. Enable switch ("Back up this Piggy")
 			const switchRow = document.createElement("label");
 			switchRow.className = "pg-ops-row";
 			const swLbl = document.createElement("span");
-			swLbl.textContent = "Back up this Pi";
+			swLbl.textContent = "Back up this Piggy";
 			const sw = document.createElement("input");
 			sw.type = "checkbox";
 			sw.checked = Boolean(snap.enabled);
@@ -790,12 +790,12 @@ function renderBackupSettings(
 			targetForm.append(grid, pathHint, btnRow);
 			root.append(targetForm);
 
-			// 3. Server store status ("This Pi's own data")
+			// 3. Server store status ("This Piggy's own data")
 			const srvRow = document.createElement("div");
 			srvRow.className = "pg-ops-row";
 			srvRow.dataset.backupServerStatus = "";
 			const srvLbl = document.createElement("span");
-			srvLbl.textContent = "This Pi's own data";
+			srvLbl.textContent = "This Piggy's own data";
 			const srvVal = document.createElement("span");
 			srvVal.className = "pg-ops-meta";
 			srvVal.textContent = formatBackupStatusText(snap.server);

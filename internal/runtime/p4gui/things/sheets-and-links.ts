@@ -313,7 +313,7 @@ export function openLinkSheet({
                     if (go.length > 0) {
                       extra.push(
                         RowNote({
-                          text: `${go.join(" and ")} came in only through this link and ${go.length === 1 ? "is" : "are"} removed from this Pi.`,
+                          text: `${go.join(" and ")} came in only through this link and ${go.length === 1 ? "is" : "are"} removed from this Piggy.`,
                           data: { "data-things-revoke-goes": String(go.length) },
                         })
                       );

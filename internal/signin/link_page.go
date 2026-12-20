@@ -186,7 +186,7 @@ func renderLinkPage(nonce, body string, script []string) string {
 		`<html lang="en">`,
 		`<meta charset="utf-8">`,
 		`<meta name="viewport" content="width=device-width, initial-scale=1">`,
-		"<title>Pi</title>",
+		"<title>Piggy</title>",
 		`<link rel="stylesheet" href="/fonts/inter/index.css">`,
 		`<link rel="stylesheet" href="/tokens.css">`,
 		`<link rel="stylesheet" href="link.css">`,

@@ -148,7 +148,7 @@ func mustDefineMessages() *surfaces.Messages {
 				"methodApiKey":       "API key",
 				"fromVariable":       msgFunc1("fromVariable", func(v string) string { return "From environment variable " + v }),
 				"fromVariableNotFollowed": msgFunc1("fromVariableNotFollowed", func(v string) string {
-					return "From environment variable " + v + " · changes aren't picked up until Pi restarts"
+					return "From environment variable " + v + " · changes aren't picked up until Piggy restarts"
 				}),
 				"signInAgain":    "Sign in again",
 				"finishSignIn":   "Finish signing in first.",

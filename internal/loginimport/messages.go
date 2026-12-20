@@ -36,7 +36,7 @@ func mustDefineMessages() *surfaces.Messages {
 			Catalog: surfaces.Catalog{
 				MsgPlugin:  "Login import",
 				MsgTitle:   "Import existing logins",
-				MsgWhy:     "Import the API keys your existing Pi uses: from your shell's environment, followed as the variable changes, or copied from auth.json.",
+				MsgWhy:     "Import the API keys your existing Pi or PiG uses: from your shell's environment, followed as the variable changes, or copied from auth.json.",
 				MsgLook:    "Look for logins",
 				MsgLooking: "Looking…",
 				MsgNothing: "No logins found.",
@@ -49,7 +49,7 @@ func mustDefineMessages() *surfaces.Messages {
 				}),
 				MsgFollows: "Follows the variable: a change in your shell's environment updates the login.",
 				MsgCopy:    "A copy: a later change to auth.json doesn't change the login.",
-				MsgFromPi:  "Pi's auth.json",
+				MsgFromPi:  "Pi / PiG auth.json",
 				MsgAlsoIn: surfaces.MessageFunc(func(_ *surfaces.Language, args ...any) (string, error) {
 					if len(args) < 1 {
 						return "", fmt.Errorf("login-import: alsoIn requires 1 argument")

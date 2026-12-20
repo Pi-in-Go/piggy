@@ -223,7 +223,7 @@ func expandOne(
 	if entry == nil {
 		return Expanded{
 			Kind:   ExpandedFailed,
-			Reason: fmt.Sprintf("this Pi has no mention type %s", AgentKind(string(mention.Type))),
+			Reason: fmt.Sprintf("this Piggy has no mention type %s", AgentKind(string(mention.Type))),
 		}
 	}
 	res, err := entry.Worker.Expand(boundCtx, mention.Subject, at, budget)

@@ -144,7 +144,7 @@ func (w *WorkerEnding) End() {
 		}
 		wg.Wait()
 		if w.reportErr != nil {
-			label := fmt.Sprintf("p4 worker %s: its end failed", w.session)
+			label := fmt.Sprintf("piggy worker %s: its end failed", w.session)
 			for _, e := range errs {
 				w.reportErr(label, e)
 			}
@@ -272,7 +272,7 @@ func (c *WorkerController) handleStart(ctx context.Context, msg ToWorkerMessage)
 	}
 	c.send(FromWorkerMessage{Kind: "locked"})
 	if c.hooks.Load == nil {
-		return errors.New("p4 worker: missing load hook")
+		return errors.New("piggy worker: missing load hook")
 	}
 	rt, loadReport, runs, err := c.hooks.Load(ctx, msg)
 	if err != nil {
@@ -381,7 +381,7 @@ func (c *WorkerController) closeAndExit(ctx context.Context) {
 		}
 		if len(failed) > 0 {
 			if c.hooks.ReportErr != nil {
-				c.hooks.ReportErr("p4 worker: its close failed", errors.Join(failed...))
+				c.hooks.ReportErr("piggy worker: its close failed", errors.Join(failed...))
 			}
 			done <- 1
 			return
@@ -397,7 +397,7 @@ func (c *WorkerController) closeAndExit(ctx context.Context) {
 	case code = <-done:
 	case <-timer.C:
 		if c.hooks.ReportErr != nil {
-			c.hooks.ReportErr("p4 worker", fmt.Errorf("its close did not finish within %d s", int(c.hooks.ExitDelay/time.Second)))
+			c.hooks.ReportErr("piggy worker", fmt.Errorf("its close did not finish within %d s", int(c.hooks.ExitDelay/time.Second)))
 		}
 		code = 1
 	}

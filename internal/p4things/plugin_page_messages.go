@@ -103,13 +103,13 @@ var PageMessages = map[string]PageMessageFunc{
 	"newHere":           staticMsg("New here"),
 	"hiddenHere":        func(a ...any) string { return fmt.Sprintf("Disabled here (%d)", argInt(a, 0)) },
 	"showHere":          staticMsg("Enable"),
-	"thisPi":            staticMsg("This Pi"),
+	"thisPi":            staticMsg("This Piggy"),
 	"ownersOnly":        staticMsg("owners only"),
 	"startApp":          staticMsg("Start app"),
-	"startAppLine":      staticMsg("What everyone sees at this Pi's address"),
+	"startAppLine":      staticMsg("What everyone sees at this Piggy's address"),
 	"searchKind":        func(a ...any) string { return fmt.Sprintf("Search %s", argStr(a, 0)) },
 	"noneFoundHere":     staticMsg("Nothing matches."),
-	"topFixed":          staticMsg("The top of this Pi: it can't be moved or archived."),
+	"topFixed":          staticMsg("The top of this Piggy: it can't be moved or archived."),
 	"hidden":            staticMsg("Disabled"),
 	"fixed":             staticMsg("Part of its workspace"),
 	"fixedLine":         staticMsg("Part of this workspace: it can't be removed or moved."),
@@ -259,7 +259,7 @@ var PageMessages = map[string]PageMessageFunc{
 			verb = "is"
 			poss = "their"
 		}
-		return fmt.Sprintf("%s came in only through this link and %s removed from this Pi, %s sign-ins ended.", names, verb, poss)
+		return fmt.Sprintf("%s came in only through this link and %s removed from this Piggy, %s sign-ins ended.", names, verb, poss)
 	},
 	"open":            staticMsg("Open"),
 	"hideHere":        staticMsg("Disable here"),
@@ -280,7 +280,7 @@ var PageMessages = map[string]PageMessageFunc{
 	"roleIn":         func(a ...any) string { return fmt.Sprintf("%s in %s", argStr(a, 0), argStr(a, 1)) },
 	"notHere":        staticMsg("Not here"),
 	"removeNote": func(a ...any) string {
-		return fmt.Sprintf("Removes the role here; %s stays in the Pi, with whatever they have elsewhere.", argStr(a, 0))
+		return fmt.Sprintf("Removes the role here; %s stays in Piggy, with whatever they have elsewhere.", argStr(a, 0))
 	},
 	"removeThingNote": func(a ...any) string {
 		return fmt.Sprintf("Removes the role on this thing; %s keeps what they have elsewhere.", argStr(a, 0))
@@ -290,14 +290,14 @@ var PageMessages = map[string]PageMessageFunc{
 	},
 	"ownerNote":            staticMsg("Owners reach every place."),
 	"allGroups":            staticMsg("All groups"),
-	"allGroupsLine":        staticMsg("Every group in this Pi, with the place that manages it"),
+	"allGroupsLine":        staticMsg("Every group in this Piggy, with the place that manages it"),
 	"noGroupsYet":          staticMsg("No groups yet. A place's Share makes one."),
 	"managedByOwnersShort": staticMsg("the owners"),
 	"allLinks":             staticMsg("All invite links"),
-	"allLinksLine":         staticMsg("Every open invite link in this Pi, by place"),
+	"allLinksLine":         staticMsg("Every open invite link in this Piggy, by place"),
 	"noLinksYet":           staticMsg("No open invite links."),
 	"allPeople":            staticMsg("All people"),
-	"allPeopleLine":        staticMsg("Everyone in this Pi, with where they have a role"),
+	"allPeopleLine":        staticMsg("Everyone in this Piggy, with where they have a role"),
 	"noPeopleYet":          staticMsg("Nobody but the owners yet."),
 	"noRoles":              staticMsg("No roles"),
 	"rolesCount": func(a ...any) string {
@@ -331,16 +331,16 @@ var PageMessages = map[string]PageMessageFunc{
 	"roleOnThing":     func(a ...any) string { return fmt.Sprintf("%s in %s", argStr(a, 1), argStr(a, 0)) },
 	"removeFromPlace": func(a ...any) string { return fmt.Sprintf("Remove %s from %s?", argStr(a, 0), argStr(a, 1)) },
 	"removeFromPlaceText": func(a ...any) string {
-		return fmt.Sprintf("Removes the role there; %s stays in this Pi with whatever they have elsewhere.", argStr(a, 0))
+		return fmt.Sprintf("Removes the role there; %s stays in this Piggy with whatever they have elsewhere.", argStr(a, 0))
 	},
 	"endSignIns":      staticMsg("End sign-ins"),
 	"endSignInsTitle": func(a ...any) string { return fmt.Sprintf("End %s's sign-ins?", argStr(a, 0)) },
 	"endSignInsText": func(a ...any) string {
-		return fmt.Sprintf("Every device signed in as %s is signed out at once. They stay in this Pi and can sign in again through an invite link.", argStr(a, 0))
+		return fmt.Sprintf("Every device signed in as %s is signed out at once. They stay in this Piggy and can sign in again through an invite link.", argStr(a, 0))
 	},
 	"endSignInsAct":     staticMsg("End sign-ins"),
-	"removeFromPi":      staticMsg("Remove from this Pi"),
-	"removeFromPiTitle": func(a ...any) string { return fmt.Sprintf("Remove %s from this Pi?", argStr(a, 0)) },
+	"removeFromPi":      staticMsg("Remove from this Piggy"),
+	"removeFromPiTitle": func(a ...any) string { return fmt.Sprintf("Remove %s from this Piggy?", argStr(a, 0)) },
 	"removeFromPiText": func(a ...any) string {
 		return fmt.Sprintf("%s's roles and group memberships go, their open invite links are revoked and their sign-ins end. What they made stays, and so do the roles they gave others.", argStr(a, 0))
 	},
@@ -408,9 +408,9 @@ var PageMessages = map[string]PageMessageFunc{
 		case 0:
 			lead = fmt.Sprintf("Nobody is in %s.", name)
 		case 1:
-			lead = fmt.Sprintf("Its member leaves %s and stays in this Pi.", name)
+			lead = fmt.Sprintf("Its member leaves %s and stays in this Piggy.", name)
 		default:
-			lead = fmt.Sprintf("Its %d members leave %s and stay in this Pi.", members, name)
+			lead = fmt.Sprintf("Its %d members leave %s and stay in this Piggy.", members, name)
 		}
 		return fmt.Sprintf("%s The roles and open invite links of %s go. This can't be undone.", lead, name)
 	},

@@ -28,7 +28,7 @@ var catalogNotes = surfaces.Translation{
 		"remove":       "Löschen",
 		"save":         "Speichern",
 		"cancel":       "Abbrechen",
-		"byPi":         "Pi",
+		"byPi":         "Piggy",
 		"noNote":       "Diese Notiz ist nicht mehr vorhanden.",
 		"orderChanged": "Die Reihenfolge im Notizbuch hat sich geändert; lies es erneut von Anfang an.",
 		"written": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {

@@ -54,7 +54,7 @@ func CodemodeWorkerURL(workerModuleURL string) string {
 // RunCodemodeWorker invokes the configured QuickJS/codemode worker runtime.
 func RunCodemodeWorker(ctx context.Context, run func(context.Context, CodemodeWorkerEntry) error) error {
 	if run == nil {
-		return fmt.Errorf("p4: codemode worker runner is required")
+		return fmt.Errorf("piggy: codemode worker runner is required")
 	}
 	return run(ctx, DefaultCodemodeWorkerEntry())
 }

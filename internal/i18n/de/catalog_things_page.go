@@ -74,10 +74,10 @@ var catalogThingsPage = surfaces.Translation{
 			return fmt.Sprintf("Hier deaktiviert (%s)", argNumStr(args, 0)), nil
 		}),
 		"showHere":     "Aktivieren",
-		"thisPi":       "Dieses Pi",
+		"thisPi":       "Dieses Piggy",
 		"ownersOnly":   "nur Eigentümer",
 		"startApp":     "Start-App",
-		"startAppLine": "Was alle unter der Adresse dieses Pi sehen",
+		"startAppLine": "Was alle unter der Adresse dieses Piggy sehen",
 		"searchKind": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.things.page.searchKind: expected 1 args, got %d", len(args))
@@ -85,7 +85,7 @@ var catalogThingsPage = surfaces.Translation{
 			return fmt.Sprintf("%s suchen", argStr(args, 0)), nil
 		}),
 		"noneFoundHere": "Nichts gefunden.",
-		"topFixed":      "Oberste Ebene dieses Pi: Kann nicht verschoben oder archiviert werden.",
+		"topFixed":      "Oberste Ebene dieses Piggy: Kann nicht verschoben oder archiviert werden.",
 		"hidden":        "Deaktiviert",
 		"fixed":         "Teil seines Arbeitsbereichs",
 		"fixedLine":     "Teil dieses Arbeitsbereichs: Kann nicht entfernt oder verschoben werden.",
@@ -339,7 +339,7 @@ var catalogThingsPage = surfaces.Translation{
 			if len(args) < 2 {
 				return "", fmt.Errorf("pi.things.page.revokeGoesLine: expected 2 args, got %d", len(args))
 			}
-			return fmt.Sprintf("%s %s nur über diesen Link beigetreten und %s aus diesem Pi entfernt. Die Anmeldungen werden beendet.", argStr(args, 0), ternaryCount(argInt(args, 1) == 1, func() string { return "ist" }, func() string { return "sind" }), ternaryCount(argInt(args, 1) == 1, func() string { return "wird" }, func() string { return "werden" })), nil
+			return fmt.Sprintf("%s %s nur über diesen Link beigetreten und %s aus diesem Piggy entfernt. Die Anmeldungen werden beendet.", argStr(args, 0), ternaryCount(argInt(args, 1) == 1, func() string { return "ist" }, func() string { return "sind" }), ternaryCount(argInt(args, 1) == 1, func() string { return "wird" }, func() string { return "werden" })), nil
 		}),
 		"open":     "Öffnen",
 		"hideHere": "Hier deaktivieren",
@@ -396,7 +396,7 @@ var catalogThingsPage = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.things.page.removeNote: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Entfernt die Rolle hier; %s bleibt in Pi mit den Rechten an anderen Orten.", argStr(args, 0)), nil
+			return fmt.Sprintf("Entfernt die Rolle hier; %s bleibt in Piggy mit den Rechten an anderen Orten.", argStr(args, 0)), nil
 		}),
 		"removeThingNote": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -412,14 +412,14 @@ var catalogThingsPage = surfaces.Translation{
 		}),
 		"ownerNote":            "Eigentümer erreichen jeden Ort.",
 		"allGroups":            "Alle Gruppen",
-		"allGroupsLine":        "Alle Gruppen in diesem Pi mit dem Ort, der sie verwaltet",
+		"allGroupsLine":        "Alle Gruppen in diesem Piggy mit dem Ort, der sie verwaltet",
 		"noGroupsYet":          "Noch keine Gruppen. Über Teilen an einem Ort kannst du eine erstellen.",
 		"managedByOwnersShort": "den Eigentümern",
 		"allLinks":             "Alle Einladungslinks",
-		"allLinksLine":         "Alle offenen Einladungslinks in diesem Pi, nach Ort",
+		"allLinksLine":         "Alle offenen Einladungslinks in diesem Piggy, nach Ort",
 		"noLinksYet":           "Keine offenen Einladungslinks.",
 		"allPeople":            "Alle Personen",
-		"allPeopleLine":        "Alle Personen in diesem Pi mit den Orten, an denen sie eine Rolle haben",
+		"allPeopleLine":        "Alle Personen in diesem Piggy mit den Orten, an denen sie eine Rolle haben",
 		"noPeopleYet":          "Bisher nur die Eigentümer.",
 		"noRoles":              "Keine Rollen",
 		"rolesCount": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
@@ -466,7 +466,7 @@ var catalogThingsPage = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.things.page.removeFromPlaceText: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Entfernt die Rolle dort; %s bleibt in diesem Pi mit den Rechten an anderen Orten.", argStr(args, 0)), nil
+			return fmt.Sprintf("Entfernt die Rolle dort; %s bleibt in diesem Piggy mit den Rechten an anderen Orten.", argStr(args, 0)), nil
 		}),
 		"endSignIns": "Anmeldungen beenden",
 		"endSignInsTitle": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
@@ -479,15 +479,15 @@ var catalogThingsPage = surfaces.Translation{
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.things.page.endSignInsText: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("Jedes als %s angemeldete Gerät wird sofort abgemeldet. Die Person bleibt in diesem Pi und kann sich über einen Einladungslink erneut anmelden.", argStr(args, 0)), nil
+			return fmt.Sprintf("Jedes als %s angemeldete Gerät wird sofort abgemeldet. Die Person bleibt in diesem Piggy und kann sich über einen Einladungslink erneut anmelden.", argStr(args, 0)), nil
 		}),
 		"endSignInsAct": "Anmeldungen beenden",
-		"removeFromPi":  "Aus diesem Pi entfernen",
+		"removeFromPi":  "Aus diesem Piggy entfernen",
 		"removeFromPiTitle": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("pi.things.page.removeFromPiTitle: expected 1 args, got %d", len(args))
 			}
-			return fmt.Sprintf("%s aus diesem Pi entfernen?", argStr(args, 0)), nil
+			return fmt.Sprintf("%s aus diesem Piggy entfernen?", argStr(args, 0)), nil
 		}),
 		"removeFromPiText": surfaces.MessageFunc(func(lang *surfaces.Language, args ...any) (string, error) {
 			if len(args) < 1 {
@@ -622,8 +622,8 @@ var catalogThingsPage = surfaces.Translation{
 				return "", fmt.Errorf("pi.things.page.deleteGroupText: expected 2 args, got %d", len(args))
 			}
 			return fmt.Sprintf("%s Die Rollen und offenen Einladungslinks von %s entfallen. Das lässt sich nicht rückgängig machen.", ternaryCount(argInt(args, 1) == 0, func() string { return fmt.Sprintf("Niemand ist in %s.", argStr(args, 0)) }, func() string {
-				return ternaryCount(argInt(args, 1) == 1, func() string { return "Das Mitglied bleibt in diesem Pi und verlässt die Gruppe." }, func() string {
-					return fmt.Sprintf("Die %s Mitglieder bleiben in diesem Pi und verlassen die Gruppe.", argNumStr(args, 1))
+				return ternaryCount(argInt(args, 1) == 1, func() string { return "Das Mitglied bleibt in diesem Piggy und verlässt die Gruppe." }, func() string {
+					return fmt.Sprintf("Die %s Mitglieder bleiben in diesem Piggy und verlassen die Gruppe.", argNumStr(args, 1))
 				})
 			}), argStr(args, 0)), nil
 		}),

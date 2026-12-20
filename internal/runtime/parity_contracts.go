@@ -109,6 +109,8 @@ type ManagedThingRow struct {
 type ManagedThingsSnapshot struct {
 	Workspace   string            `json:"workspace"`
 	Name        string            `json:"name"`
+	Parent      string            `json:"parent,omitempty"`
+	ParentName  string            `json:"parentName,omitempty"`
 	ShowsThings bool              `json:"showsThings"`
 	CanHide     bool              `json:"canHide"`
 	CanManage   bool              `json:"canManage"`
@@ -194,9 +196,17 @@ func (r *Runtime) ListManagedThings(caller things.Caller, workspaceID string) (M
 			here = append(here, row)
 		}
 	}
+	parentName := ""
+	if wsInfo.Parent != "" {
+		if pInfo, err := w.WorkspaceInfo(caller, wsInfo.Parent); err == nil && pInfo != nil {
+			parentName = pInfo.Name
+		}
+	}
 	return ManagedThingsSnapshot{
 		Workspace:   wsID,
 		Name:        wsInfo.Name,
+		Parent:      wsInfo.Parent,
+		ParentName:  parentName,
 		ShowsThings: wsInfo.ShowsThings,
 		CanHide:     canHide,
 		CanManage:   canManage,

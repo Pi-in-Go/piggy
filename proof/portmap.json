@@ -1144,8 +1144,23 @@
     },
     {
       "id": "apps/p4/plugins/chrome/app-switcher.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/app-switcher.ts",
+          "symbol": "app-switcher"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/app-tiles.tsx",
@@ -1181,13 +1196,43 @@
     },
     {
       "id": "apps/p4/plugins/chrome/chrome-menu.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/chrome-menu.ts",
+          "symbol": "chrome-menu"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/compact-tip.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/compact-tip.ts",
+          "symbol": "compact-tip"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/connection.tsx",
@@ -1223,8 +1268,23 @@
     },
     {
       "id": "apps/p4/plugins/chrome/corner-button.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/corner-button.ts",
+          "symbol": "corner-button"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/entry-positions.ts",
@@ -1276,8 +1336,23 @@
     },
     {
       "id": "apps/p4/plugins/chrome/hold-boundary.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/hold-boundary.ts",
+          "symbol": "hold-boundary"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/language-preference.ts",
@@ -1306,7 +1381,7 @@
     {
       "id": "apps/p4/plugins/chrome/language.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/server/prompt_sources_preferences.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/language.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go, internal/server/prompt_sources_preferences.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/chrome/me-page.tsx",
@@ -1350,18 +1425,48 @@
     },
     {
       "id": "apps/p4/plugins/chrome/page-sheets.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/page-sheets.ts",
+          "symbol": "page-sheets"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/person-initial.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/person-initial.ts",
+          "symbol": "person-initial"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/phone-bar.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/phone-bar.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/chrome/plugin.ts",
@@ -1398,7 +1503,7 @@
     {
       "id": "apps/p4/plugins/chrome/plugins-page.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/plugins-page.ts, internal/runtime/p4_gui_chrome_shell.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/chrome/preferences.ts",
@@ -1522,23 +1627,83 @@
     },
     {
       "id": "apps/p4/plugins/chrome/target-title.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/target-title.ts",
+          "symbol": "target-title"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/text-size.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/text-size.ts",
+          "symbol": "text-size"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/theme.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/theme.ts",
+          "symbol": "theme"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/top-bar-slot.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/top-bar-slot.ts",
+          "symbol": "top-bar-slot"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/chrome/top-bar.tsx",
@@ -1575,7 +1740,7 @@
     {
       "id": "apps/p4/plugins/chrome/web.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/web.ts, internal/runtime/p4_gui_chrome_shell.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/app-frame.tsx",
@@ -1660,7 +1825,7 @@
     {
       "id": "apps/p4/plugins/coding/coding-app.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/coding/coding-app.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/contract.ts",
@@ -1749,13 +1914,43 @@
     },
     {
       "id": "apps/p4/plugins/coding/focus-header.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/focus-header.ts",
+          "symbol": "focus-header"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/main-header.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/main-header.ts",
+          "symbol": "main-header"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/mark-read.ts",
@@ -1823,8 +2018,23 @@
     },
     {
       "id": "apps/p4/plugins/coding/place-picker.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/place-picker.ts",
+          "symbol": "place-picker"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/plugin.ts",
@@ -1917,22 +2127,67 @@
     {
       "id": "apps/p4/plugins/coding/rail-data.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/coding/rail-data.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/rail-dialogs.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-dialogs.ts",
+          "symbol": "rail-dialogs"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-foot.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-foot.ts",
+          "symbol": "rail-foot"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-menu.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-menu.ts",
+          "symbol": "rail-menu"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-model.ts",
@@ -1952,13 +2207,75 @@
     },
     {
       "id": "apps/p4/plugins/coding/rail-row-view.tsx",
-      "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-row-view.ts",
+          "symbol": "rail-row-view"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        },
+        {
+          "file": "internal/runtime/plugins_p4.go",
+          "symbol": "CoreP4PluginSpec"
+        },
+        {
+          "file": "internal/runtime/web_entry.go",
+          "symbol": "webBaseFiles"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestDurableConversationRenameDeleteAndExport"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-sections.tsx",
-      "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-sections.ts",
+          "symbol": "rail-sections"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        },
+        {
+          "file": "internal/runtime/plugins_p4.go",
+          "symbol": "CoreP4PluginSpec"
+        },
+        {
+          "file": "internal/runtime/web_entry.go",
+          "symbol": "webBaseFiles"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestDurableConversationRenameDeleteAndExport"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-swipe.ts",
@@ -1994,8 +2311,39 @@
     },
     {
       "id": "apps/p4/plugins/coding/rail-view.tsx",
-      "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/rail-view.ts",
+          "symbol": "rail-view"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        },
+        {
+          "file": "internal/runtime/plugins_p4.go",
+          "symbol": "CoreP4PluginSpec"
+        },
+        {
+          "file": "internal/runtime/web_entry.go",
+          "symbol": "webBaseFiles"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestDurableConversationRenameDeleteAndExport"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/rail-width.ts",
@@ -2056,7 +2404,7 @@
     {
       "id": "apps/p4/plugins/coding/session-area.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/coding/session-area.ts, internal/runtime/p4_gui_coding.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/session-frame.tsx",
@@ -2092,8 +2440,23 @@
     },
     {
       "id": "apps/p4/plugins/coding/session-here.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/session-here.ts",
+          "symbol": "session-here"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/session-parts.ts",
@@ -2113,13 +2476,43 @@
     },
     {
       "id": "apps/p4/plugins/coding/session-rows.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/session-rows.ts",
+          "symbol": "session-rows"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/session-strip.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/session-strip.ts",
+          "symbol": "session-strip"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/session-things-rows.ts",
@@ -2139,18 +2532,64 @@
     },
     {
       "id": "apps/p4/plugins/coding/session-things.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/session-things.ts",
+          "symbol": "session-things"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/settings-route.tsx",
-      "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/coding/settings-route.ts",
+          "symbol": "settings-route"
+        },
+        {
+          "file": "internal/runtime/p4_gui_coding.go",
+          "symbol": "p4GUICodingFS"
+        },
+        {
+          "file": "internal/runtime/plugins_p4.go",
+          "symbol": "CoreP4PluginSpec"
+        },
+        {
+          "file": "internal/runtime/web_entry.go",
+          "symbol": "webBaseFiles"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableOpsAndRestartPersistence"
+        },
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestDurableConversationRenameDeleteAndExport"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/coding/start-composer.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/coding/start-composer.ts, internal/runtime/p4_gui_coding.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/start.tsx",
@@ -2211,7 +2650,7 @@
     {
       "id": "apps/p4/plugins/coding/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/coding/web.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/coding/worker.ts",
@@ -2774,13 +3213,43 @@
     },
     {
       "id": "apps/p4/plugins/files/answer.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/answer.ts",
+          "symbol": "answer"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/attach.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/attach.ts",
+          "symbol": "attach"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/attachments.ts",
@@ -2856,8 +3325,23 @@
     },
     {
       "id": "apps/p4/plugins/files/crumbs.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/crumbs.ts",
+          "symbol": "crumbs"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/dotted.ts",
@@ -2966,7 +3450,7 @@
     {
       "id": "apps/p4/plugins/files/file-mention-web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/file-mention.ts",
@@ -3010,8 +3494,23 @@
     },
     {
       "id": "apps/p4/plugins/files/file-pane.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/file_view.ts",
+          "symbol": "file-pane"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/file-path.ts",
@@ -3032,7 +3531,7 @@
     {
       "id": "apps/p4/plugins/files/file-preview.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/server/files_download.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/file_view.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/files_download.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/file-source.ts",
@@ -3085,7 +3584,7 @@
     {
       "id": "apps/p4/plugins/files/file-view.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/file_view.ts, internal/runtime/p4_gui_files_prompt.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/files-object.ts",
@@ -3105,18 +3604,63 @@
     },
     {
       "id": "apps/p4/plugins/files/files-pane.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/files_browser.ts",
+          "symbol": "files-pane"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/files-rows.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/files_browser.ts",
+          "symbol": "files-rows"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/files-tree.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/files_browser.ts",
+          "symbol": "files-tree"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/folders.ts",
@@ -3153,7 +3697,7 @@
     {
       "id": "apps/p4/plugins/files/media-viewer.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/server/files_download.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/files_download.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/messages.ts",
@@ -3190,17 +3734,32 @@
     {
       "id": "apps/p4/plugins/files/page-viewer.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/pdf-viewer.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/picker.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/files_browser.ts",
+          "symbol": "picker"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/picture-viewer.tsx",
@@ -3405,7 +3964,7 @@
     {
       "id": "apps/p4/plugins/files/text-viewer.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/server/server.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/server.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/transfer.ts",
@@ -3425,8 +3984,23 @@
     },
     {
       "id": "apps/p4/plugins/files/upload-card.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/upload_card.ts",
+          "symbol": "upload-card"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/files/upload.ts",
@@ -3503,7 +4077,7 @@
     {
       "id": "apps/p4/plugins/files/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/files/worker.ts",
@@ -4824,7 +5398,7 @@
     {
       "id": "apps/p4/plugins/layout/pane-splits.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/pane-splits.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/layout/plugin.ts",
@@ -4885,7 +5459,7 @@
     {
       "id": "apps/p4/plugins/layout/web.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/web.ts, internal/runtime/p4_gui_chrome_shell.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/login-import/contract.ts",
@@ -5762,7 +6336,7 @@
     {
       "id": "apps/p4/plugins/mentions/party-web.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4_gui_files_prompt.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/mentions/party.ts",
@@ -5903,7 +6477,7 @@
     {
       "id": "apps/p4/plugins/mentions/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/mentions/worker.ts",
@@ -6282,8 +6856,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/agents-files-form.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "agents-files-form"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/agents-files-found.ts",
@@ -6359,8 +6948,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/composer-place.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "composer-place"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/contract.ts",
@@ -6428,8 +7032,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/instructions-settings.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "instructions-settings"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/listed-location.ts",
@@ -6529,8 +7148,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/place-location.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "place-location"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/plugin.ts",
@@ -6631,7 +7265,7 @@
     {
       "id": "apps/p4/plugins/prompt/skill-mention-web.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/prompt/skill-mention.ts",
@@ -6651,8 +7285,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/skills-form.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "skills-form"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/skills-found.ts",
@@ -6760,8 +7409,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/switches-form.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "switches-form"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/switches-store.ts",
@@ -6797,8 +7461,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/template-completion.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "template-completion"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/template-file.ts",
@@ -6834,8 +7513,23 @@
     },
     {
       "id": "apps/p4/plugins/prompt/templates-form.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/files_prompt/prompt_forms.ts",
+          "symbol": "templates-form"
+        },
+        {
+          "file": "internal/runtime/p4_gui_files_prompt.go",
+          "symbol": "p4GUIFilesPromptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/prompt/templates-found.ts",
@@ -6896,7 +7590,7 @@
     {
       "id": "apps/p4/plugins/prompt/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/prompt/worker.ts",
@@ -10477,8 +11171,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/empty-pane.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/empty-pane.ts",
+          "symbol": "empty-pane"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/ghostty-module.ts",
@@ -10537,8 +11246,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/key-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/key-row.ts",
+          "symbol": "key-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/keyboard-input.ts",
@@ -10630,8 +11354,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/machine-terminals-part.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/machine-terminals-part.ts",
+          "symbol": "machine-terminals-part"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/machine-terminals.ts",
@@ -10667,8 +11406,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/new-terminal.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/new-terminal.ts",
+          "symbol": "new-terminal"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/output-pump.ts",
@@ -10736,8 +11490,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/pane-button.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/pane-button.ts",
+          "symbol": "pane-button"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/pane-controls.ts",
@@ -10970,18 +11739,63 @@
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-footer.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/terminal-footer.ts",
+          "symbol": "terminal-footer"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-list.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/terminal-list.ts",
+          "symbol": "terminal-list"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-mark.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/terminal-mark.ts",
+          "symbol": "terminal-mark"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-palette.ts",
@@ -11033,8 +11847,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-switcher.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/terminal-switcher.ts",
+          "symbol": "terminal-switcher"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/terminal-theme.ts",
@@ -11044,7 +11873,7 @@
     {
       "id": "apps/p4/plugins/terminals/terminal-view.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/terminals_ui/terminal-view.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/terminals/terminals-object.ts",
@@ -11065,7 +11894,7 @@
     {
       "id": "apps/p4/plugins/terminals/terminals-pane.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go, skins/dsh/terminal.ts, skins/hermes/terminal.ts, skins/opencode/terminal.ts; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/terminals_ui/terminals-pane.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go, skins/dsh/terminal.ts, skins/hermes/terminal.ts, skins/opencode/terminal.ts; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/terminals/tool-answers.ts",
@@ -11085,8 +11914,23 @@
     },
     {
       "id": "apps/p4/plugins/terminals/tool-cards.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/terminals_ui/tool-cards.ts",
+          "symbol": "tool-cards"
+        },
+        {
+          "file": "internal/runtime/p4_gui_terminals_ui.go",
+          "symbol": "p4GUITerminalsUIFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/terminals/tool-names.ts",
@@ -11227,7 +12071,7 @@
     {
       "id": "apps/p4/plugins/terminals/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4_ops.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/terminals_ui/web.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/terminals/worker.ts",
@@ -11311,8 +12155,23 @@
     },
     {
       "id": "apps/p4/plugins/things/app-cannot-show.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/boundaries.ts",
+          "symbol": "app-cannot-show"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/contract.ts",
@@ -11405,7 +12264,7 @@
     {
       "id": "apps/p4/plugins/things/hosted-view.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/things/invite-dialog.tsx",
@@ -11449,8 +12308,23 @@
     },
     {
       "id": "apps/p4/plugins/things/link-rows.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/sheets-and-links.ts",
+          "symbol": "link-rows"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/make-group.tsx",
@@ -11566,8 +12440,23 @@
     },
     {
       "id": "apps/p4/plugins/things/offers-hold.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/sheets-and-links.ts",
+          "symbol": "offers-hold"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/opens-with-choice.tsx",
@@ -11604,7 +12493,7 @@
     {
       "id": "apps/p4/plugins/things/page-view.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/things/party-label.ts",
@@ -11688,13 +12577,43 @@
     },
     {
       "id": "apps/p4/plugins/things/person-manage.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/people.ts",
+          "symbol": "person-manage"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/person-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/people.ts",
+          "symbol": "person-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/person-view.tsx",
@@ -11714,18 +12633,63 @@
     },
     {
       "id": "apps/p4/plugins/things/pi-overviews.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/people.ts",
+          "symbol": "pi-overviews"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/pick-sheet.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/picker-shell.ts",
+          "symbol": "pick-sheet"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/picker-shell.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/picker-shell.ts",
+          "symbol": "picker-shell"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/plugin.ts",
@@ -11753,28 +12717,88 @@
     },
     {
       "id": "apps/p4/plugins/things/private-choice.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/privacy-share.ts",
+          "symbol": "private-choice"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/private-switch.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/things/privacy-share.ts, internal/runtime/p4_gui_things.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/things/row-sheet.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/row-sheet.ts",
+          "symbol": "row-sheet"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/rows.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/rows.ts",
+          "symbol": "rows"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/settings-up.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/boundaries.ts",
+          "symbol": "settings-up"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/settings-view.tsx",
@@ -11858,8 +12882,23 @@
     },
     {
       "id": "apps/p4/plugins/things/share-why.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/privacy-share.ts",
+          "symbol": "share-why"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/share.ts",
@@ -11895,8 +12934,23 @@
     },
     {
       "id": "apps/p4/plugins/things/thing-row-sheet.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/row-sheet.ts",
+          "symbol": "thing-row-sheet"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/thing-settings.tsx",
@@ -11924,23 +12978,68 @@
     },
     {
       "id": "apps/p4/plugins/things/thing-title.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/title-row.ts",
+          "symbol": "thing-title"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/title-in-place.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/title-row.ts",
+          "symbol": "title-in-place"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/title-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/things/title-row.ts",
+          "symbol": "title-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_things.go",
+          "symbol": "p4GUIThingsFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/things/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/things/panel.ts, internal/runtime/p4gui/things/web.ts, internal/runtime/p4_gui_things.go, internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/things/workspace-settings.tsx",
@@ -12146,13 +13245,43 @@
     },
     {
       "id": "apps/p4/plugins/transcript/answer-chips.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/answer-chips.ts",
+          "symbol": "answer-chips"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/answer-markdown.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/answer-markdown.ts",
+          "symbol": "answer-markdown"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/answer-mentions.ts",
@@ -12188,18 +13317,63 @@
     },
     {
       "id": "apps/p4/plugins/transcript/attach-drop.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/attach-drop.ts",
+          "symbol": "attach-drop"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/attachers.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/attachers.ts",
+          "symbol": "attachers"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/call-words.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/call-words.ts",
+          "symbol": "call-words"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/cards.ts",
@@ -12267,8 +13441,23 @@
     },
     {
       "id": "apps/p4/plugins/transcript/composer-buttons.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/composer-buttons.ts",
+          "symbol": "composer-buttons"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/composer-parts.ts",
@@ -12381,8 +13570,23 @@
     },
     {
       "id": "apps/p4/plugins/transcript/detail-picker.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/detail-picker.ts",
+          "symbol": "detail-picker"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/detail.ts",
@@ -12418,8 +13622,23 @@
     },
     {
       "id": "apps/p4/plugins/transcript/figures.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/figures.ts",
+          "symbol": "figures"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/in-place.ts",
@@ -12968,32 +14187,107 @@
     {
       "id": "apps/p4/plugins/transcript/rows/marker-row.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/rows/marker-row.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/transcript/rows/nested-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/rows/nested-row.ts",
+          "symbol": "nested-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/rows/results-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/rows/results-row.ts",
+          "symbol": "results-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/rows/row-view.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/rows/row-view.ts",
+          "symbol": "row-view"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/rows/step-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/rows/step-row.ts",
+          "symbol": "step-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/rows/thought-row.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/rows/thought-row.ts",
+          "symbol": "thought-row"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/rows/user-row.tsx",
@@ -13013,13 +14307,43 @@
     },
     {
       "id": "apps/p4/plugins/transcript/script-detail.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/script-detail.ts",
+          "symbol": "script-detail"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/send-menu.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/send-menu.ts",
+          "symbol": "send-menu"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/senders.ts",
@@ -13072,7 +14396,7 @@
     {
       "id": "apps/p4/plugins/transcript/session-composer.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/session-composer.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/transcript/session-parts.ts",
@@ -13093,7 +14417,7 @@
     {
       "id": "apps/p4/plugins/transcript/session-view.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/session-view.ts, internal/runtime/p4_gui_transcript.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/transcript/shown.ts",
@@ -13122,7 +14446,7 @@
     {
       "id": "apps/p4/plugins/transcript/stand-ins/timeline.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/stand-ins/timeline.ts, internal/runtime/p4_gui_transcript.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/transcript/steps-route.ts",
@@ -13158,8 +14482,23 @@
     },
     {
       "id": "apps/p4/plugins/transcript/steps-view.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/steps-view.ts",
+          "symbol": "steps-view"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/streaming-steps.ts",
@@ -13240,8 +14579,23 @@
     },
     {
       "id": "apps/p4/plugins/transcript/upload-notices.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/transcript/upload-notices.ts",
+          "symbol": "upload-notices"
+        },
+        {
+          "file": "internal/runtime/p4_gui_transcript.go",
+          "symbol": "p4GUITranscriptFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/plugins/transcript/uploads.ts",
@@ -13262,12 +14616,12 @@
     {
       "id": "apps/p4/plugins/transcript/web.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/web.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/transcript/written-in.tsx",
       "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "why": "Partially ported in internal/runtime/p4gui/transcript/written-in.ts, internal/runtime/p4_gui_transcript.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/plugins/translations-de/catalogs.ts",
@@ -14261,8 +15615,27 @@
     },
     {
       "id": "apps/p4/src/api/v1/testing/places/web.tsx",
-      "status": "GAP",
-      "why": "Not yet ported from upstream apps/p4."
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/places.ts",
+          "symbol": "web"
+        },
+        {
+          "file": "internal/runtime/p4gui/chrome_shell/web.ts",
+          "symbol": "web"
+        },
+        {
+          "file": "internal/runtime/p4_gui_chrome_shell.go",
+          "symbol": "p4GUIChromeShellFS"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "internal/runtime/durable_engine_test.go",
+          "symbol": "TestRuntimeDurableHistoryForkAndRecovery"
+        }
+      ]
     },
     {
       "id": "apps/p4/src/api/v1/testing/places/worker.ts",
@@ -17553,12 +18926,12 @@
     {
       "id": "apps/p4/src/web/page.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/runtime/web_entry.go, internal/server/server.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/page.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go, internal/server/server.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/src/web/signed-out.tsx",
       "status": "GAP",
-      "why": "Partially ported in internal/signin/link_page.go, internal/runtime/plugins_p4_workspace.go; see docs/parity/inventory/ for remaining scope."
+      "why": "Partially ported in internal/runtime/p4gui/chrome_shell/signed-out.ts, internal/runtime/p4_gui_chrome_shell.go, internal/signin/link_page.go, internal/runtime/plugins_p4_workspace.go; see docs/parity/inventory/ for remaining scope."
     },
     {
       "id": "apps/p4/src/web/too-old.tsx",

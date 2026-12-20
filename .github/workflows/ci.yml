@@ -209,6 +209,9 @@ jobs:
       - name: Test terminal browser helpers
         run: node --test internal/server/testdata/terminal-*.test.mjs
 
+      - name: Run Piggy GUI component DOM suites
+        run: bun test internal/runtime/p4gui/
+
       - name: Syntax-check browser E2E scripts
         run: |
           node --check internal/server/testdata/move_drag_transcript_e2e.mjs

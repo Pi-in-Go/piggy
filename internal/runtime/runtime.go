@@ -393,6 +393,9 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 	if err := SeedOpsP4Plugins(builtinDir); err != nil {
 		return nil, fmt.Errorf("seed ops p4 plugins: %w", err)
 	}
+	if err := SeedP4GUIPlugins(builtinDir); err != nil {
+		return nil, fmt.Errorf("seed p4 gui plugins: %w", err)
+	}
 	minimal := opts.Minimal
 	if !minimal {
 		if v := strings.TrimSpace(os.Getenv("PIGGY_MINIMAL")); v == "1" || strings.EqualFold(v, "true") {

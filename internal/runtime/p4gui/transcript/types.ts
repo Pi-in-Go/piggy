@@ -1,0 +1,490 @@
+// Shared types, formatters, and English message catalog for @piggy/gui-transcript.
+// Pure TypeScript with zero React dependencies and strict #30 CSP compliance.
+
+export type DetailLevel = 1 | 2 | 3 | 4;
+
+export type WhenBusy = "steer" | "followUp";
+
+export type CallStatus = "pending" | "running" | "done" | "error" | "interrupted" | "cancelled";
+
+export type MarkerKind = "compacted" | "handoff" | "reset" | "stopped";
+
+export type LabelKind =
+	| "command"
+	| "search"
+	| "read"
+	| "edit"
+	| "script"
+	| "agent"
+	| "file"
+	| "tool";
+
+export interface CallLabel {
+	readonly kind: LabelKind;
+	readonly verb: string;
+	readonly object?: string;
+	readonly extra?: string;
+}
+
+export interface NestedCall {
+	readonly toolCall: string;
+	readonly name: string;
+	readonly args?: string | Record<string, unknown>;
+	readonly output?: string;
+	readonly error?: string;
+	readonly status: CallStatus;
+	readonly images?: readonly TranscriptImage[];
+}
+
+export interface TranscriptImage {
+	readonly src: string;
+	readonly alt?: string;
+	readonly mime?: string;
+}
+
+export interface ToolCall {
+	readonly toolCall: string;
+	readonly name: string;
+	readonly args?: string | Record<string, unknown>;
+	readonly output?: string;
+	readonly error?: string;
+	readonly status: CallStatus;
+	readonly calls?: readonly NestedCall[];
+	readonly images?: readonly TranscriptImage[];
+	readonly kind?: "call" | "result";
+}
+
+export interface CallRef {
+	readonly toolCall: string;
+	readonly name: string;
+	readonly kind: "call" | "result";
+	readonly args?: string | Record<string, unknown>;
+	readonly output?: string;
+	readonly error?: string;
+	readonly status?: CallStatus;
+	readonly calls?: readonly NestedCall[];
+	readonly images?: readonly TranscriptImage[];
+}
+
+export interface ToolCardSpec {
+	readonly tool: string;
+	readonly describe?: (call: ToolCall | NestedCall) => {
+		readonly label?: CallLabel;
+		readonly description?: string;
+	};
+	readonly failure?: (call: ToolCall | NestedCall) => string | undefined;
+	readonly renderInput?: (el: HTMLElement, call: ToolCall | NestedCall) => void | (() => void);
+	readonly renderDetail?: (el: HTMLElement, call: ToolCall | NestedCall) => void | (() => void);
+	readonly renderResult?: (el: HTMLElement, call: ToolCall | NestedCall, inline: boolean) => void | (() => void);
+}
+
+export interface UsageCost {
+	readonly input: number;
+	readonly output: number;
+	readonly cacheRead: number;
+	readonly cacheWrite: number;
+	readonly total: number;
+}
+
+export interface Usage {
+	readonly input: number;
+	readonly output: number;
+	readonly cacheRead: number;
+	readonly cacheWrite: number;
+	readonly cost: UsageCost;
+}
+
+export interface UsageLedger {
+	readonly models: Readonly<Record<string, Usage>>;
+	readonly tools: Readonly<Record<string, Usage>>;
+}
+
+export interface MentionTarget {
+	readonly id: string;
+	readonly label: string;
+	readonly type: string;
+	readonly subject: string;
+	readonly warning?: string;
+}
+
+export interface PathMentionLookup {
+	follow(path: string, changed: () => void): () => void;
+	found(path: string): MentionTarget | undefined;
+}
+
+export interface AnswerMentionsContext {
+	readonly where: string;
+	readonly labels: ReadonlyMap<string, MentionTarget>;
+	readonly paths?: PathMentionLookup;
+	readonly onOpenMention?: (target: MentionTarget) => void;
+}
+
+export interface AttachmentItem {
+	readonly id: string;
+	readonly name: string;
+	readonly size: number;
+	readonly mime?: string;
+	readonly path?: string;
+	readonly status: "uploading" | "ready" | "failed";
+	readonly error?: string;
+	readonly progress?: number;
+}
+
+export interface UploadFailure {
+	readonly id?: string;
+	readonly name: string;
+	readonly why: string;
+}
+
+export interface UploadNoticeState {
+	readonly failed: readonly UploadFailure[];
+	readonly leftOut: readonly string[];
+}
+
+export interface QuotePayload {
+	readonly messageId?: string;
+	readonly text: string;
+}
+
+export interface TranscriptEntry {
+	readonly id: string;
+	readonly role: "user" | "assistant" | "tool" | "system";
+	readonly text: string;
+	readonly thinking?: string;
+	readonly senderName?: string;
+	readonly timestamp?: number;
+	readonly answeredAt?: number;
+	readonly error?: string;
+	readonly stopReason?: string;
+	readonly usage?: Usage;
+	readonly calls?: readonly CallRef[];
+	readonly images?: readonly TranscriptImage[];
+	readonly kind?: string;
+	readonly meta?: Record<string, unknown>;
+}
+
+export interface QueuedItem {
+	readonly id: string;
+	readonly text: string;
+	readonly mode: WhenBusy;
+}
+
+export type AnyRow =
+	| { readonly kind: "edge"; readonly key: string }
+	| { readonly kind: "gap"; readonly key: string; readonly count: number; readonly onLoad?: () => void }
+	| { readonly kind: "user"; readonly key: string; readonly entry: TranscriptEntry }
+	| { readonly kind: "answer"; readonly key: string; readonly entry: TranscriptEntry; readonly final: boolean; readonly alone: boolean }
+	| { readonly kind: "activity"; readonly key: string; readonly steps: readonly StepItem[]; readonly state: "running" | "done" | "error"; readonly elapsedSec?: number; readonly answeredAt?: number }
+	| { readonly kind: "working"; readonly key: string; readonly state: "running" | "thinking"; readonly after?: boolean }
+	| { readonly kind: "call"; readonly key: string; readonly call: CallRef }
+	| { readonly kind: "step"; readonly key: string; readonly call: CallRef }
+	| { readonly kind: "thought"; readonly key: string; readonly entry: TranscriptEntry; readonly open: boolean; readonly streaming?: boolean; readonly answeredAt?: number }
+	| { readonly kind: "results"; readonly key: string; readonly calls: readonly CallRef[]; readonly placed: "inline" | "after" }
+	| { readonly kind: "nested"; readonly key: string; readonly call: CallRef; readonly toolCall: string }
+	| { readonly kind: "live-nested"; readonly key: string; readonly parent: string; readonly nested: NestedCall }
+	| { readonly kind: "entry"; readonly key: string; readonly entry: TranscriptEntry }
+	| { readonly kind: "marker"; readonly key: string; readonly marks: MarkerKind; readonly active?: boolean }
+	| { readonly kind: "failed"; readonly key: string; readonly entry: TranscriptEntry }
+	| { readonly kind: "streaming"; readonly key: string; readonly text: string; readonly alone: boolean }
+	| { readonly kind: "queued"; readonly key: string; readonly item: QueuedItem; readonly onEdit?: (item: QueuedItem) => void; readonly onCancel?: (item: QueuedItem) => void }
+	| { readonly kind: "compacting"; readonly key: string }
+	| { readonly kind: "run-failed"; readonly key: string; readonly message?: string };
+
+export type StepItem =
+	| { readonly kind: "call"; readonly id: string; readonly call: ToolCall }
+	| { readonly kind: "thought"; readonly id: string; readonly text: string; readonly streaming?: boolean }
+	| { readonly kind: "note"; readonly id: string; readonly text: string };
+
+export interface StepsSpot {
+	readonly conversation: string;
+	readonly run: string;
+	readonly step?: string;
+}
+
+export interface ComposerPartButton {
+	readonly part: string;
+	readonly slot: "controls" | "footer";
+	readonly label: string;
+	readonly render: (el: HTMLElement, props: ComposerButtonProps) => void | (() => void);
+}
+
+export interface ComposerButtonProps {
+	readonly where: string;
+	readonly insert: (value: string) => void;
+	readonly focus: () => void;
+}
+
+export interface AttachHandler {
+	readonly attach: (files: File[]) => void | Promise<void>;
+	readonly accepts?: (file: File) => boolean;
+}
+
+export interface TranscriptContextValue {
+	readonly session: string;
+	readonly conversation: string;
+	readonly detail: DetailLevel;
+	readonly busy: boolean;
+	readonly mentions?: AnswerMentionsContext;
+	readonly toolCards?: ReadonlyMap<string, ToolCardSpec>;
+	readonly entryRenderers?: ReadonlyMap<string, (el: HTMLElement, entry: TranscriptEntry) => void>;
+	readonly showingRun?: string;
+	readonly onOpenSteps?: (spot: StepsSpot) => void;
+	readonly onShown?: (answeredAt: number) => void;
+	readonly onQuote?: (quote: QuotePayload) => void;
+	readonly onCopy?: (text: string) => void;
+}
+
+export const ATTACH_MAX = 25 * 1024 * 1024;
+export const CODEMODE_TOOL = "codemode";
+export const DETAIL_LEVELS: readonly DetailLevel[] = [1, 2, 3, 4];
+
+function sentence(why: string): string {
+	const trimmed = why.trim();
+	if (!trimmed) return "unknown error.";
+	return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+export function formatTokens(count: number): string {
+	const abs = Math.abs(count);
+	if (abs >= 1_000_000) {
+		const v = count / 1_000_000;
+		return `${v >= 10 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")}M`;
+	}
+	if (abs >= 1_000) {
+		const v = count / 1_000;
+		return `${v >= 10 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")}K`;
+	}
+	return String(Math.round(count));
+}
+
+export function formatPercent(rate: number): string {
+	return `${Math.round(rate * 100)}%`;
+}
+
+export function formatWholeDollars(amount: number): string {
+	if (amount > 0 && amount < 1) return "<$1";
+	if (amount >= 1000) {
+		const v = amount / 1000;
+		return `$${v.toFixed(1).replace(/\.0$/, "")}K`;
+	}
+	return `$${Math.round(amount)}`;
+}
+
+export function formatExactDollars(amount: number): string {
+	if (amount === 0) return "$0.00";
+	if (amount >= 1) return `$${amount.toFixed(2)}`;
+	return `$${amount.toPrecision(2)}`;
+}
+
+export function formatElapsed(seconds: number): string {
+	const s = Math.max(0, Math.round(seconds));
+	if (s < 60) return `${s}s`;
+	return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+export function formatClock(ts: number): string {
+	const d = new Date(ts);
+	if (Number.isNaN(d.getTime())) return "";
+	return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function formatFileSize(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+}
+
+export function detailLevelLabel(level: DetailLevel): string {
+	switch (level) {
+		case 1:
+			return "Answers only";
+		case 2:
+			return "Standard";
+		case 3:
+			return "With thinking";
+		case 4:
+			return "Every step";
+	}
+}
+
+export const msg = {
+	plugin: "Transcript",
+	sessionView: "Conversation",
+	denied: "You can't read this conversation.",
+	missing: "This conversation isn't here.",
+	loading: "Loading…",
+	loadingConversation: "Loading the conversation",
+	earlier: "Earlier messages",
+	loadingEarlier: "Loading earlier messages…",
+	start: "Start of conversation",
+	gap: "Load more",
+	toEnd: "Scroll to the end",
+	copyAnswer: "Copy answer",
+	copied: "Copied",
+	copy: "Copy",
+	thought: "Thought",
+	thinking: "Thinking…",
+	note: "Note",
+	compacted: "Context compacted",
+	handoff: "Context handed off",
+	reset: "New context",
+	compacting: "Compacting context…",
+	stopped: "Stopped",
+	answerFailed: "The answer failed",
+	runFailed: "The run ended without an answer",
+	working: "Working…",
+	statusRunning: "Running",
+	statusParked: "Waiting",
+	statusError: "Failed",
+	statusInterrupted: "Interrupted",
+	statusCancelled: "Cancelled",
+	arguments: "Arguments",
+	ranScript: "Ran a script",
+	runningScript: "Running a script",
+	script: "Script",
+	output: "Output",
+	stepsTitle: "Steps",
+	stepsEmpty: "Press a run of the agent's work in the transcript to see its steps.",
+	input: "Input",
+	error: "Error",
+	noOutput: "No output.",
+	runningNow: "Running…",
+	detail: "Transcript detail",
+	message: "Message",
+	placeholder: "Message the agent…",
+	placeholderTo: (name: string) => `Message ${name}…`,
+	restoresSubagent: "Sending restores this subagent",
+	send: "Send",
+	steer: "Steer",
+	queue: "Queue",
+	stop: "Stop",
+	close: "Close",
+	more: "More",
+	quote: "Quote",
+	quotedShort: "Quote:",
+	attach: "Attach files",
+	dropFiles: "Drop files to attach",
+	retry: "Retry",
+	noFigure: "–",
+	you: "You",
+	anAgent: "Agent",
+	queuedSteer: "Queued (steer)",
+	queuedFollowUp: "Queued (follow-up)",
+	editQueued: "Edit",
+	cancelQueued: "Cancel",
+	showMore: "Show more",
+	showLess: "Show less",
+	pickModel: "Pick a model",
+	stepsCount: (count: number) => (count === 1 ? "1 step" : `${count} steps`),
+	failures: (count: number) => (count === 1 ? "1 failed" : `${count} failed`),
+	scriptCalls: (count: number, failed: number) =>
+		`${count === 1 ? "1 call" : `${count} calls`}${failed === 0 ? "" : `, ${failed} failed`}`,
+	images: (count: number) => (count === 1 ? "Image" : "Images"),
+	uploading: (name: string) => `Uploading ${name}`,
+	uploadFailedTip: (why: string) => `Upload failed: ${why}`,
+	didntUpload: (failed: readonly UploadFailure[]) =>
+		failed.length === 1
+			? `${failed[0]?.name ?? "File"} didn't upload: ${sentence(failed[0]?.why ?? "")}`
+			: `${failed.length} files didn't upload: ${failed.map((f) => `${f.name} (${f.why})`).join(", ")}.`,
+	leftOut: (names: readonly string[], limit: string) =>
+		`${names.length === 1 ? "1 file wasn't" : `${names.length} files weren't`} attached: ${names
+			.map((name) => `${name} is larger than ${limit}`)
+			.join(", and ")}.`,
+	contextSize: (size: number | null) => `/${size === null ? "–" : formatTokens(size)}`,
+	contextFigureName: (used: number, size: number | null) =>
+		size === null
+			? `Context: ${formatTokens(used)} tokens`
+			: `Context: ${formatTokens(used)} of ${formatTokens(size)} tokens used`,
+	contextName: "Context",
+	contextShare: (share: number) => `${formatPercent(share)} used`,
+	contextUsed: "Used",
+	contextFree: "Free",
+	contextOf: (size: number) => `of ${formatTokens(size)}`,
+	cacheFigure: (rate: number | null) => `CH ${rate === null ? "–" : formatPercent(rate)}`,
+	cacheFigureName: (rate: number | null) =>
+		rate === null ? "Cache hit rate: no request yet" : `Cache hit rate: ${formatPercent(rate)}`,
+	cacheName: "Cache hit rate",
+	cacheTitle: "Cache hit rate, last request",
+	cacheRead: "From the cache",
+	cacheWritten: "Written to it",
+	cacheMissed: "Not cached",
+	cacheConversation: "This conversation",
+	costFigureName: (amount: number) => `Cost of this conversation: ${formatExactDollars(amount)}`,
+	costName: "Cost",
+	costTitle: "Cost, this conversation",
+	costInput: "Input",
+	costOutput: "Output",
+	costCacheRead: "Cache reads",
+	costCacheWrite: "Cache writes",
+	costLast: "Last answer",
+	modelRefused: (name: string, reason: string) => `${name} wasn't chosen: ${reason}`,
+};
+
+export function shortArgument(call: CallRef | ToolCall | NestedCall): string | undefined {
+	const raw = call.args;
+	if (!raw) return undefined;
+	if (typeof raw === "string") {
+		const trimmed = raw.trim();
+		if (!trimmed) return undefined;
+		if (trimmed.startsWith("{")) {
+			try {
+				const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+				return firstShortValue(parsed);
+			} catch {
+				return truncate(trimmed.split(/\r?\n/)[0] ?? trimmed, 60);
+			}
+		}
+		return truncate(trimmed.split(/\r?\n/)[0] ?? trimmed, 60);
+	}
+	return firstShortValue(raw);
+}
+
+function firstShortValue(obj: Record<string, unknown>): string | undefined {
+	for (const key of ["command", "cmd", "path", "file", "pattern", "query", "url", "name", "id"]) {
+		const v = obj[key];
+		if (typeof v === "string" && v.trim()) return truncate(v.trim().split(/\r?\n/)[0] ?? v.trim(), 60);
+	}
+	for (const v of Object.values(obj)) {
+		if (typeof v === "string" && v.trim()) return truncate(v.trim().split(/\r?\n/)[0] ?? v.trim(), 60);
+	}
+	return undefined;
+}
+
+export function truncate(text: string, max: number): string {
+	return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+}
+
+export function safeUrl(url: string): string | null {
+	const trimmed = url.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith("//")) return null;
+	if (trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../") || trimmed.startsWith("#")) {
+		return trimmed;
+	}
+	try {
+		const parsed = new URL(trimmed, "https://piggy.local");
+		if (parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "mailto:") {
+			return trimmed;
+		}
+		return null;
+	} catch {
+		return null;
+	}
+}
+
+export function copyText(text: string, onCopy?: (t: string) => void): void {
+	if (onCopy) {
+		onCopy(text);
+		return;
+	}
+	const nav = (globalThis as { navigator?: { clipboard?: { writeText?: (s: string) => Promise<void> } } }).navigator;
+	if (nav?.clipboard?.writeText) {
+		void nav.clipboard.writeText(text).catch(() => {});
+	}
+}
+
+export function pctBucket(ratio: number): string {
+	const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+	const step = Math.round(clamped * 20) * 5;
+	return String(step);
+}

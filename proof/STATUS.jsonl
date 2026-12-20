@@ -129,89 +129,89 @@
 {"id": "apps/p4/plugins/backup/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_ops.go"}
 {"id": "apps/p4/plugins/backup/worker.ts", "status": "ported", "piglet": "internal/backup/uploader.go"}
 {"id": "apps/p4/plugins/chrome/account-menu.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/chrome/app-switcher.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/app-switcher.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/app-switcher.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/app-tiles.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/chrome/chip-state.ts", "status": "ported", "piglet": "internal/chrome/chip_state.go"}
-{"id": "apps/p4/plugins/chrome/chrome-menu.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/compact-tip.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/chrome-menu.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/chrome-menu.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/compact-tip.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/compact-tip.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/connection.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/chrome/contract.web.ts", "status": "ported", "piglet": "internal/chrome/contract_web.go"}
-{"id": "apps/p4/plugins/chrome/corner-button.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/corner-button.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/corner-button.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/entry-positions.ts", "status": "ported", "piglet": "internal/chrome/entry_positions.go"}
 {"id": "apps/p4/plugins/chrome/entry-scroll.ts", "status": "ported", "piglet": "internal/chrome/entry_scroll.go"}
 {"id": "apps/p4/plugins/chrome/frame.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/chrome/hold-boundary.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/hold-boundary.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/hold-boundary.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/language-preference.ts", "status": "ported", "piglet": "internal/chrome/preferences.go, internal/server/prompt_sources_preferences.go"}
-{"id": "apps/p4/plugins/chrome/language.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/server/prompt_sources_preferences.go"}
+{"id": "apps/p4/plugins/chrome/language.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/language.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/chrome/me-page.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/people_whomay_signin.go"}
 {"id": "apps/p4/plugins/chrome/messages.ts", "status": "ported", "piglet": "internal/chrome/messages.go"}
-{"id": "apps/p4/plugins/chrome/page-sheets.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/person-initial.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/phone-bar.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/chrome/page-sheets.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/page-sheets.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/person-initial.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/person-initial.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/phone-bar.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/phone-bar.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/chrome/plugin.ts", "status": "ported", "piglet": "internal/chrome/plugin.go"}
 {"id": "apps/p4/plugins/chrome/plugins-chip.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/chrome/plugins-page.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/plugins-page.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/plugins-page.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/preferences.ts", "status": "ported", "piglet": "internal/chrome/preferences.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/chrome/restore.ts", "status": "ported", "piglet": "internal/chrome/restore.go"}
 {"id": "apps/p4/plugins/chrome/server.ts", "status": "ported", "piglet": "internal/chrome/server.go, internal/server/slice7_api.go"}
 {"id": "apps/p4/plugins/chrome/shown-page.ts", "status": "ported", "piglet": "internal/chrome/shown_page.go"}
 {"id": "apps/p4/plugins/chrome/sign-out.ts", "status": "ported", "piglet": "internal/chrome/sign_out.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/chrome/switcher.ts", "status": "ported", "piglet": "internal/chrome/switcher.go"}
-{"id": "apps/p4/plugins/chrome/target-title.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/text-size.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/theme.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/chrome/top-bar-slot.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/target-title.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/target-title.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/text-size.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/text-size.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/theme.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/theme.ts, internal/runtime/p4_gui_chrome_shell.go"}
+{"id": "apps/p4/plugins/chrome/top-bar-slot.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/top-bar-slot.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/chrome/top-bar.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/chrome/view-boundary.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/chrome/web.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/chrome/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/web.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/coding/app-frame.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/app-route.ts", "status": "ported", "piglet": "internal/coding/app_route.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/coding/area-grid.ts", "status": "ported", "piglet": "internal/coding/area_grid.go, internal/coding/panetree.go"}
 {"id": "apps/p4/plugins/coding/area-moves.ts", "status": "ported", "piglet": "internal/coding/area_moves.go"}
-{"id": "apps/p4/plugins/coding/coding-app.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/coding/coding-app.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/coding/coding-app.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/contract.ts", "status": "ported", "piglet": "internal/coding/contract.go, internal/runtime/coding_projects.go, internal/server/coding_projects.go"}
 {"id": "apps/p4/plugins/coding/contract.web.ts", "status": "ported", "piglet": "internal/coding/contract_web.go"}
 {"id": "apps/p4/plugins/coding/drag-gesture.ts", "status": "ported", "piglet": "internal/coding/drag_gesture.go"}
 {"id": "apps/p4/plugins/coding/empty.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/fixtures/rail.ts", "status": "designed-out", "piglet": null}
-{"id": "apps/p4/plugins/coding/focus-header.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/coding/main-header.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/focus-header.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/focus-header.ts, internal/runtime/p4_gui_coding.go"}
+{"id": "apps/p4/plugins/coding/main-header.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/main-header.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/mark-read.ts", "status": "ported", "piglet": "internal/coding/mark_read.go, internal/runtime/parity_contracts.go, internal/server/parity_contracts.go"}
 {"id": "apps/p4/plugins/coding/messages.ts", "status": "ported", "piglet": "internal/coding/messages.go"}
 {"id": "apps/p4/plugins/coding/open-dialog.ts", "status": "ported", "piglet": "internal/coding/open_dialog.go"}
-{"id": "apps/p4/plugins/coding/place-picker.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/place-picker.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/place-picker.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/plugin.ts", "status": "ported", "piglet": "internal/coding/plugin.go"}
 {"id": "apps/p4/plugins/coding/project-make.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/plugins/coding/project-screen.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/server/coding_projects.go"}
 {"id": "apps/p4/plugins/coding/project.ts", "status": "ported", "piglet": "internal/coding/project.go, internal/runtime/coding_projects.go, internal/server/coding_projects.go"}
-{"id": "apps/p4/plugins/coding/rail-data.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/coding/rail-dialogs.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/coding/rail-foot.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/coding/rail-menu.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/rail-data.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/coding/rail-data.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/coding/rail-dialogs.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-dialogs.ts, internal/runtime/p4_gui_coding.go"}
+{"id": "apps/p4/plugins/coding/rail-foot.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-foot.ts, internal/runtime/p4_gui_coding.go"}
+{"id": "apps/p4/plugins/coding/rail-menu.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-menu.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/rail-model.ts", "status": "ported", "piglet": "internal/coding/rail_model.go"}
-{"id": "apps/p4/plugins/coding/rail-row-view.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/coding/rail-sections.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/coding/rail-row-view.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-row-view.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/coding/rail-sections.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-sections.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/coding/rail-swipe.ts", "status": "ported", "piglet": "internal/coding/rail_swipe.go"}
 {"id": "apps/p4/plugins/coding/rail-switches.ts", "status": "ported", "piglet": "internal/coding/rail_switches.go"}
-{"id": "apps/p4/plugins/coding/rail-view.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/coding/rail-view.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/rail-view.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/coding/rail-width.ts", "status": "ported", "piglet": "internal/coding/rail_width.go"}
 {"id": "apps/p4/plugins/coding/registries.ts", "status": "ported", "piglet": "internal/coding/registries.go"}
 {"id": "apps/p4/plugins/coding/server.ts", "status": "ported", "piglet": "internal/coding/server.go, internal/server/slice7_api.go"}
-{"id": "apps/p4/plugins/coding/session-area.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/session-area.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/coding/session-area.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/session-frame.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/session-header.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/coding/session-here.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/session-here.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/session-here.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/session-parts.ts", "status": "ported", "piglet": "internal/coding/session_parts.go"}
-{"id": "apps/p4/plugins/coding/session-rows.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/coding/session-strip.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/session-rows.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/session-rows.ts, internal/runtime/p4_gui_coding.go"}
+{"id": "apps/p4/plugins/coding/session-strip.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/session-strip.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/session-things-rows.ts", "status": "ported", "piglet": "internal/coding/session_things_rows.go"}
-{"id": "apps/p4/plugins/coding/session-things.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/coding/settings-route.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/coding/start-composer.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/coding/session-things.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/session-things.ts, internal/runtime/p4_gui_coding.go"}
+{"id": "apps/p4/plugins/coding/settings-route.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/coding/settings-route.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/coding/start-composer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/coding/start-composer.ts, internal/runtime/p4_gui_coding.go"}
 {"id": "apps/p4/plugins/coding/start.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/starter.ts", "status": "ported", "piglet": "internal/coding/starter.go, internal/runtime/coding_projects.go"}
 {"id": "apps/p4/plugins/coding/thing-place.ts", "status": "ported", "piglet": "internal/coding/thing_place.go"}
-{"id": "apps/p4/plugins/coding/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/coding/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/coding/web.ts, internal/runtime/p4_gui_coding.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/coding/worker.ts", "status": "ported", "piglet": "internal/coding/worker.go"}
 {"id": "apps/p4/plugins/control/agent-contract.ts", "status": "ported", "piglet": "internal/control/agent_contract.go"}
 {"id": "apps/p4/plugins/control/agent-plugins.ts", "status": "ported", "piglet": "internal/control/agent_plugins.go"}
@@ -244,39 +244,39 @@
 {"id": "apps/p4/plugins/environments/this-device.ts", "status": "ported", "piglet": "internal/environments/this_device.go"}
 {"id": "apps/p4/plugins/environments/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_platform.go"}
 {"id": "apps/p4/plugins/environments/worker.ts", "status": "ported", "piglet": "internal/harness/environments/environments.go"}
-{"id": "apps/p4/plugins/files/answer.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/files/attach.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/answer.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/answer.ts, internal/runtime/p4_gui_files_prompt.go"}
+{"id": "apps/p4/plugins/files/attach.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/attach.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/attachments.ts", "status": "ported", "piglet": "internal/files/attachments.go"}
 {"id": "apps/p4/plugins/files/complete.ts", "status": "ported", "piglet": "internal/files/complete.go, internal/server/slice6_api.go"}
 {"id": "apps/p4/plugins/files/contract.ts", "status": "ported", "piglet": "internal/files/contract.go"}
 {"id": "apps/p4/plugins/files/contract.web.ts", "status": "ported", "piglet": "internal/files/contract_web.go"}
-{"id": "apps/p4/plugins/files/crumbs.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/crumbs.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/crumbs.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/dotted.ts", "status": "ported", "piglet": "internal/files/dotted.go"}
 {"id": "apps/p4/plugins/files/download.ts", "status": "ported", "piglet": "internal/files/containment.go, internal/server/files_download.go"}
 {"id": "apps/p4/plugins/files/file-expansion.ts", "status": "ported", "piglet": "internal/files/file_expansion.go, internal/server/slice6_api.go"}
 {"id": "apps/p4/plugins/files/file-index.ts", "status": "ported", "piglet": "internal/files/file_index.go, internal/server/slice6_api.go"}
 {"id": "apps/p4/plugins/files/file-link.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/files/file-mention-web.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/files/file-mention-web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/files/file-mention.ts", "status": "ported", "piglet": "internal/files/contract.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/files/file-open.ts", "status": "ported", "piglet": "internal/files/file_open.go"}
-{"id": "apps/p4/plugins/files/file-pane.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/file-pane.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/file_view.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/file-path.ts", "status": "ported", "piglet": "internal/files/file_path.go"}
-{"id": "apps/p4/plugins/files/file-preview.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/server/files_download.go"}
+{"id": "apps/p4/plugins/files/file-preview.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/file_view.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/files_download.go"}
 {"id": "apps/p4/plugins/files/file-source.ts", "status": "ported", "piglet": "internal/files/file_source.go, internal/files/file_path.go"}
 {"id": "apps/p4/plugins/files/file-type.ts", "status": "ported", "piglet": "internal/files/file_type.go, internal/server/slice6_api.go"}
-{"id": "apps/p4/plugins/files/file-view.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/file-view.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/file_view.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/files-object.ts", "status": "ported", "piglet": "internal/files/files_service.go"}
-{"id": "apps/p4/plugins/files/files-pane.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/files/files-rows.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/files/files-tree.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/files-pane.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/files_browser.ts, internal/runtime/p4_gui_files_prompt.go"}
+{"id": "apps/p4/plugins/files/files-rows.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/files_browser.ts, internal/runtime/p4_gui_files_prompt.go"}
+{"id": "apps/p4/plugins/files/files-tree.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/files_browser.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/folders.ts", "status": "ported", "piglet": "internal/files/folders.go"}
 {"id": "apps/p4/plugins/files/machine-files.ts", "status": "ported", "piglet": "internal/files/machine_files.go"}
-{"id": "apps/p4/plugins/files/media-viewer.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/server/files_download.go"}
+{"id": "apps/p4/plugins/files/media-viewer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/files_download.go"}
 {"id": "apps/p4/plugins/files/messages.ts", "status": "ported", "piglet": "internal/files/messages.go"}
 {"id": "apps/p4/plugins/files/own.ts", "status": "ported", "piglet": "internal/files/contract_web.go"}
-{"id": "apps/p4/plugins/files/page-viewer.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/files/pdf-viewer.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/files/picker.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/page-viewer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/files/pdf-viewer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/files/picker.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/files_browser.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/picture-viewer.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/files/places.ts", "status": "ported", "piglet": "internal/files/places.go"}
 {"id": "apps/p4/plugins/files/plugin.ts", "status": "ported", "piglet": "internal/files/contract.go, internal/runtime/plugins_p4_workspace.go"}
@@ -286,14 +286,14 @@
 {"id": "apps/p4/plugins/files/size.ts", "status": "ported", "piglet": "internal/files/size.go"}
 {"id": "apps/p4/plugins/files/spot.ts", "status": "ported", "piglet": "internal/files/spot.go"}
 {"id": "apps/p4/plugins/files/start.ts", "status": "ported", "piglet": "internal/files/start.go"}
-{"id": "apps/p4/plugins/files/text-viewer.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/server/server.go"}
+{"id": "apps/p4/plugins/files/text-viewer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/viewers.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/server/server.go"}
 {"id": "apps/p4/plugins/files/transfer.ts", "status": "ported", "piglet": "internal/files/transfer.go"}
-{"id": "apps/p4/plugins/files/upload-card.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/files/upload-card.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/upload_card.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/files/upload.ts", "status": "ported", "piglet": "internal/files/transfer.go"}
 {"id": "apps/p4/plugins/files/uploads.ts", "status": "ported", "piglet": "internal/files/uploads.go"}
 {"id": "apps/p4/plugins/files/viewer-load.ts", "status": "ported", "piglet": "internal/files/viewer_load.go"}
 {"id": "apps/p4/plugins/files/viewer-pick.ts", "status": "ported", "piglet": "internal/files/viewer_pick.go, internal/server/slice6_api.go"}
-{"id": "apps/p4/plugins/files/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/files/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/files/worker.ts", "status": "ported", "piglet": "internal/files/worker.go"}
 {"id": "apps/p4/plugins/harness/again-when.ts", "status": "ported", "piglet": "internal/harness/parts_helpers.go"}
 {"id": "apps/p4/plugins/harness/agent-make.ts", "status": "ported", "piglet": "internal/p4harness/agent_make.go"}
@@ -369,11 +369,11 @@
 {"id": "apps/p4/plugins/layout/pane-chips.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/layout/pane-drag.ts", "status": "ported", "piglet": "internal/layout/pane_drag.go"}
 {"id": "apps/p4/plugins/layout/pane-layout.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/layout/pane-splits.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/layout/pane-splits.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/pane-splits.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/layout/plugin.ts", "status": "ported", "piglet": "internal/layout/plugin.go"}
 {"id": "apps/p4/plugins/layout/tab-bar.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/layout/tree.ts", "status": "ported", "piglet": "internal/layout/tree.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/layout/web.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/layout/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/web.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/plugins/login-import/contract.ts", "status": "ported", "piglet": "internal/loginimport/contract.go"}
 {"id": "apps/p4/plugins/login-import/contract.web.ts", "status": "partial", "piglet": "internal/loginimport/contract_web.go"}
 {"id": "apps/p4/plugins/login-import/env-follow.ts", "status": "ported", "piglet": "internal/loginimport/env_follow.go"}
@@ -427,7 +427,7 @@
 {"id": "apps/p4/plugins/mentions/mentions-object.ts", "status": "ported", "piglet": "internal/mentions/expansion.go"}
 {"id": "apps/p4/plugins/mentions/messages.ts", "status": "ported", "piglet": "internal/mentions/messages.go"}
 {"id": "apps/p4/plugins/mentions/own.web.ts", "status": "ported", "piglet": "internal/mentions/contract_web.go"}
-{"id": "apps/p4/plugins/mentions/party-web.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/mentions/party-web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/mentions/party.ts", "status": "ported", "piglet": "internal/mentions/sources.go"}
 {"id": "apps/p4/plugins/mentions/plugin.ts", "status": "ported", "piglet": "internal/mentions/contract.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/mentions/rank.ts", "status": "ported", "piglet": "internal/mentions/rank.go"}
@@ -436,7 +436,7 @@
 {"id": "apps/p4/plugins/mentions/thing-subject.ts", "status": "ported", "piglet": "internal/mentions/contract.go"}
 {"id": "apps/p4/plugins/mentions/things-type.ts", "status": "ported", "piglet": "internal/mentions/sources.go"}
 {"id": "apps/p4/plugins/mentions/things-web.ts", "status": "ported", "piglet": "internal/mentions/sources.go"}
-{"id": "apps/p4/plugins/mentions/web.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/mentions/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/mentions.ts, internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/mentions/worker.ts", "status": "ported", "piglet": "internal/mentions/worker.go"}
 {"id": "apps/p4/plugins/mentions/workspace-web.ts", "status": "ported", "piglet": "internal/mentions/sources.go"}
 {"id": "apps/p4/plugins/mentions/workspace.ts", "status": "ported", "piglet": "internal/mentions/sources.go"}
@@ -457,49 +457,49 @@
 {"id": "apps/p4/plugins/preferences/server.ts", "status": "ported", "piglet": "internal/preferences/server.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/preferences/store.ts", "status": "ported", "piglet": "internal/preferences/store.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/preferences/web.tsx", "status": "partial", "piglet": "internal/preferences/contract_web.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/prompt/agents-files-form.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/agents-files-form.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/agents-files-found.ts", "status": "ported", "piglet": "internal/prompt/agents_files_found.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/prompt/agents-files-list.ts", "status": "ported", "piglet": "internal/prompt/agents_files_list.go"}
 {"id": "apps/p4/plugins/prompt/agents-files-object.ts", "status": "ported", "piglet": "internal/prompt/agents_files_object.go"}
 {"id": "apps/p4/plugins/prompt/agents-files-store.ts", "status": "ported", "piglet": "internal/prompt/agents_files_store.go"}
-{"id": "apps/p4/plugins/prompt/composer-place.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/composer-place.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/contract.ts", "status": "ported", "piglet": "internal/prompt/contract.go"}
 {"id": "apps/p4/plugins/prompt/found-search.ts", "status": "ported", "piglet": "internal/prompt/found_search.go"}
 {"id": "apps/p4/plugins/prompt/frontmatter.ts", "status": "ported", "piglet": "internal/prompt/frontmatter.go"}
 {"id": "apps/p4/plugins/prompt/held-switches.ts", "status": "ported", "piglet": "internal/prompt/held_switches.go"}
-{"id": "apps/p4/plugins/prompt/instructions-settings.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/instructions-settings.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/listed-location.ts", "status": "ported", "piglet": "internal/prompt/listed_location.go"}
 {"id": "apps/p4/plugins/prompt/loads.ts", "status": "ported", "piglet": "internal/prompt/loads.go"}
 {"id": "apps/p4/plugins/prompt/location-lists.ts", "status": "ported", "piglet": "internal/prompt/location_lists.go"}
 {"id": "apps/p4/plugins/prompt/machine-paths.ts", "status": "ported", "piglet": "internal/prompt/machine_paths.go"}
 {"id": "apps/p4/plugins/prompt/messages.ts", "status": "ported", "piglet": "internal/prompt/messages.go"}
 {"id": "apps/p4/plugins/prompt/offered.ts", "status": "ported", "piglet": "internal/prompt/offered.go"}
-{"id": "apps/p4/plugins/prompt/place-location.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/place-location.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/plugin.ts", "status": "ported", "piglet": "internal/prompt/plugin.go"}
 {"id": "apps/p4/plugins/prompt/project-context.ts", "status": "ported", "piglet": "internal/prompt/project_context.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/prompt/server.ts", "status": "ported", "piglet": "internal/prompt/server.go, internal/server/slice7_api.go"}
 {"id": "apps/p4/plugins/prompt/skill-expansion.ts", "status": "ported", "piglet": "internal/prompt/skill_expansion.go"}
 {"id": "apps/p4/plugins/prompt/skill-file.ts", "status": "ported", "piglet": "internal/prompt/skill_file.go"}
-{"id": "apps/p4/plugins/prompt/skill-mention-web.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/skill-mention-web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/skill-mention.ts", "status": "ported", "piglet": "internal/prompt/skill_mention.go"}
-{"id": "apps/p4/plugins/prompt/skills-form.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/skills-form.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/skills-found.ts", "status": "ported", "piglet": "internal/prompt/skills_found.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/prompt/skills-held.ts", "status": "ported", "piglet": "internal/prompt/skills_held.go"}
 {"id": "apps/p4/plugins/prompt/skills-list.ts", "status": "ported", "piglet": "internal/prompt/skills_list.go"}
 {"id": "apps/p4/plugins/prompt/skills-object.ts", "status": "ported", "piglet": "internal/prompt/skills_object.go"}
 {"id": "apps/p4/plugins/prompt/skills-section.ts", "status": "ported", "piglet": "internal/prompt/skills_section.go"}
 {"id": "apps/p4/plugins/prompt/store.ts", "status": "ported", "piglet": "internal/prompt/store.go"}
-{"id": "apps/p4/plugins/prompt/switches-form.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/switches-form.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/switches-store.ts", "status": "ported", "piglet": "internal/prompt/switches_store.go"}
 {"id": "apps/p4/plugins/prompt/template-args.ts", "status": "ported", "piglet": "internal/prompt/template_args.go"}
-{"id": "apps/p4/plugins/prompt/template-completion.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/template-completion.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/template-file.ts", "status": "ported", "piglet": "internal/prompt/template_file.go"}
 {"id": "apps/p4/plugins/prompt/template-fill.ts", "status": "ported", "piglet": "internal/prompt/template_fill.go"}
-{"id": "apps/p4/plugins/prompt/templates-form.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/prompt/templates-form.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/files_prompt/prompt_forms.ts, internal/runtime/p4_gui_files_prompt.go"}
 {"id": "apps/p4/plugins/prompt/templates-found.ts", "status": "ported", "piglet": "internal/prompt/templates_found.go, internal/server/prompt_sources_preferences.go"}
 {"id": "apps/p4/plugins/prompt/templates-list.ts", "status": "ported", "piglet": "internal/prompt/templates_list.go"}
 {"id": "apps/p4/plugins/prompt/templates-object.ts", "status": "ported", "piglet": "internal/prompt/templates_object.go"}
-{"id": "apps/p4/plugins/prompt/web.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/prompt/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/files_prompt/web.ts, internal/runtime/p4_gui_files_prompt.go, internal/runtime/web_entry.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/prompt/worker.ts", "status": "ported", "piglet": "internal/prompt/worker.go"}
 {"id": "apps/p4/plugins/providers/contract.server.ts", "status": "ported", "piglet": "internal/providers/contract_server.go, internal/runtime/providers_ops.go"}
 {"id": "apps/p4/plugins/providers/contract.ts", "status": "ported", "piglet": "internal/p4providers/contract.go, internal/providers/contract.go, internal/providers/credential_sign_ins.go, internal/providers/server.go"}
@@ -738,27 +738,27 @@
 {"id": "apps/p4/plugins/terminals/color-space.ts", "status": "ported", "piglet": "internal/terminals/color_space.go"}
 {"id": "apps/p4/plugins/terminals/contract.ts", "status": "ported", "piglet": "internal/terminals/contract.go"}
 {"id": "apps/p4/plugins/terminals/contract.web.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/server.go"}
-{"id": "apps/p4/plugins/terminals/empty-pane.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/empty-pane.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/empty-pane.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/ghostty-module.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/terminals/ghostty-wasm.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/terminals/ghostty.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/terminals/host.ts", "status": "ported", "piglet": "internal/terminals/host.go, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/kept-tag.ts", "status": "ported", "piglet": "internal/terminals/kept_tag.go"}
-{"id": "apps/p4/plugins/terminals/key-row.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/key-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/key-row.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/keyboard-input.ts", "status": "ported", "piglet": "internal/server/static/terminal-input.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/keys.ts", "status": "ported", "piglet": "internal/terminals/keys.go"}
 {"id": "apps/p4/plugins/terminals/list-width.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal_cells.go"}
 {"id": "apps/p4/plugins/terminals/location-words.ts", "status": "ported", "piglet": "internal/terminals/location_words.go"}
 {"id": "apps/p4/plugins/terminals/locations.ts", "status": "ported", "piglet": "internal/terminals/locations.go"}
-{"id": "apps/p4/plugins/terminals/machine-terminals-part.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/machine-terminals-part.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/machine-terminals-part.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/machine-terminals.ts", "status": "ported", "piglet": "internal/terminals/machine_terminals.go"}
 {"id": "apps/p4/plugins/terminals/messages.ts", "status": "ported", "piglet": "internal/terminals/contract.go"}
-{"id": "apps/p4/plugins/terminals/new-terminal.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/new-terminal.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/new-terminal.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/output-pump.ts", "status": "ported", "piglet": "internal/terminals/output_pump.go"}
 {"id": "apps/p4/plugins/terminals/output-ring.ts", "status": "ported", "piglet": "internal/terminals/output_ring.go"}
 {"id": "apps/p4/plugins/terminals/output-wait.ts", "status": "ported", "piglet": "internal/terminals/output_wait.go"}
 {"id": "apps/p4/plugins/terminals/own.ts", "status": "ported", "piglet": "internal/terminals/own.go"}
-{"id": "apps/p4/plugins/terminals/pane-button.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/pane-button.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/pane-button.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/pane-controls.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/plain-text.ts", "status": "ported", "piglet": "internal/terminals/plain_text.go"}
 {"id": "apps/p4/plugins/terminals/plugin.ts", "status": "ported", "piglet": "internal/terminals/contract.go"}
@@ -772,19 +772,19 @@
 {"id": "apps/p4/plugins/terminals/session-location.ts", "status": "ported", "piglet": "internal/server/static/terminal-pane.js, internal/server/terminal.go"}
 {"id": "apps/p4/plugins/terminals/socket-protocol.ts", "status": "ported", "piglet": "internal/terminals/socket_protocol.go"}
 {"id": "apps/p4/plugins/terminals/store.ts", "status": "ported", "piglet": "internal/terminals/store.go"}
-{"id": "apps/p4/plugins/terminals/terminal-footer.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/terminal-list.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/terminals/terminal-mark.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/terminal-footer.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/terminal-footer.ts, internal/runtime/p4_gui_terminals_ui.go"}
+{"id": "apps/p4/plugins/terminals/terminal-list.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/terminal-list.ts, internal/runtime/p4_gui_terminals_ui.go"}
+{"id": "apps/p4/plugins/terminals/terminal-mark.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/terminal-mark.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/terminal-palette.ts", "status": "ported", "piglet": "internal/terminals/terminal_palette.go"}
 {"id": "apps/p4/plugins/terminals/terminal-route.ts", "status": "ported", "piglet": "internal/terminals/terminal_route.go"}
 {"id": "apps/p4/plugins/terminals/terminal-session.ts", "status": "ported", "piglet": "internal/terminals/terminal_session.go"}
-{"id": "apps/p4/plugins/terminals/terminal-switcher.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/terminal-switcher.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/terminal-switcher.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/terminal-theme.ts", "status": "partial", "piglet": "internal/terminals/terminal_theme.go"}
-{"id": "apps/p4/plugins/terminals/terminal-view.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/terminals/terminal-view.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/terminals_ui/terminal-view.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/terminals/terminals-object.ts", "status": "ported", "piglet": "internal/terminals/terminals_object.go"}
-{"id": "apps/p4/plugins/terminals/terminals-pane.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go, skins/dsh/terminal.ts, skins/hermes/terminal.ts, skins/opencode/terminal.ts"}
+{"id": "apps/p4/plugins/terminals/terminals-pane.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/terminals_ui/terminals-pane.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go, skins/dsh/terminal.ts, skins/hermes/terminal.ts, skins/opencode/terminal.ts"}
 {"id": "apps/p4/plugins/terminals/tool-answers.ts", "status": "ported", "piglet": "internal/terminals/tool_answers.go"}
-{"id": "apps/p4/plugins/terminals/tool-cards.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/terminals/tool-cards.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/terminals_ui/tool-cards.ts, internal/runtime/p4_gui_terminals_ui.go"}
 {"id": "apps/p4/plugins/terminals/tool-names.ts", "status": "ported", "piglet": "internal/terminals/tool_names.go"}
 {"id": "apps/p4/plugins/terminals/tool-text.ts", "status": "ported", "piglet": "internal/terminals/tool_text.go"}
 {"id": "apps/p4/plugins/terminals/tool-wait.ts", "status": "ported", "piglet": "internal/terminals/tool_wait.go"}
@@ -793,59 +793,59 @@
 {"id": "apps/p4/plugins/terminals/typed-change.ts", "status": "ported", "piglet": "internal/terminals/typed_change.go"}
 {"id": "apps/p4/plugins/terminals/unseen.ts", "status": "ported", "piglet": "internal/terminals/unseen.go"}
 {"id": "apps/p4/plugins/terminals/viewer.ts", "status": "ported", "piglet": "internal/terminals/viewer.go, internal/terminals/vt.go"}
-{"id": "apps/p4/plugins/terminals/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_ops.go"}
+{"id": "apps/p4/plugins/terminals/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/terminals_ui/web.ts, internal/runtime/p4_gui_terminals_ui.go, internal/runtime/plugins_p4_ops.go"}
 {"id": "apps/p4/plugins/terminals/worker.ts", "status": "ported", "piglet": "internal/terminals/worker.go"}
 {"id": "apps/p4/plugins/things/add-offers.ts", "status": "ported", "piglet": "internal/p4things/plugin_add_offers.go"}
 {"id": "apps/p4/plugins/things/add-people.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/add-thing.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go, internal/server/move_workspace.go"}
-{"id": "apps/p4/plugins/things/app-cannot-show.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/app-cannot-show.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/contract.ts", "status": "ported", "piglet": "internal/p4things/plugin.go, internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/plugins/things/debounced.ts", "status": "ported", "piglet": "internal/p4things/plugin_debounced.go"}
 {"id": "apps/p4/plugins/things/error-line.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/from-label.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/plugins/things/group-view.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/things/hosted-view.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/things/hosted-view.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/invite-dialog.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/people_whomay_signin.go"}
 {"id": "apps/p4/plugins/things/invite-preview.ts", "status": "ported", "piglet": "internal/p4things/plugin_invite_preview.go"}
-{"id": "apps/p4/plugins/things/link-rows.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/link-rows.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/sheets-and-links.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/make-group.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/people_whomay_signin.go"}
 {"id": "apps/p4/plugins/things/manage-dialog.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/move-dialog.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/move_workspace.go"}
 {"id": "apps/p4/plugins/things/moved-notice.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/not-available.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_ops.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/things/offers-hold.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/offers-hold.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/sheets-and-links.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/opens-with-choice.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/page-messages.ts", "status": "ported", "piglet": "internal/p4things/plugin_page_messages.go"}
-{"id": "apps/p4/plugins/things/page-view.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/things/page-view.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/party-label.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/party-picker.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/people_whomay_signin.go"}
 {"id": "apps/p4/plugins/things/people-lines.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/person-details.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/server/people_whomay_signin.go"}
-{"id": "apps/p4/plugins/things/person-manage.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/person-row.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/person-manage.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/people.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/person-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/people.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/person-view.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/things/pi-overviews.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/pick-sheet.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/picker-shell.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/pi-overviews.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/people.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/pick-sheet.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/picker-shell.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/picker-shell.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/picker-shell.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/plugin.ts", "status": "ported", "piglet": "internal/p4things/plugin.go, internal/runtime/plugins_p4_workspace.go"}
-{"id": "apps/p4/plugins/things/private-choice.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/private-switch.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/row-sheet.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/rows.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/settings-up.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/private-choice.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/privacy-share.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/private-switch.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/things/privacy-share.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/row-sheet.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/row-sheet.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/rows.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/rows.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/settings-up.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/boundaries.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/settings-view.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go, internal/server/move_workspace.go"}
 {"id": "apps/p4/plugins/things/share-order.ts", "status": "ported", "piglet": "internal/p4things/plugin_share_order.go"}
 {"id": "apps/p4/plugins/things/share-rows.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/share-ticks.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/things/share-why.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/share-why.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/privacy-share.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/share.ts", "status": "ported", "piglet": "internal/p4things/plugin_share.go"}
 {"id": "apps/p4/plugins/things/sheet-frame.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/things/thing-row-sheet.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/things/thing-row-sheet.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/row-sheet.ts, internal/runtime/p4_gui_things.go"}
 {"id": "apps/p4/plugins/things/thing-settings.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/runtime/plugins_p4_workspace.go"}
-{"id": "apps/p4/plugins/things/thing-title.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/title-in-place.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/title-row.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/things/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go"}
+{"id": "apps/p4/plugins/things/thing-title.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/title-row.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/title-in-place.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/title-row.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/title-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/things/title-row.ts, internal/runtime/p4_gui_things.go"}
+{"id": "apps/p4/plugins/things/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/things/panel.ts, internal/runtime/p4gui/things/web.ts, internal/runtime/p4_gui_things.go, internal/runtime/plugins_p4_workspace.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/things/workspace-settings.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/plugins/tools/agent-tools.ts", "status": "ported", "piglet": "internal/p4core/plugin_tools_agent.go"}
 {"id": "apps/p4/plugins/tools/coding-cards.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go, internal/runtime/plugins_p4.go"}
@@ -857,18 +857,18 @@
 {"id": "apps/p4/plugins/tools/switches.tsx", "status": "missing", "piglet": null}
 {"id": "apps/p4/plugins/tools/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/plugins/tools/worker.ts", "status": "ported", "piglet": "internal/harness/tools/tools.go, internal/runtime/plugins_p4_workspace.go"}
-{"id": "apps/p4/plugins/transcript/answer-chips.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/answer-markdown.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/answer-chips.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/answer-chips.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/answer-markdown.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/answer-markdown.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/answer-mentions.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/transcript/arrivals.ts", "status": "ported", "piglet": "internal/transcript/arrivals.go"}
-{"id": "apps/p4/plugins/transcript/attach-drop.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/attachers.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/call-words.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/attach-drop.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/attach-drop.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/attachers.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/attachers.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/call-words.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/call-words.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/cards.ts", "status": "ported", "piglet": "internal/transcript/cards.go"}
 {"id": "apps/p4/plugins/transcript/chip-scopes.ts", "status": "ported", "piglet": "internal/transcript/chip_scopes.go"}
 {"id": "apps/p4/plugins/transcript/chips.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/codemode-card.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/transcript/composer-buttons.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/composer-buttons.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/composer-buttons.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/composer-parts.ts", "status": "ported", "piglet": "internal/transcript/composer_parts.go"}
 {"id": "apps/p4/plugins/transcript/composer.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/content.ts", "status": "ported", "piglet": "internal/transcript/content.go"}
@@ -876,10 +876,10 @@
 {"id": "apps/p4/plugins/transcript/contract.web.ts", "status": "partial", "piglet": "internal/transcript/contract_web.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/conversation-figures.ts", "status": "ported", "piglet": "internal/transcript/conversation_figures.go"}
 {"id": "apps/p4/plugins/transcript/conversation-model.ts", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/transcript/detail-picker.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/detail-picker.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/detail-picker.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/detail.ts", "status": "ported", "piglet": "internal/transcript/plugin.go"}
 {"id": "apps/p4/plugins/transcript/draft.ts", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/transcript/figures.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/figures.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/figures.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/in-place.ts", "status": "ported", "piglet": "internal/transcript/plugin.go"}
 {"id": "apps/p4/plugins/transcript/known-mentions.ts", "status": "ported", "piglet": "internal/transcript/known_mentions.go"}
 {"id": "apps/p4/plugins/transcript/list/estimate.ts", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
@@ -911,34 +911,34 @@
 {"id": "apps/p4/plugins/transcript/rows/entry-row.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/rows/images.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/transcript/rows/live-rows.tsx", "status": "ported", "piglet": "internal/runtime/durable_ops.go, internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/transcript/rows/marker-row.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/transcript/rows/nested-row.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/rows/results-row.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/rows/row-view.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/rows/step-row.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/rows/thought-row.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/rows/marker-row.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/rows/marker-row.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/transcript/rows/nested-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/rows/nested-row.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/rows/results-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/rows/results-row.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/rows/row-view.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/rows/row-view.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/rows/step-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/rows/step-row.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/rows/thought-row.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/rows/thought-row.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/rows/user-row.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/transcript/script-detail.tsx", "status": "missing", "piglet": null}
-{"id": "apps/p4/plugins/transcript/send-menu.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/script-detail.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/script-detail.ts, internal/runtime/p4_gui_transcript.go"}
+{"id": "apps/p4/plugins/transcript/send-menu.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/send-menu.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/senders.ts", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
 {"id": "apps/p4/plugins/transcript/server.ts", "status": "ported", "piglet": "internal/transcript/plugin.go, internal/server/slice7_api.go"}
-{"id": "apps/p4/plugins/transcript/session-composer.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/transcript/session-composer.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/session-composer.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/session-parts.ts", "status": "ported", "piglet": "internal/transcript/session_parts.go"}
-{"id": "apps/p4/plugins/transcript/session-view.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/session-view.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/session-view.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/shown.ts", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/transcript/stand-ins/timeline.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/stand-ins/timeline.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/stand-ins/timeline.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/steps-route.ts", "status": "ported", "piglet": "internal/transcript/steps_route.go"}
 {"id": "apps/p4/plugins/transcript/steps-shown.ts", "status": "ported", "piglet": "internal/transcript/plugin.go"}
-{"id": "apps/p4/plugins/transcript/steps-view.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/steps-view.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/steps-view.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/streaming-steps.ts", "status": "ported", "piglet": "internal/transcript/streaming_steps.go"}
 {"id": "apps/p4/plugins/transcript/suggestions.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go"}
 {"id": "apps/p4/plugins/transcript/touch.ts", "status": "ported", "piglet": "internal/transcript/plugin.go"}
 {"id": "apps/p4/plugins/transcript/transcript-context.ts", "status": "designed-out", "piglet": null}
 {"id": "apps/p4/plugins/transcript/transcript-view.tsx", "status": "ported", "piglet": "internal/runtime/plugins_p4.go, internal/runtime/web_entry.go"}
-{"id": "apps/p4/plugins/transcript/upload-notices.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/upload-notices.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/transcript/upload-notices.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/transcript/uploads.ts", "status": "ported", "piglet": "internal/transcript/uploads.go"}
-{"id": "apps/p4/plugins/transcript/web.tsx", "status": "partial", "piglet": "internal/runtime/plugins_p4.go"}
-{"id": "apps/p4/plugins/transcript/written-in.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/plugins/transcript/web.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/web.ts, internal/runtime/p4_gui_transcript.go, internal/runtime/plugins_p4.go"}
+{"id": "apps/p4/plugins/transcript/written-in.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/transcript/written-in.ts, internal/runtime/p4_gui_transcript.go"}
 {"id": "apps/p4/plugins/translations-de/catalogs.ts", "status": "ported", "piglet": "internal/i18n/de/catalogs.go, internal/i18n/de/format.go, internal/server/slice6_api.go"}
 {"id": "apps/p4/plugins/translations-de/catalogs/auth.ts", "status": "ported", "piglet": "internal/i18n/de/catalog_auth.go"}
 {"id": "apps/p4/plugins/translations-de/catalogs/backup.ts", "status": "ported", "piglet": "internal/i18n/de/catalog_backup.go"}
@@ -1000,7 +1000,7 @@
 {"id": "apps/p4/src/api/v1/testing/places/contract.ts", "status": "ported", "piglet": "internal/p4api/testingkit/places.go"}
 {"id": "apps/p4/src/api/v1/testing/places/plugin.ts", "status": "ported", "piglet": "internal/p4api/testingkit/places.go"}
 {"id": "apps/p4/src/api/v1/testing/places/server.ts", "status": "ported", "piglet": "internal/p4api/testingkit/places.go"}
-{"id": "apps/p4/src/api/v1/testing/places/web.tsx", "status": "missing", "piglet": null}
+{"id": "apps/p4/src/api/v1/testing/places/web.tsx", "status": "ported", "piglet": "internal/runtime/p4gui/chrome_shell/places.ts, internal/runtime/p4gui/chrome_shell/web.ts, internal/runtime/p4_gui_chrome_shell.go"}
 {"id": "apps/p4/src/api/v1/testing/places/worker.ts", "status": "ported", "piglet": "internal/p4api/testingkit/places.go"}
 {"id": "apps/p4/src/api/v1/testing/plugin-facet.ts", "status": "ported", "piglet": "internal/p4api/testingkit/plugin_facet.go"}
 {"id": "apps/p4/src/api/v1/testing/test-harness.ts", "status": "ported", "piglet": "internal/p4api/testingkit/test_harness.go"}
@@ -1187,7 +1187,7 @@
 {"id": "apps/p4/src/web/components.ts", "status": "ported", "piglet": "internal/p4core/web_components.go"}
 {"id": "apps/p4/src/web/engines.ts", "status": "ported", "piglet": "internal/p4core/web_engines.go"}
 {"id": "apps/p4/src/web/messages.ts", "status": "ported", "piglet": "internal/p4core/web_messages.go"}
-{"id": "apps/p4/src/web/page.tsx", "status": "partial", "piglet": "internal/runtime/web_entry.go, internal/server/server.go"}
-{"id": "apps/p4/src/web/signed-out.tsx", "status": "partial", "piglet": "internal/signin/link_page.go, internal/runtime/plugins_p4_workspace.go"}
+{"id": "apps/p4/src/web/page.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/page.ts, internal/runtime/p4_gui_chrome_shell.go, internal/runtime/web_entry.go, internal/server/server.go"}
+{"id": "apps/p4/src/web/signed-out.tsx", "status": "partial", "piglet": "internal/runtime/p4gui/chrome_shell/signed-out.ts, internal/runtime/p4_gui_chrome_shell.go, internal/signin/link_page.go, internal/runtime/plugins_p4_workspace.go"}
 {"id": "apps/p4/src/web/too-old.tsx", "status": "ported", "piglet": "internal/runtime/web_entry.go"}
 {"id": "apps/p4/src/worker.ts", "status": "ported", "piglet": "internal/p4core/worker.go, internal/runtime/workers.go"}

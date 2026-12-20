@@ -10,7 +10,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 ## Summary
 
 - **Total upstream `apps/p4` non-test files (`v1.10.0`):** 1193
-- **Status breakdown:** `✅` 857 · `🟡` 56 · `⬜` 120 · `n/a` 160
+- **Status breakdown:** `✅` 944 · `🟡` 64 · `⬜` 25 · `n/a` 160
 
 ## `apps/p4/bench/`
 
@@ -167,41 +167,41 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | upstream | piggy | status |
 |---|---|---|
 | `apps/p4/plugins/chrome/account-menu.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/chrome/app-switcher.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/app-switcher.tsx` | `internal/runtime/p4gui/chrome_shell/app-switcher.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/plugins/chrome/app-tiles.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/chrome/chip-state.ts` | `internal/chrome/chip_state.go` | ✅ |
-| `apps/p4/plugins/chrome/chrome-menu.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/compact-tip.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/chrome-menu.tsx` | `internal/runtime/p4gui/chrome_shell/chrome-menu.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/compact-tip.tsx` | `internal/runtime/p4gui/chrome_shell/compact-tip.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/plugins/chrome/connection.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/chrome/contract.web.ts` | `internal/chrome/contract_web.go` | ✅ |
-| `apps/p4/plugins/chrome/corner-button.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/corner-button.tsx` | `internal/runtime/p4gui/chrome_shell/corner-button.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/plugins/chrome/entry-positions.ts` | `internal/chrome/entry_positions.go` | ✅ |
 | `apps/p4/plugins/chrome/entry-scroll.ts` | `internal/chrome/entry_scroll.go` | ✅ |
 | `apps/p4/plugins/chrome/frame.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/chrome/hold-boundary.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/hold-boundary.tsx` | `internal/runtime/p4gui/chrome_shell/hold-boundary.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/plugins/chrome/language-preference.ts` | `internal/chrome/preferences.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
-| `apps/p4/plugins/chrome/language.tsx` | `internal/runtime/web_entry.go`, `internal/server/prompt_sources_preferences.go` | 🟡 |
+| `apps/p4/plugins/chrome/language.tsx` | `internal/runtime/p4gui/chrome_shell/language.ts`, `internal/runtime/p4_gui_chrome_shell.go`, `internal/runtime/web_entry.go`, `internal/server/prompt_sources_preferences.go` | 🟡 |
 | `apps/p4/plugins/chrome/me-page.tsx` | `internal/runtime/web_entry.go`, `internal/server/people_whomay_signin.go` | ✅ |
 | `apps/p4/plugins/chrome/messages.ts` | `internal/chrome/messages.go` | ✅ |
-| `apps/p4/plugins/chrome/page-sheets.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/person-initial.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/phone-bar.tsx` | `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/chrome/page-sheets.tsx` | `internal/runtime/p4gui/chrome_shell/page-sheets.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/person-initial.tsx` | `internal/runtime/p4gui/chrome_shell/person-initial.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/phone-bar.tsx` | `internal/runtime/p4gui/chrome_shell/phone-bar.ts`, `internal/runtime/p4_gui_chrome_shell.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/chrome/plugin.ts` | `internal/chrome/plugin.go` | ✅ |
 | `apps/p4/plugins/chrome/plugins-chip.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/chrome/plugins-page.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/plugins-page.tsx` | `internal/runtime/p4gui/chrome_shell/plugins-page.ts`, `internal/runtime/p4_gui_chrome_shell.go` | 🟡 |
 | `apps/p4/plugins/chrome/preferences.ts` | `internal/chrome/preferences.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
 | `apps/p4/plugins/chrome/restore.ts` | `internal/chrome/restore.go` | ✅ |
 | `apps/p4/plugins/chrome/server.ts` | `internal/chrome/server.go`, `internal/server/slice7_api.go` | ✅ |
 | `apps/p4/plugins/chrome/shown-page.ts` | `internal/chrome/shown_page.go` | ✅ |
 | `apps/p4/plugins/chrome/sign-out.ts` | `internal/chrome/sign_out.go`, `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/chrome/switcher.ts` | `internal/chrome/switcher.go` | ✅ |
-| `apps/p4/plugins/chrome/target-title.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/text-size.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/theme.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/chrome/top-bar-slot.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/target-title.tsx` | `internal/runtime/p4gui/chrome_shell/target-title.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/text-size.tsx` | `internal/runtime/p4gui/chrome_shell/text-size.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/theme.tsx` | `internal/runtime/p4gui/chrome_shell/theme.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
+| `apps/p4/plugins/chrome/top-bar-slot.tsx` | `internal/runtime/p4gui/chrome_shell/top-bar-slot.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/plugins/chrome/top-bar.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/chrome/view-boundary.tsx` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/chrome/web.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/chrome/web.tsx` | `internal/runtime/p4gui/chrome_shell/web.ts`, `internal/runtime/p4_gui_chrome_shell.go` | 🟡 |
 
 ## `apps/p4/plugins/coding/`
 
@@ -211,50 +211,50 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/coding/app-route.ts` | `internal/coding/app_route.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/coding/area-grid.ts` | `internal/coding/area_grid.go`, `internal/coding/panetree.go` | ✅ |
 | `apps/p4/plugins/coding/area-moves.ts` | `internal/coding/area_moves.go` | ✅ |
-| `apps/p4/plugins/coding/coding-app.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/coding/coding-app.tsx` | `internal/runtime/p4gui/coding/coding-app.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/coding/contract.ts` | `internal/coding/contract.go`, `internal/runtime/coding_projects.go`, `internal/server/coding_projects.go` | ✅ |
 | `apps/p4/plugins/coding/contract.web.ts` | `internal/coding/contract_web.go` | ✅ |
 | `apps/p4/plugins/coding/drag-gesture.ts` | `internal/coding/drag_gesture.go` | ✅ |
 | `apps/p4/plugins/coding/empty.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/coding/fixtures/rail.ts` | (test fixture; see DIVERGENCES.md) | n/a |
-| `apps/p4/plugins/coding/focus-header.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/coding/main-header.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/focus-header.tsx` | `internal/runtime/p4gui/coding/focus-header.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
+| `apps/p4/plugins/coding/main-header.tsx` | `internal/runtime/p4gui/coding/main-header.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
 | `apps/p4/plugins/coding/mark-read.ts` | `internal/coding/mark_read.go`, `internal/runtime/parity_contracts.go`, `internal/server/parity_contracts.go` | ✅ |
 | `apps/p4/plugins/coding/messages.ts` | `internal/coding/messages.go` | ✅ |
 | `apps/p4/plugins/coding/open-dialog.ts` | `internal/coding/open_dialog.go` | ✅ |
-| `apps/p4/plugins/coding/place-picker.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/place-picker.tsx` | `internal/runtime/p4gui/coding/place-picker.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
 | `apps/p4/plugins/coding/plugin.ts` | `internal/coding/plugin.go` | ✅ |
 | `apps/p4/plugins/coding/project-make.tsx` | `internal/runtime/plugins_p4_workspace.go` | ✅ |
 | `apps/p4/plugins/coding/project-screen.tsx` | `internal/runtime/plugins_p4.go`, `internal/server/coding_projects.go` | ✅ |
 | `apps/p4/plugins/coding/project.ts` | `internal/coding/project.go`, `internal/runtime/coding_projects.go`, `internal/server/coding_projects.go` | ✅ |
-| `apps/p4/plugins/coding/rail-data.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
-| `apps/p4/plugins/coding/rail-dialogs.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/coding/rail-foot.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/coding/rail-menu.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/rail-data.tsx` | `internal/runtime/p4gui/coding/rail-data.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/coding/rail-dialogs.tsx` | `internal/runtime/p4gui/coding/rail-dialogs.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
+| `apps/p4/plugins/coding/rail-foot.tsx` | `internal/runtime/p4gui/coding/rail-foot.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
+| `apps/p4/plugins/coding/rail-menu.tsx` | `internal/runtime/p4gui/coding/rail-menu.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
 | `apps/p4/plugins/coding/rail-model.ts` | `internal/coding/rail_model.go` | ✅ |
-| `apps/p4/plugins/coding/rail-row-view.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
-| `apps/p4/plugins/coding/rail-sections.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/coding/rail-row-view.tsx` | `internal/runtime/p4gui/coding/rail-row-view.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
+| `apps/p4/plugins/coding/rail-sections.tsx` | `internal/runtime/p4gui/coding/rail-sections.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/coding/rail-swipe.ts` | `internal/coding/rail_swipe.go` | ✅ |
 | `apps/p4/plugins/coding/rail-switches.ts` | `internal/coding/rail_switches.go` | ✅ |
-| `apps/p4/plugins/coding/rail-view.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/coding/rail-view.tsx` | `internal/runtime/p4gui/coding/rail-view.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/coding/rail-width.ts` | `internal/coding/rail_width.go` | ✅ |
 | `apps/p4/plugins/coding/registries.ts` | `internal/coding/registries.go` | ✅ |
 | `apps/p4/plugins/coding/server.ts` | `internal/coding/server.go`, `internal/server/slice7_api.go` | ✅ |
-| `apps/p4/plugins/coding/session-area.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/session-area.tsx` | `internal/runtime/p4gui/coding/session-area.ts`, `internal/runtime/p4_gui_coding.go` | 🟡 |
 | `apps/p4/plugins/coding/session-frame.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/coding/session-header.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/coding/session-here.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/session-here.tsx` | `internal/runtime/p4gui/coding/session-here.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
 | `apps/p4/plugins/coding/session-parts.ts` | `internal/coding/session_parts.go` | ✅ |
-| `apps/p4/plugins/coding/session-rows.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/coding/session-strip.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/session-rows.tsx` | `internal/runtime/p4gui/coding/session-rows.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
+| `apps/p4/plugins/coding/session-strip.tsx` | `internal/runtime/p4gui/coding/session-strip.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
 | `apps/p4/plugins/coding/session-things-rows.ts` | `internal/coding/session_things_rows.go` | ✅ |
-| `apps/p4/plugins/coding/session-things.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/coding/settings-route.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | 🟡 |
-| `apps/p4/plugins/coding/start-composer.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/coding/session-things.tsx` | `internal/runtime/p4gui/coding/session-things.ts`, `internal/runtime/p4_gui_coding.go` | ✅ |
+| `apps/p4/plugins/coding/settings-route.tsx` | `internal/runtime/p4gui/coding/settings-route.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
+| `apps/p4/plugins/coding/start-composer.tsx` | `internal/runtime/p4gui/coding/start-composer.ts`, `internal/runtime/p4_gui_coding.go` | 🟡 |
 | `apps/p4/plugins/coding/start.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/coding/starter.ts` | `internal/coding/starter.go`, `internal/runtime/coding_projects.go` | ✅ |
 | `apps/p4/plugins/coding/thing-place.ts` | `internal/coding/thing_place.go` | ✅ |
-| `apps/p4/plugins/coding/web.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/coding/web.tsx` | `internal/runtime/p4gui/coding/web.ts`, `internal/runtime/p4_gui_coding.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/coding/worker.ts` | `internal/coding/worker.go` | ✅ |
 
 ## `apps/p4/plugins/control/`
@@ -302,39 +302,39 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 
 | upstream | piggy | status |
 |---|---|---|
-| `apps/p4/plugins/files/answer.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/files/attach.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/answer.tsx` | `internal/runtime/p4gui/files_prompt/answer.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
+| `apps/p4/plugins/files/attach.tsx` | `internal/runtime/p4gui/files_prompt/attach.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/attachments.ts` | `internal/files/attachments.go` | ✅ |
 | `apps/p4/plugins/files/complete.ts` | `internal/files/complete.go`, `internal/server/slice6_api.go` | ✅ |
 | `apps/p4/plugins/files/contract.ts` | `internal/files/contract.go` | ✅ |
 | `apps/p4/plugins/files/contract.web.ts` | `internal/files/contract_web.go` | ✅ |
-| `apps/p4/plugins/files/crumbs.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/crumbs.tsx` | `internal/runtime/p4gui/files_prompt/crumbs.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/dotted.ts` | `internal/files/dotted.go` | ✅ |
 | `apps/p4/plugins/files/download.ts` | `internal/files/containment.go`, `internal/server/files_download.go` | ✅ |
 | `apps/p4/plugins/files/file-expansion.ts` | `internal/files/file_expansion.go`, `internal/server/slice6_api.go` | ✅ |
 | `apps/p4/plugins/files/file-index.ts` | `internal/files/file_index.go`, `internal/server/slice6_api.go` | ✅ |
 | `apps/p4/plugins/files/file-link.tsx` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/files/file-mention-web.tsx` | `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/files/file-mention-web.tsx` | `internal/runtime/p4gui/files_prompt/mentions.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/files/file-mention.ts` | `internal/files/contract.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/files/file-open.ts` | `internal/files/file_open.go` | ✅ |
-| `apps/p4/plugins/files/file-pane.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/file-pane.tsx` | `internal/runtime/p4gui/files_prompt/file_view.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/file-path.ts` | `internal/files/file_path.go` | ✅ |
-| `apps/p4/plugins/files/file-preview.tsx` | `internal/runtime/web_entry.go`, `internal/server/files_download.go` | 🟡 |
+| `apps/p4/plugins/files/file-preview.tsx` | `internal/runtime/p4gui/files_prompt/file_view.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go`, `internal/server/files_download.go` | 🟡 |
 | `apps/p4/plugins/files/file-source.ts` | `internal/files/file_source.go`, `internal/files/file_path.go` | ✅ |
 | `apps/p4/plugins/files/file-type.ts` | `internal/files/file_type.go`, `internal/server/slice6_api.go` | ✅ |
-| `apps/p4/plugins/files/file-view.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/file-view.tsx` | `internal/runtime/p4gui/files_prompt/file_view.ts`, `internal/runtime/p4_gui_files_prompt.go` | 🟡 |
 | `apps/p4/plugins/files/files-object.ts` | `internal/files/files_service.go` | ✅ |
-| `apps/p4/plugins/files/files-pane.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/files/files-rows.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/files/files-tree.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/files-pane.tsx` | `internal/runtime/p4gui/files_prompt/files_browser.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
+| `apps/p4/plugins/files/files-rows.tsx` | `internal/runtime/p4gui/files_prompt/files_browser.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
+| `apps/p4/plugins/files/files-tree.tsx` | `internal/runtime/p4gui/files_prompt/files_browser.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/folders.ts` | `internal/files/folders.go` | ✅ |
 | `apps/p4/plugins/files/machine-files.ts` | `internal/files/machine_files.go` | ✅ |
-| `apps/p4/plugins/files/media-viewer.tsx` | `internal/runtime/web_entry.go`, `internal/server/files_download.go` | 🟡 |
+| `apps/p4/plugins/files/media-viewer.tsx` | `internal/runtime/p4gui/files_prompt/viewers.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go`, `internal/server/files_download.go` | 🟡 |
 | `apps/p4/plugins/files/messages.ts` | `internal/files/messages.go` | ✅ |
 | `apps/p4/plugins/files/own.ts` | `internal/files/contract_web.go` | ✅ |
-| `apps/p4/plugins/files/page-viewer.tsx` | `internal/runtime/web_entry.go` | 🟡 |
-| `apps/p4/plugins/files/pdf-viewer.tsx` | `internal/runtime/web_entry.go` | 🟡 |
-| `apps/p4/plugins/files/picker.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/page-viewer.tsx` | `internal/runtime/p4gui/files_prompt/viewers.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/files/pdf-viewer.tsx` | `internal/runtime/p4gui/files_prompt/viewers.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/files/picker.tsx` | `internal/runtime/p4gui/files_prompt/files_browser.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/picture-viewer.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/files/places.ts` | `internal/files/places.go` | ✅ |
 | `apps/p4/plugins/files/plugin.ts` | `internal/files/contract.go`, `internal/runtime/plugins_p4_workspace.go` | ✅ |
@@ -344,14 +344,14 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/files/size.ts` | `internal/files/size.go` | ✅ |
 | `apps/p4/plugins/files/spot.ts` | `internal/files/spot.go` | ✅ |
 | `apps/p4/plugins/files/start.ts` | `internal/files/start.go` | ✅ |
-| `apps/p4/plugins/files/text-viewer.tsx` | `internal/runtime/web_entry.go`, `internal/server/server.go` | 🟡 |
+| `apps/p4/plugins/files/text-viewer.tsx` | `internal/runtime/p4gui/files_prompt/viewers.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go`, `internal/server/server.go` | 🟡 |
 | `apps/p4/plugins/files/transfer.ts` | `internal/files/transfer.go` | ✅ |
-| `apps/p4/plugins/files/upload-card.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/files/upload-card.tsx` | `internal/runtime/p4gui/files_prompt/upload_card.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/files/upload.ts` | `internal/files/transfer.go` | ✅ |
 | `apps/p4/plugins/files/uploads.ts` | `internal/files/uploads.go` | ✅ |
 | `apps/p4/plugins/files/viewer-load.ts` | `internal/files/viewer_load.go` | ✅ |
 | `apps/p4/plugins/files/viewer-pick.ts` | `internal/files/viewer_pick.go`, `internal/server/slice6_api.go` | ✅ |
-| `apps/p4/plugins/files/web.tsx` | `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/files/web.tsx` | `internal/runtime/p4gui/files_prompt/web.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/files/worker.ts` | `internal/files/worker.go` | ✅ |
 
 ## `apps/p4/plugins/harness/`
@@ -447,11 +447,11 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/layout/pane-chips.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/layout/pane-drag.ts` | `internal/layout/pane_drag.go` | ✅ |
 | `apps/p4/plugins/layout/pane-layout.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/layout/pane-splits.tsx` | `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/layout/pane-splits.tsx` | `internal/runtime/p4gui/chrome_shell/pane-splits.ts`, `internal/runtime/p4_gui_chrome_shell.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/layout/plugin.ts` | `internal/layout/plugin.go` | ✅ |
 | `apps/p4/plugins/layout/tab-bar.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/layout/tree.ts` | `internal/layout/tree.go`, `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/layout/web.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/layout/web.tsx` | `internal/runtime/p4gui/chrome_shell/web.ts`, `internal/runtime/p4_gui_chrome_shell.go` | 🟡 |
 
 ## `apps/p4/plugins/login-import/`
 
@@ -520,7 +520,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/mentions/mentions-object.ts` | `internal/mentions/expansion.go` | ✅ |
 | `apps/p4/plugins/mentions/messages.ts` | `internal/mentions/messages.go` | ✅ |
 | `apps/p4/plugins/mentions/own.web.ts` | `internal/mentions/contract_web.go` | ✅ |
-| `apps/p4/plugins/mentions/party-web.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/mentions/party-web.tsx` | `internal/runtime/p4gui/files_prompt/mentions.ts`, `internal/runtime/p4_gui_files_prompt.go` | 🟡 |
 | `apps/p4/plugins/mentions/party.ts` | `internal/mentions/sources.go` | ✅ |
 | `apps/p4/plugins/mentions/plugin.ts` | `internal/mentions/contract.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/mentions/rank.ts` | `internal/mentions/rank.go` | ✅ |
@@ -529,7 +529,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/mentions/thing-subject.ts` | `internal/mentions/contract.go` | ✅ |
 | `apps/p4/plugins/mentions/things-type.ts` | `internal/mentions/sources.go` | ✅ |
 | `apps/p4/plugins/mentions/things-web.ts` | `internal/mentions/sources.go` | ✅ |
-| `apps/p4/plugins/mentions/web.tsx` | `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/mentions/web.tsx` | `internal/runtime/p4gui/files_prompt/mentions.ts`, `internal/runtime/p4gui/files_prompt/web.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/mentions/worker.ts` | `internal/mentions/worker.go` | ✅ |
 | `apps/p4/plugins/mentions/workspace-web.ts` | `internal/mentions/sources.go` | ✅ |
 | `apps/p4/plugins/mentions/workspace.ts` | `internal/mentions/sources.go` | ✅ |
@@ -565,49 +565,49 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 
 | upstream | piggy | status |
 |---|---|---|
-| `apps/p4/plugins/prompt/agents-files-form.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/agents-files-form.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/agents-files-found.ts` | `internal/prompt/agents_files_found.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
 | `apps/p4/plugins/prompt/agents-files-list.ts` | `internal/prompt/agents_files_list.go` | ✅ |
 | `apps/p4/plugins/prompt/agents-files-object.ts` | `internal/prompt/agents_files_object.go` | ✅ |
 | `apps/p4/plugins/prompt/agents-files-store.ts` | `internal/prompt/agents_files_store.go` | ✅ |
-| `apps/p4/plugins/prompt/composer-place.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/composer-place.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/contract.ts` | `internal/prompt/contract.go` | ✅ |
 | `apps/p4/plugins/prompt/found-search.ts` | `internal/prompt/found_search.go` | ✅ |
 | `apps/p4/plugins/prompt/frontmatter.ts` | `internal/prompt/frontmatter.go` | ✅ |
 | `apps/p4/plugins/prompt/held-switches.ts` | `internal/prompt/held_switches.go` | ✅ |
-| `apps/p4/plugins/prompt/instructions-settings.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/instructions-settings.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/listed-location.ts` | `internal/prompt/listed_location.go` | ✅ |
 | `apps/p4/plugins/prompt/loads.ts` | `internal/prompt/loads.go` | ✅ |
 | `apps/p4/plugins/prompt/location-lists.ts` | `internal/prompt/location_lists.go` | ✅ |
 | `apps/p4/plugins/prompt/machine-paths.ts` | `internal/prompt/machine_paths.go` | ✅ |
 | `apps/p4/plugins/prompt/messages.ts` | `internal/prompt/messages.go` | ✅ |
 | `apps/p4/plugins/prompt/offered.ts` | `internal/prompt/offered.go` | ✅ |
-| `apps/p4/plugins/prompt/place-location.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/place-location.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/plugin.ts` | `internal/prompt/plugin.go` | ✅ |
 | `apps/p4/plugins/prompt/project-context.ts` | `internal/prompt/project_context.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
 | `apps/p4/plugins/prompt/server.ts` | `internal/prompt/server.go`, `internal/server/slice7_api.go` | ✅ |
 | `apps/p4/plugins/prompt/skill-expansion.ts` | `internal/prompt/skill_expansion.go` | ✅ |
 | `apps/p4/plugins/prompt/skill-file.ts` | `internal/prompt/skill_file.go` | ✅ |
-| `apps/p4/plugins/prompt/skill-mention-web.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/skill-mention-web.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | 🟡 |
 | `apps/p4/plugins/prompt/skill-mention.ts` | `internal/prompt/skill_mention.go` | ✅ |
-| `apps/p4/plugins/prompt/skills-form.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/skills-form.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/skills-found.ts` | `internal/prompt/skills_found.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
 | `apps/p4/plugins/prompt/skills-held.ts` | `internal/prompt/skills_held.go` | ✅ |
 | `apps/p4/plugins/prompt/skills-list.ts` | `internal/prompt/skills_list.go` | ✅ |
 | `apps/p4/plugins/prompt/skills-object.ts` | `internal/prompt/skills_object.go` | ✅ |
 | `apps/p4/plugins/prompt/skills-section.ts` | `internal/prompt/skills_section.go` | ✅ |
 | `apps/p4/plugins/prompt/store.ts` | `internal/prompt/store.go` | ✅ |
-| `apps/p4/plugins/prompt/switches-form.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/switches-form.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/switches-store.ts` | `internal/prompt/switches_store.go` | ✅ |
 | `apps/p4/plugins/prompt/template-args.ts` | `internal/prompt/template_args.go` | ✅ |
-| `apps/p4/plugins/prompt/template-completion.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/template-completion.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/template-file.ts` | `internal/prompt/template_file.go` | ✅ |
 | `apps/p4/plugins/prompt/template-fill.ts` | `internal/prompt/template_fill.go` | ✅ |
-| `apps/p4/plugins/prompt/templates-form.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/prompt/templates-form.tsx` | `internal/runtime/p4gui/files_prompt/prompt_forms.ts`, `internal/runtime/p4_gui_files_prompt.go` | ✅ |
 | `apps/p4/plugins/prompt/templates-found.ts` | `internal/prompt/templates_found.go`, `internal/server/prompt_sources_preferences.go` | ✅ |
 | `apps/p4/plugins/prompt/templates-list.ts` | `internal/prompt/templates_list.go` | ✅ |
 | `apps/p4/plugins/prompt/templates-object.ts` | `internal/prompt/templates_object.go` | ✅ |
-| `apps/p4/plugins/prompt/web.tsx` | `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/prompt/web.tsx` | `internal/runtime/p4gui/files_prompt/web.ts`, `internal/runtime/p4_gui_files_prompt.go`, `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/prompt/worker.ts` | `internal/prompt/worker.go` | ✅ |
 
 ## `apps/p4/plugins/providers/`
@@ -896,27 +896,27 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/color-space.ts` | `internal/terminals/color_space.go` | ✅ |
 | `apps/p4/plugins/terminals/contract.ts` | `internal/terminals/contract.go` | ✅ |
 | `apps/p4/plugins/terminals/contract.web.ts` | `internal/server/static/terminal-pane.js`, `internal/server/server.go` | ✅ |
-| `apps/p4/plugins/terminals/empty-pane.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/empty-pane.tsx` | `internal/runtime/p4gui/terminals_ui/empty-pane.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/ghostty-module.ts` | (JS/WASM glue; server-side Go binding; see DIVERGENCES.md) | n/a |
 | `apps/p4/plugins/terminals/ghostty-wasm.ts` | (JS/WASM glue; server-side Go binding; see DIVERGENCES.md) | n/a |
 | `apps/p4/plugins/terminals/ghostty.ts` | (JS/WASM glue; server-side Go binding; see DIVERGENCES.md) | n/a |
 | `apps/p4/plugins/terminals/host.ts` | `internal/terminals/host.go`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/kept-tag.ts` | `internal/terminals/kept_tag.go` | ✅ |
-| `apps/p4/plugins/terminals/key-row.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/key-row.tsx` | `internal/runtime/p4gui/terminals_ui/key-row.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/keyboard-input.ts` | `internal/server/static/terminal-input.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/keys.ts` | `internal/terminals/keys.go` | ✅ |
 | `apps/p4/plugins/terminals/list-width.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal_cells.go` | ✅ |
 | `apps/p4/plugins/terminals/location-words.ts` | `internal/terminals/location_words.go` | ✅ |
 | `apps/p4/plugins/terminals/locations.ts` | `internal/terminals/locations.go` | ✅ |
-| `apps/p4/plugins/terminals/machine-terminals-part.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/machine-terminals-part.tsx` | `internal/runtime/p4gui/terminals_ui/machine-terminals-part.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/machine-terminals.ts` | `internal/terminals/machine_terminals.go` | ✅ |
 | `apps/p4/plugins/terminals/messages.ts` | `internal/terminals/contract.go` | ✅ |
-| `apps/p4/plugins/terminals/new-terminal.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/new-terminal.tsx` | `internal/runtime/p4gui/terminals_ui/new-terminal.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/output-pump.ts` | `internal/terminals/output_pump.go` | ✅ |
 | `apps/p4/plugins/terminals/output-ring.ts` | `internal/terminals/output_ring.go` | ✅ |
 | `apps/p4/plugins/terminals/output-wait.ts` | `internal/terminals/output_wait.go` | ✅ |
 | `apps/p4/plugins/terminals/own.ts` | `internal/terminals/own.go` | ✅ |
-| `apps/p4/plugins/terminals/pane-button.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/pane-button.tsx` | `internal/runtime/p4gui/terminals_ui/pane-button.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/pane-controls.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/plain-text.ts` | `internal/terminals/plain_text.go` | ✅ |
 | `apps/p4/plugins/terminals/plugin.ts` | `internal/terminals/contract.go` | ✅ |
@@ -930,19 +930,19 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/session-location.ts` | `internal/server/static/terminal-pane.js`, `internal/server/terminal.go` | ✅ |
 | `apps/p4/plugins/terminals/socket-protocol.ts` | `internal/terminals/socket_protocol.go` | ✅ |
 | `apps/p4/plugins/terminals/store.ts` | `internal/terminals/store.go` | ✅ |
-| `apps/p4/plugins/terminals/terminal-footer.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/terminal-list.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/terminals/terminal-mark.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/terminal-footer.tsx` | `internal/runtime/p4gui/terminals_ui/terminal-footer.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
+| `apps/p4/plugins/terminals/terminal-list.tsx` | `internal/runtime/p4gui/terminals_ui/terminal-list.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
+| `apps/p4/plugins/terminals/terminal-mark.tsx` | `internal/runtime/p4gui/terminals_ui/terminal-mark.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/terminal-palette.ts` | `internal/terminals/terminal_palette.go` | ✅ |
 | `apps/p4/plugins/terminals/terminal-route.ts` | `internal/terminals/terminal_route.go` | ✅ |
 | `apps/p4/plugins/terminals/terminal-session.ts` | `internal/terminals/terminal_session.go` | ✅ |
-| `apps/p4/plugins/terminals/terminal-switcher.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/terminal-switcher.tsx` | `internal/runtime/p4gui/terminals_ui/terminal-switcher.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/terminal-theme.ts` | `internal/terminals/terminal_theme.go` | 🟡 |
-| `apps/p4/plugins/terminals/terminal-view.tsx` | `internal/runtime/plugins_p4_ops.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/terminals/terminal-view.tsx` | `internal/runtime/p4gui/terminals_ui/terminal-view.ts`, `internal/runtime/p4_gui_terminals_ui.go`, `internal/runtime/plugins_p4_ops.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/terminals/terminals-object.ts` | `internal/terminals/terminals_object.go` | ✅ |
-| `apps/p4/plugins/terminals/terminals-pane.tsx` | `internal/runtime/plugins_p4_ops.go`, `internal/runtime/web_entry.go`, `skins/dsh/terminal.ts`, `skins/hermes/terminal.ts`, `skins/opencode/terminal.ts` | 🟡 |
+| `apps/p4/plugins/terminals/terminals-pane.tsx` | `internal/runtime/p4gui/terminals_ui/terminals-pane.ts`, `internal/runtime/p4_gui_terminals_ui.go`, `internal/runtime/plugins_p4_ops.go`, `internal/runtime/web_entry.go`, `skins/dsh/terminal.ts`, `skins/hermes/terminal.ts`, `skins/opencode/terminal.ts` | 🟡 |
 | `apps/p4/plugins/terminals/tool-answers.ts` | `internal/terminals/tool_answers.go` | ✅ |
-| `apps/p4/plugins/terminals/tool-cards.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/terminals/tool-cards.tsx` | `internal/runtime/p4gui/terminals_ui/tool-cards.ts`, `internal/runtime/p4_gui_terminals_ui.go` | ✅ |
 | `apps/p4/plugins/terminals/tool-names.ts` | `internal/terminals/tool_names.go` | ✅ |
 | `apps/p4/plugins/terminals/tool-text.ts` | `internal/terminals/tool_text.go` | ✅ |
 | `apps/p4/plugins/terminals/tool-wait.ts` | `internal/terminals/tool_wait.go` | ✅ |
@@ -951,7 +951,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/terminals/typed-change.ts` | `internal/terminals/typed_change.go` | ✅ |
 | `apps/p4/plugins/terminals/unseen.ts` | `internal/terminals/unseen.go` | ✅ |
 | `apps/p4/plugins/terminals/viewer.ts` | `internal/terminals/viewer.go`, `internal/terminals/vt.go` | ✅ |
-| `apps/p4/plugins/terminals/web.tsx` | `internal/runtime/plugins_p4_ops.go` | 🟡 |
+| `apps/p4/plugins/terminals/web.tsx` | `internal/runtime/p4gui/terminals_ui/web.ts`, `internal/runtime/p4_gui_terminals_ui.go`, `internal/runtime/plugins_p4_ops.go` | 🟡 |
 | `apps/p4/plugins/terminals/worker.ts` | `internal/terminals/worker.go` | ✅ |
 
 ## `apps/p4/plugins/things/`
@@ -961,54 +961,54 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/things/add-offers.ts` | `internal/p4things/plugin_add_offers.go` | ✅ |
 | `apps/p4/plugins/things/add-people.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/add-thing.tsx` | `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go`, `internal/server/move_workspace.go` | ✅ |
-| `apps/p4/plugins/things/app-cannot-show.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/app-cannot-show.tsx` | `internal/runtime/p4gui/things/boundaries.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/contract.ts` | `internal/p4things/plugin.go`, `internal/runtime/plugins_p4_workspace.go` | ✅ |
 | `apps/p4/plugins/things/debounced.ts` | `internal/p4things/plugin_debounced.go` | ✅ |
 | `apps/p4/plugins/things/error-line.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/from-label.tsx` | `internal/runtime/plugins_p4_workspace.go` | ✅ |
 | `apps/p4/plugins/things/group-view.tsx` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/things/hosted-view.tsx` | `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/things/hosted-view.tsx` | `internal/runtime/p4gui/things/boundaries.ts`, `internal/runtime/p4_gui_things.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/things/invite-dialog.tsx` | `internal/runtime/web_entry.go`, `internal/server/people_whomay_signin.go` | ✅ |
 | `apps/p4/plugins/things/invite-preview.ts` | `internal/p4things/plugin_invite_preview.go` | ✅ |
-| `apps/p4/plugins/things/link-rows.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/link-rows.tsx` | `internal/runtime/p4gui/things/sheets-and-links.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/make-group.tsx` | `internal/runtime/web_entry.go`, `internal/server/people_whomay_signin.go` | ✅ |
 | `apps/p4/plugins/things/manage-dialog.tsx` | `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/move-dialog.tsx` | `internal/runtime/web_entry.go`, `internal/server/move_workspace.go` | ✅ |
 | `apps/p4/plugins/things/moved-notice.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/not-available.tsx` | `internal/runtime/plugins_p4_ops.go`, `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/things/offers-hold.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/offers-hold.tsx` | `internal/runtime/p4gui/things/sheets-and-links.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/opens-with-choice.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/page-messages.ts` | `internal/p4things/plugin_page_messages.go` | ✅ |
-| `apps/p4/plugins/things/page-view.tsx` | `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/things/page-view.tsx` | `internal/runtime/p4gui/things/boundaries.ts`, `internal/runtime/p4_gui_things.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/things/party-label.ts` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/party-picker.tsx` | `internal/runtime/web_entry.go`, `internal/server/people_whomay_signin.go` | ✅ |
 | `apps/p4/plugins/things/people-lines.ts` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/person-details.tsx` | `internal/runtime/web_entry.go`, `internal/server/people_whomay_signin.go` | ✅ |
-| `apps/p4/plugins/things/person-manage.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/person-row.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/person-manage.tsx` | `internal/runtime/p4gui/things/people.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/person-row.tsx` | `internal/runtime/p4gui/things/people.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/person-view.tsx` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/things/pi-overviews.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/pick-sheet.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/picker-shell.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/pi-overviews.tsx` | `internal/runtime/p4gui/things/people.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/pick-sheet.tsx` | `internal/runtime/p4gui/things/picker-shell.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/picker-shell.tsx` | `internal/runtime/p4gui/things/picker-shell.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/plugin.ts` | `internal/p4things/plugin.go`, `internal/runtime/plugins_p4_workspace.go` | ✅ |
-| `apps/p4/plugins/things/private-choice.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/private-switch.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/row-sheet.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/rows.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/settings-up.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/private-choice.tsx` | `internal/runtime/p4gui/things/privacy-share.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/private-switch.tsx` | `internal/runtime/p4gui/things/privacy-share.ts`, `internal/runtime/p4_gui_things.go` | 🟡 |
+| `apps/p4/plugins/things/row-sheet.tsx` | `internal/runtime/p4gui/things/row-sheet.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/rows.tsx` | `internal/runtime/p4gui/things/rows.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/settings-up.tsx` | `internal/runtime/p4gui/things/boundaries.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/settings-view.tsx` | `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go`, `internal/server/move_workspace.go` | ✅ |
 | `apps/p4/plugins/things/share-order.ts` | `internal/p4things/plugin_share_order.go` | ✅ |
 | `apps/p4/plugins/things/share-rows.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/things/share-ticks.ts` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/things/share-why.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/share-why.tsx` | `internal/runtime/p4gui/things/privacy-share.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/share.ts` | `internal/p4things/plugin_share.go` | ✅ |
 | `apps/p4/plugins/things/sheet-frame.tsx` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/things/thing-row-sheet.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/things/thing-row-sheet.tsx` | `internal/runtime/p4gui/things/row-sheet.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
 | `apps/p4/plugins/things/thing-settings.tsx` | `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4_workspace.go` | ✅ |
-| `apps/p4/plugins/things/thing-title.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/title-in-place.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/title-row.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/things/web.tsx` | `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go` | 🟡 |
+| `apps/p4/plugins/things/thing-title.tsx` | `internal/runtime/p4gui/things/title-row.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/title-in-place.tsx` | `internal/runtime/p4gui/things/title-row.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/title-row.tsx` | `internal/runtime/p4gui/things/title-row.ts`, `internal/runtime/p4_gui_things.go` | ✅ |
+| `apps/p4/plugins/things/web.tsx` | `internal/runtime/p4gui/things/panel.ts`, `internal/runtime/p4gui/things/web.ts`, `internal/runtime/p4_gui_things.go`, `internal/runtime/plugins_p4_workspace.go`, `internal/runtime/web_entry.go` | 🟡 |
 | `apps/p4/plugins/things/workspace-settings.tsx` | `internal/runtime/web_entry.go`, `internal/runtime/plugins_p4_workspace.go` | ✅ |
 
 ## `apps/p4/plugins/tools/`
@@ -1030,18 +1030,18 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 
 | upstream | piggy | status |
 |---|---|---|
-| `apps/p4/plugins/transcript/answer-chips.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/answer-markdown.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/answer-chips.tsx` | `internal/runtime/p4gui/transcript/answer-chips.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/answer-markdown.tsx` | `internal/runtime/p4gui/transcript/answer-markdown.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/answer-mentions.ts` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/transcript/arrivals.ts` | `internal/transcript/arrivals.go` | ✅ |
-| `apps/p4/plugins/transcript/attach-drop.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/attachers.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/call-words.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/attach-drop.tsx` | `internal/runtime/p4gui/transcript/attach-drop.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/attachers.tsx` | `internal/runtime/p4gui/transcript/attachers.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/call-words.tsx` | `internal/runtime/p4gui/transcript/call-words.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/cards.ts` | `internal/transcript/cards.go` | ✅ |
 | `apps/p4/plugins/transcript/chip-scopes.ts` | `internal/transcript/chip_scopes.go` | ✅ |
 | `apps/p4/plugins/transcript/chips.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/transcript/codemode-card.ts` | `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/transcript/composer-buttons.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/composer-buttons.tsx` | `internal/runtime/p4gui/transcript/composer-buttons.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/composer-parts.ts` | `internal/transcript/composer_parts.go` | ✅ |
 | `apps/p4/plugins/transcript/composer.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/transcript/content.ts` | `internal/transcript/content.go` | ✅ |
@@ -1049,10 +1049,10 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/transcript/contract.web.ts` | `internal/transcript/contract_web.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/transcript/conversation-figures.ts` | `internal/transcript/conversation_figures.go` | ✅ |
 | `apps/p4/plugins/transcript/conversation-model.ts` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/transcript/detail-picker.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/detail-picker.tsx` | `internal/runtime/p4gui/transcript/detail-picker.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/detail.ts` | `internal/transcript/plugin.go` | ✅ |
 | `apps/p4/plugins/transcript/draft.ts` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/transcript/figures.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/figures.tsx` | `internal/runtime/p4gui/transcript/figures.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/in-place.ts` | `internal/transcript/plugin.go` | ✅ |
 | `apps/p4/plugins/transcript/known-mentions.ts` | `internal/transcript/known_mentions.go` | ✅ |
 | `apps/p4/plugins/transcript/list/estimate.ts` | `internal/runtime/web_entry.go` | ✅ |
@@ -1084,34 +1084,34 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/plugins/transcript/rows/entry-row.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/transcript/rows/images.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/transcript/rows/live-rows.tsx` | `internal/runtime/durable_ops.go`, `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/transcript/rows/marker-row.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
-| `apps/p4/plugins/transcript/rows/nested-row.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/rows/results-row.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/rows/row-view.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/rows/step-row.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/rows/thought-row.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/rows/marker-row.tsx` | `internal/runtime/p4gui/transcript/rows/marker-row.ts`, `internal/runtime/p4_gui_transcript.go`, `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/transcript/rows/nested-row.tsx` | `internal/runtime/p4gui/transcript/rows/nested-row.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/rows/results-row.tsx` | `internal/runtime/p4gui/transcript/rows/results-row.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/rows/row-view.tsx` | `internal/runtime/p4gui/transcript/rows/row-view.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/rows/step-row.tsx` | `internal/runtime/p4gui/transcript/rows/step-row.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/rows/thought-row.tsx` | `internal/runtime/p4gui/transcript/rows/thought-row.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/rows/user-row.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
-| `apps/p4/plugins/transcript/script-detail.tsx` | (not ported yet) | ⬜ |
-| `apps/p4/plugins/transcript/send-menu.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/script-detail.tsx` | `internal/runtime/p4gui/transcript/script-detail.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
+| `apps/p4/plugins/transcript/send-menu.tsx` | `internal/runtime/p4gui/transcript/send-menu.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/senders.ts` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/plugins/transcript/server.ts` | `internal/transcript/plugin.go`, `internal/server/slice7_api.go` | ✅ |
-| `apps/p4/plugins/transcript/session-composer.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/transcript/session-composer.tsx` | `internal/runtime/p4gui/transcript/session-composer.ts`, `internal/runtime/p4_gui_transcript.go`, `internal/runtime/plugins_p4.go` | 🟡 |
 | `apps/p4/plugins/transcript/session-parts.ts` | `internal/transcript/session_parts.go` | ✅ |
-| `apps/p4/plugins/transcript/session-view.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/session-view.tsx` | `internal/runtime/p4gui/transcript/session-view.ts`, `internal/runtime/p4_gui_transcript.go` | 🟡 |
 | `apps/p4/plugins/transcript/shown.ts` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/transcript/stand-ins/timeline.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/stand-ins/timeline.tsx` | `internal/runtime/p4gui/transcript/stand-ins/timeline.ts`, `internal/runtime/p4_gui_transcript.go` | 🟡 |
 | `apps/p4/plugins/transcript/steps-route.ts` | `internal/transcript/steps_route.go` | ✅ |
 | `apps/p4/plugins/transcript/steps-shown.ts` | `internal/transcript/plugin.go` | ✅ |
-| `apps/p4/plugins/transcript/steps-view.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/steps-view.tsx` | `internal/runtime/p4gui/transcript/steps-view.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/streaming-steps.ts` | `internal/transcript/streaming_steps.go` | ✅ |
 | `apps/p4/plugins/transcript/suggestions.tsx` | `internal/runtime/plugins_p4.go` | ✅ |
 | `apps/p4/plugins/transcript/touch.ts` | `internal/transcript/plugin.go` | ✅ |
 | `apps/p4/plugins/transcript/transcript-context.ts` | (React-only state; see DIVERGENCES.md) | n/a |
 | `apps/p4/plugins/transcript/transcript-view.tsx` | `internal/runtime/plugins_p4.go`, `internal/runtime/web_entry.go` | ✅ |
-| `apps/p4/plugins/transcript/upload-notices.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/upload-notices.tsx` | `internal/runtime/p4gui/transcript/upload-notices.ts`, `internal/runtime/p4_gui_transcript.go` | ✅ |
 | `apps/p4/plugins/transcript/uploads.ts` | `internal/transcript/uploads.go` | ✅ |
-| `apps/p4/plugins/transcript/web.tsx` | `internal/runtime/plugins_p4.go` | 🟡 |
-| `apps/p4/plugins/transcript/written-in.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/plugins/transcript/web.tsx` | `internal/runtime/p4gui/transcript/web.ts`, `internal/runtime/p4_gui_transcript.go`, `internal/runtime/plugins_p4.go` | 🟡 |
+| `apps/p4/plugins/transcript/written-in.tsx` | `internal/runtime/p4gui/transcript/written-in.ts`, `internal/runtime/p4_gui_transcript.go` | 🟡 |
 
 ## `apps/p4/plugins/translations-de/`
 
@@ -1188,7 +1188,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/src/api/v1/testing/places/contract.ts` | `internal/p4api/testingkit/places.go` | ✅ |
 | `apps/p4/src/api/v1/testing/places/plugin.ts` | `internal/p4api/testingkit/places.go` | ✅ |
 | `apps/p4/src/api/v1/testing/places/server.ts` | `internal/p4api/testingkit/places.go` | ✅ |
-| `apps/p4/src/api/v1/testing/places/web.tsx` | (not ported yet) | ⬜ |
+| `apps/p4/src/api/v1/testing/places/web.tsx` | `internal/runtime/p4gui/chrome_shell/places.ts`, `internal/runtime/p4gui/chrome_shell/web.ts`, `internal/runtime/p4_gui_chrome_shell.go` | ✅ |
 | `apps/p4/src/api/v1/testing/places/worker.ts` | `internal/p4api/testingkit/places.go` | ✅ |
 | `apps/p4/src/api/v1/testing/plugin-facet.ts` | `internal/p4api/testingkit/plugin_facet.go` | ✅ |
 | `apps/p4/src/api/v1/testing/test-harness.ts` | `internal/p4api/testingkit/test_harness.go` | ✅ |
@@ -1375,7 +1375,7 @@ Canonical upstream `earendil-works/pi` `apps/p4` to Piggy file parity map.
 | `apps/p4/src/web/components.ts` | `internal/p4core/web_components.go` | ✅ |
 | `apps/p4/src/web/engines.ts` | `internal/p4core/web_engines.go` | ✅ |
 | `apps/p4/src/web/messages.ts` | `internal/p4core/web_messages.go` | ✅ |
-| `apps/p4/src/web/page.tsx` | `internal/runtime/web_entry.go`, `internal/server/server.go` | 🟡 |
-| `apps/p4/src/web/signed-out.tsx` | `internal/signin/link_page.go`, `internal/runtime/plugins_p4_workspace.go` | 🟡 |
+| `apps/p4/src/web/page.tsx` | `internal/runtime/p4gui/chrome_shell/page.ts`, `internal/runtime/p4_gui_chrome_shell.go`, `internal/runtime/web_entry.go`, `internal/server/server.go` | 🟡 |
+| `apps/p4/src/web/signed-out.tsx` | `internal/runtime/p4gui/chrome_shell/signed-out.ts`, `internal/runtime/p4_gui_chrome_shell.go`, `internal/signin/link_page.go`, `internal/runtime/plugins_p4_workspace.go` | 🟡 |
 | `apps/p4/src/web/too-old.tsx` | `internal/runtime/web_entry.go` | ✅ |
 | `apps/p4/src/worker.ts` | `internal/p4core/worker.go`, `internal/runtime/workers.go` | ✅ |

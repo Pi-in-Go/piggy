@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -226,7 +227,9 @@ func getTokenOwnerSID(token windows.Token) (*windows.SID, error) {
 			if to.Owner == nil {
 				return nil, errors.New("TokenOwner SID is nil")
 			}
-			return to.Owner.Copy()
+			sid, err := to.Owner.Copy()
+			runtime.KeepAlive(buf)
+			return sid, err
 		}
 		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
 			return nil, err

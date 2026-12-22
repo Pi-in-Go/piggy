@@ -1,3 +1,14 @@
+# Pi-in-Go/piggy — Archived (Moved to Pi-in-Go/PiG)
+
+> **This repository is archived and read-only.**
+>
+>  has been renamed to **PiG Roam** and consolidated directly into the  monorepo at:
+> **[github.com/Pi-in-Go/PiG/tree/main/apps/pig-roam](https://github.com/Pi-in-Go/PiG/tree/main/apps/pig-roam)** (via  and ).
+>
+> Please open issues, pull requests, and releases there.
+
+---
+
 <h1 align="center">Piggy</h1>
 
 <p align="center">
